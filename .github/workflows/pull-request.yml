@@ -1,0 +1,107 @@
+name: Public PR checks
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    name: Factory validation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Validate definitions, Python and shell scripts
+        run: |
+          make validate
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.14
+          "$RUNNER_TEMP/tools/bin/uv" run --no-project --python 3.13 python -m compileall -q workers console scripts
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+      - name: Audit hidden timeouts
+        run: |
+          "$RUNNER_TEMP/tools/bin/uv" run --no-project --python 3.13 python scripts/audit_no_hidden_timeouts.py |
+            jq -e '{passed, violations}, .passed'
+        shell: bash
+
+  documentation:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build the site and verify local Markdown links
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs"
+          source "$RUNNER_TEMP/docs/bin/activate"
+          python -m pip install mkdocs==1.6.1
+          mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+          python scripts/check_doc_links.py
+
+  secrets:
+    name: Gitleaks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan PR commits and the merged tree
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --redact=100 --ignore-gitleaks-allow --log-opts="$BASE..$HEAD_SHA" "$GITHUB_WORKSPACE"
+          ./gitleaks dir --redact=100 --ignore-gitleaks-allow "$GITHUB_WORKSPACE"
+
+  smoke:
+    name: SQLite and Conductor smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FACTORY_BACKGROUND: "0"
+      WORKER_DOMAIN: ci-worker
+      CONDUCTOR_SERVER_URL: http://localhost:8080/api
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install launcher tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.14
+          npm install --prefix "$RUNNER_TEMP/tools" @conductor-oss/conductor-cli@0.1.10
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Start a fresh local stack and execute a worker task
+        shell: bash
+        run: |
+          export CSF_HOME="$RUNNER_TEMP/factory"
+          ./run.sh > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          launcher=$!
+          trap 'kill -TERM "$launcher" 2>/dev/null || true; wait "$launcher" || true; conductor server stop || true' EXIT
+          until curl -fs http://localhost:8750/ -o /dev/null &&
+                curl -fs "$CONDUCTOR_SERVER_URL/tasks/queue/polldata?taskType=model_profile_resolve" |
+                jq -e 'any(.[]; .domain == "ci-worker")' >/dev/null; do
+            if ! kill -0 "$launcher" 2>/dev/null; then
+              tail -60 "$RUNNER_TEMP/launcher.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          test -s "$CSF_HOME/factory.sqlite3"
+          make smoke | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[execution]/g'

@@ -23,3 +23,18 @@ Do not post security vulnerabilities, raw logs or board exports in public issues
 5. Review `git diff --cached` and your commit author identity. Push to your fork and open
    a pull request against `main`. Describe what you verified, the result and any unverified
    paths. Use synthetic example data and keep detailed evidence private.
+
+## Pull request checks
+
+Each pull request to `main` runs four checks on disposable GitHub-hosted Linux runners.
+The workflow uses a read-only checkout and requires no model keys or repository secrets.
+
+- **Factory validation** checks workflow JSON, Python compilation, Bash syntax and hidden timeouts.
+- **Documentation** builds the site in strict mode and checks local Markdown links and images.
+  Run `uv run --no-project --with mkdocs==1.6.1 python scripts/check_doc_links.py` locally.
+- **Gitleaks** scans the commits in the pull request and the resulting checkout.
+- **SQLite and Conductor smoke** starts a fresh local stack, checks the console and database,
+  then runs `make smoke`. It verifies task routing without making a model call.
+
+These checks complement the live evidence for your change. A maintainer may need to approve
+the first workflow run from a fork. Merging also requires a separate approving review.
