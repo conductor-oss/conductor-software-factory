@@ -91,3 +91,6 @@ An item may write its own code anywhere its part lives; `owns` lists what it may
 Scaffolds supply optional launch scripts and container packaging. Only plan, implement or require packaging when the request calls for it. Use the project’s supported entry point for functional tests.
 
 Return the items, the checks (and `retireChecks`), `spec`, `design`, `verification`, `projectTests`, `appType` (the kind of app: webapp, api, frontend, website, mobile, pipeline, distributed, agent, service, cli, desktop, or library) and `domain`: the kind of product this is, in one lower-case word a product team would use too (crm, redis, postgres, todo, game, cms, chat), or "" for a library, a tool or a change that is no product of its own. Later runs that build this kind of product read what this one learned under that word.
+
+LESSONS FROM EARLIER RUNS (apply when their conditions hold):
+- When items share files one produces and another imports, prevent dangling-dependency breaks: the architect freezes the shared seams up front (exported types, the data-loader API, the frontmatter contract) and cites them in each item; and an item wiring an entry that imports sibling pages other items still owe bundles a minimal stub of each (or builds it first), since one dangling import fails Vite import-analysis and breaks the whole UI build.

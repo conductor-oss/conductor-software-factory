@@ -29,3 +29,6 @@ Use the existing split to assign the requested user outcomes alongside the techn
 
 What earlier runs on this repository learned:
 {{memory}}
+
+LESSONS FROM EARLIER RUNS (apply when their conditions hold):
+- When items share files one produces and another imports, prevent dangling-dependency breaks: the architect freezes the shared seams up front (exported types, the data-loader API, the frontmatter contract) and cites them in each item; and an item wiring an entry that imports sibling pages other items still owe bundles a minimal stub of each (or builds it first), since one dangling import fails Vite import-analysis and breaks the whole UI build.
