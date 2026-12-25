@@ -377,10 +377,8 @@ anchored comments. With `approve: true` the draft review waits at the `review_ga
 approver can approve, request changes with their own feedback, investigate further (a private
 follow-up question to the reviewer, up to `maxInvestigationPasses`), or stop without posting.
 
-```bash
-make pr-review REPO=owner/name PR=7
-conductor workflow start --workflow pr_review -i '{"repo":"owner/name","prNumber":7,"approve":true}'
-```
+Use the [worker-domain example](quickstart.md#review-a-pull-request) to hold a draft.
+The `make pr-review` shortcut uses the shared queue and can publish immediately.
 
 ## Shipping a run
 

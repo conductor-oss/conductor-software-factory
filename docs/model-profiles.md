@@ -13,15 +13,10 @@ Files mode uses `$CSF_HOME/model-profiles/models.json`. Edit the policy under
 makes a profile as a copy of one that exists (a name of letters, digits, dots, dashes and underscores): change its
 roles, then save.
 
-For the CLI, select the default bundled profile explicitly:
-
-```bash
-conductor workflow start --workflow swarm -i '{
-  "repoPath":"/absolute/path/to/repo",
-  "description":"Add health checks and tests",
-  "modelProfile":"standard"
-}'
-```
+For a local API start, follow the [domain-aware example](quickstart.md#advanced-command-line-launch).
+The bundled `standard` profile includes both Claude and Codex. The console passes a separate
+policy with [single-provider profiles](#the-consoles-starter-profiles). Sending only a console
+profile name to a worker without its policy may fail resolution.
 
 ## Resolution and overrides
 

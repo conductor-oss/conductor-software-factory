@@ -17,19 +17,23 @@ You can also [star Conductor](https://github.com/conductor-oss/conductor).
 
 ## Quick start
 
+**New here?** First [verify the stack without an API key](#2-verify-the-stack).
+Then [build a small local tool](#4-try-a-small-build) with one model provider.
+The [step-by-step guide](docs/quickstart.md) includes troubleshooting and shutdown.
+
 For a first run, use a trusted, single-user machine. The factory uses **SQLite** locally.
 You can start without Docker or PostgreSQL.
 
 ### 1. Install the tools
 
-Install Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/), Node.js with npm, and Java 21+
+Use macOS or Linux with Bash, Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/), Node.js with npm, and Java 25+
 for the local Conductor server. The launcher uses uv to provision Python 3.13.
 
 On macOS with Homebrew and the Xcode Command Line Tools installed, run the following.
 
 ```bash
-brew install uv jq node openjdk@21
-export PATH="$(brew --prefix openjdk@21)/bin:$PATH"
+brew install uv jq node openjdk@25
+export PATH="$(brew --prefix openjdk@25)/bin:$PATH"
 ```
 
 Install the Conductor CLI and clone the factory.
@@ -40,59 +44,83 @@ git clone https://github.com/conductor-oss/conductor-software-factory.git
 cd conductor-software-factory
 ```
 
-### 2. Connect an agent
+### 2. Verify the stack
 
-Choose a backend you have access to. Model calls may incur charges.
-
-| Backend | Sign in or configure a key |
-| --- | --- |
-| Claude | `claude auth login` or `ANTHROPIC_API_KEY` |
-| OpenAI Codex | `codex login` or `OPENAI_API_KEY` |
-| Google Antigravity | `GEMINI_API_KEY` or [Vertex AI credentials](docs/model-profiles.md) |
-
-Run `make auth` to check credentials visible in your current shell. For GitHub issues, reviews,
-and pull requests, install the GitHub CLI and run `gh auth login`.
-Keep keys in your environment or `~/.csf/.env`. See [example settings](.env.example).
-
-### 3. Start the factory
+In the repository root, run the launcher and leave that terminal open.
 
 ```bash
 ./run.sh
 ```
 
-The launcher prepares the Python environments, opens the factory database, starts a local
-Conductor server if needed, registers workflows, and starts the console and workers.
+It installs Python dependencies, starts Conductor if needed, registers workflows and
+starts the console and workers. The first start downloads the server. Wait for the
+**Worker** line. Open the [factory console](http://localhost:8750).
 
-- Open **[Software Factory](http://localhost:8750)** to start a run. In **Settings → Models**,
-  choose models available to your account.
-- Open **[Conductor](http://localhost:8080)** to inspect the local workflow executions and tasks.
-- Leave the terminal open. Ctrl-C stops the console and workers launched by this command.
-  The Conductor server stays running.
+In a second terminal in the same repository, run the following. If you customized the
+server URL or worker domain, use the same settings in both terminals.
+
+```bash
+make smoke
+```
+
+Look for **COMPLETED**. Copy the printed execution ID into [Conductor](http://localhost:8080)
+to see a real worker resolve the bundled model profile. This check makes no model call
+and edits no project. Messages about missing model credentials are expected at this point.
 
 > **Local administrator access**
-> Anyone who can reach the local console can operate the factory. Keep the console and the
-> local Conductor API on loopback. Avoid shared hosts, public tunnels, and reverse proxies.
+> Anyone who can reach the console can operate the factory. Keep the console and
+> Conductor on loopback. Use a trusted single-user machine and trusted repositories.
+
+### 3. Connect one agent
+
+For a build, choose one row. If you need to add credentials, stop the launcher with
+Ctrl-C, sign in with the provider CLI or set the key in your shell or `~/.csf/.env`,
+then run `make auth` and restart `./run.sh`. The settings file is sourced by Bash.
+Keep it private and only use settings you trust.
+
+| Provider | Sign in or configure a key | Console model profile |
+| --- | --- | --- |
+| Claude | `claude auth login` or `ANTHROPIC_API_KEY` | `anthropic-standard` (default) |
+| OpenAI Codex | `codex login` or `OPENAI_API_KEY` | `openai-standard` |
+| Google Antigravity | `GEMINI_API_KEY` or [Vertex AI](docs/model-profiles.md) | `google-standard` |
+
+`make auth` checks for credentials locally. It cannot verify model access or billing.
+Check **Settings → Models** for model IDs your account can use. For GitHub operations,
+install the GitHub CLI and run `gh auth login`. The local demo needs no GitHub login.
 
 ### 4. Try a small build
 
-In a second terminal, create an empty folder and copy the absolute path it prints.
+Create a new directory outside the factory and copy the printed path.
 
 ```bash
-mkdir -p "$HOME/csf-demo"
-cd "$HOME/csf-demo" && pwd
+mktemp -d "$HOME/csf-demo.XXXXXX"
 ```
 
-In the factory console, select **New run**, paste the path into **Repo path**, and enter this
-request under **What to build**.
+In **New run**, paste the path into **Repo path**, leave **Link** empty, and paste
+the following into **What to build**.
 
-> Build a Python word-count tool using only the standard library. `python wc.py FILE` should
-> print line, word, and character counts. With no file, read standard input. For a missing file,
-> print a useful error and exit with status 1. Include tests for all three cases.
+> Build a Python word-count tool using only the standard library. `python3 wc.py FILE`
+> should print line, word and character counts as three space-separated integers.
+> Count newline characters as lines. With no file, read standard input. For a missing
+> file, print a useful error and exit with status 1. Include tests for all three cases.
 
-Select **Start run**. Follow the plan, active agents, checks, and spend on the run page.
-The factory initializes Git in an empty directory and works in a separate clone.
-When the run finishes, inspect the verdict and branch. You can merge locally, continue the work,
-or run QA. For a GitHub repository, you can also open a pull request.
+Select your **Model profile** under **Advanced settings**. Under **Version control**,
+set **Publish** to `none`. Review **Spend ceiling $** before selecting **Start run**. The initial budget
+defaults to $60. Model calls can cost money, and the team can ask for more budget.
+
+Watch the plan, agents, checks and spend. The factory initializes Git in the empty
+directory and builds on a branch. When the verdict is **DELIVERED**, review the
+changes and use **Merge into** on the result card to bring them into the demo folder.
+From that folder, run the following with Python 3.
+
+```bash
+printf 'hello world\n' | python3 wc.py
+# Expected output: 1 2 12
+```
+
+[If the run stalls or the files are missing](docs/quickstart.md#troubleshooting),
+check the worker, approvals and result branch. When finished, Ctrl-C stops the launcher.
+`make server-stop` stops the local Conductor server if no other runs depend on it.
 
 ## What can I run?
 
@@ -157,9 +185,16 @@ about runs. Without those credentials, you can still send messages to the whole 
 - [App templates](docs/APP_TEMPLATES.md) · [App launch](docs/APP_LAUNCH.md) · [App authentication](docs/APP_AUTH.md) · [UX themes](docs/UX_THEMES.md) · [Platform support](docs/STACKS.md)
 - [Model profiles](docs/model-profiles.md) · [Prompt templates](docs/templates.md) · [Worker reference](docs/CODING_AGENT_WORKER.md)
 
+## Using a coding assistant
+
+Open this checkout with your assistant and ask it to read [SKILL.md](SKILL.md) to operate
+the factory. For example, “Check my local factory with `make smoke` and explain how to start
+a build. Do not spend money or publish anything.” Use [AGENTS.md](AGENTS.md) when changing
+the factory itself.
+
 ## Contributing
 
-Start with [AGENTS.md](AGENTS.md) and the [worker development guide](workers/README.md).
+Start with [Contributing](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the [worker development guide](workers/README.md).
 Run `make validate lint` to check workflow JSON, Python, and shell syntax. Verify behavior with
 a live evaluation in an isolated environment. Include the scenario and outcome in your pull
 request and keep credentials, private paths, and internal execution IDs out of public reports.

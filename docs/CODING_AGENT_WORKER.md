@@ -618,10 +618,15 @@ approval, Investigate further privately resumes the same read-only reviewer and 
 draft with a complete refreshed review, and Later leaves the WAIT unresolved and posts nothing.
 Each private answer is retained in `investigationHistory`; no investigation action reaches GitHub.
 
+The CLI examples here use shared queues. For a default local worker, pass the same inputs
+using the [domain-aware request](quickstart.md#review-a-pull-request). Keep `approve: true`
+to review the draft before anything is posted.
+
 ```bash
 conductor workflow start -w pr_review -i '{
   "repo": "https://github.com/you/your-repo.git",
-  "prNumber": 4
+  "prNumber": 4,
+  "approve": true
 }'
 ```
 
@@ -706,12 +711,12 @@ point for your own `.conductor/<key>.md` or `*PromptTemplate`.
 ```bash
 # explicit input (full override of the review prompt):
 conductor workflow start -w pr_review -i '{
-  "repo": "you/repo", "prNumber": 4,
+  "repo": "you/repo", "prNumber": 4, "approve": true,
   "reviewPromptTemplate": "You are a security reviewer. Focus on authz, input validation, and secret handling. Diff:\n{{diff}}",
   "reviewPromptTemplateSource": "cli:inline-security-review"
 }'
 # or commit .conductor/pr_review.md in the repo and just:
-conductor workflow start -w pr_review -i '{"repo":"you/repo","prNumber":4}'
+conductor workflow start -w pr_review -i '{"repo":"you/repo","prNumber":4,"approve":true}'
 ```
 
 **Security / trust.** The repo-resident layer is a repo-controlled injection vector (like
