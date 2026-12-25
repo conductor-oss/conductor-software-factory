@@ -1,0 +1,7 @@
+/* The app's own tokens and styles, after the theme's. A new colour is a new token here, named for its role, defined
+   from the theme's tokens; components use tokens only. */
+:root {
+}
+
+.notes-layout { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: var(--space-6); align-items: start; }
+@media (max-width: 760px) { .notes-layout { grid-template-columns: 1fr; } }

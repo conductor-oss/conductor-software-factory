@@ -1,0 +1,18 @@
+# The front end in the image: the built files, and the API's routes proxied to API_UPSTREAM, so the page and the API
+# share one origin as they do under Vite in development. The nginx image fills in ${...} from the environment.
+server {
+  listen ${WEB_PORT};
+  root /usr/share/nginx/html;
+
+  location /api/ {
+    proxy_pass ${API_UPSTREAM};
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+  location /actuator/ {
+    proxy_pass ${API_UPSTREAM};
+  }
+  location / {
+    try_files $uri /index.html;
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "summarize_note",
+  "description": "Write a note's summary (src/workers/summarize-note.ts). Input: noteId. Output: noteId, summary.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "app@example.com"
+}

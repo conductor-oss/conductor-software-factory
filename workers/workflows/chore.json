@@ -1,0 +1,282 @@
+{
+  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "chores"]},
+  "name": "chore",
+  "description": "Complete a bounded repository chore using a selected tool or a custom request.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "restartable": true,
+  "inputParameters": [
+    "choreParent",
+    "descriptionImages",
+    "repoPath",
+    "link",
+    "description",
+    "category",
+    "tool",
+    "command",
+    "skills",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "ceilingUsd"
+  ],
+  "outputParameters": {
+    "repoPath": "${prepare.output.repoPath}",
+    "workdir": "${prepare.output.workdir}",
+    "branch": "${prepare.output.branch}",
+    "base": "${prepare.output.base}",
+    "mergeBranch": "${prepare.output.mergeBranch}",
+    "plan": "${prepare.output.plan}",
+    "outcome": "${workflow.variables.result.outcome}",
+    "summary": "${workflow.variables.result.summary}",
+    "exitCode": "${workflow.variables.result.exitCode}",
+    "seconds": "${workflow.variables.result.seconds}",
+    "agents": "${workflow.variables.result.agents}",
+    "head": "${workflow.variables.result.head}",
+    "changed": "${workflow.variables.result.changed}",
+    "sourceHandoff": "${workflow.variables.result.sourceHandoff}",
+    "route": "${workflow.variables.result.route}"
+  },
+  "tasks": [
+    {
+      "name": "chore_intake",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "choreParent": "${workflow.input.choreParent}",
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "repoPath": "${workflow.input.repoPath}",
+        "link": "${workflow.input.link}",
+        "description": "${workflow.input.description}",
+        "category": "${workflow.input.category}",
+        "tool": "${workflow.input.tool}",
+        "command": "${workflow.input.command}",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}"
+      }
+    },
+    {
+      "name": "chore_lead",
+      "taskReferenceName": "work",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "plan": "${prepare.output.plan}",
+        "workdir": "${prepare.output.workdir}",
+        "base": "${prepare.output.base}",
+        "skills": "${workflow.input.skills}",
+        "branch": "${prepare.output.branch}",
+        "mergeBranch": "${prepare.output.mergeBranch}",
+        "repoPath": "${prepare.output.repoPath}",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "remainingUsd": "${prepare.output.remainingUsd}",
+        "allowDelegation": true
+      }
+    },
+    {
+      "name": "route",
+      "taskReferenceName": "route",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "path",
+      "inputParameters": {
+        "path": "${work.output.route}"
+      },
+      "decisionCases": {
+        "swarm": [
+          {
+            "name": "swarm",
+            "taskReferenceName": "team",
+            "type": "SUB_WORKFLOW",
+            "subWorkflowParam": {
+              "name": "swarm"
+            },
+            "inputParameters": {
+              "descriptionImages": "${workflow.input.descriptionImages}",
+              "skills": "${workflow.input.skills}",
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "base": "${work.output.head}",
+              "repoPath": "${prepare.output.repoPath}",
+              "description": "${work.output.handover}",
+              "publish": "none",
+              "specs": "none",
+              "design": "none",
+              "repair": true,
+              "maxWidth": 2,
+              "ceilingUsd": "${work.output.remainingUsd}",
+              "branchName": "chore-team"
+            }
+          },
+          {
+            "name": "chore_collect",
+            "type": "SIMPLE",
+            "taskReferenceName": "team_result",
+            "inputParameters": {
+              "workdir": "${prepare.output.workdir}",
+              "base": "${prepare.output.base}",
+              "branch": "${prepare.output.branch}",
+              "mergeBranch": "${prepare.output.mergeBranch}",
+              "repoPath": "${prepare.output.repoPath}",
+              "start": "${work.output.head}",
+              "team": "${team.output}"
+            }
+          },
+          {
+            "name": "from_swarm",
+            "taskReferenceName": "from_swarm",
+            "type": "SET_VARIABLE",
+            "inputParameters": {
+              "result": "${team_result.output}"
+            }
+          }
+        ],
+        "investigate": [
+          {
+            "name": "investigations",
+            "taskReferenceName": "investigations",
+            "type": "FORK_JOIN",
+            "forkTasks": [
+              [
+                {
+                  "name": "chore_lead",
+                  "taskReferenceName": "investigate_1",
+                  "type": "SIMPLE",
+                  "inputParameters": {
+                    "plan": "${prepare.output.plan}",
+                    "workdir": "${prepare.output.workdir}",
+                    "base": "${prepare.output.base}",
+                    "skills": "${workflow.input.skills}",
+                    "branch": "${prepare.output.branch}",
+                    "mergeBranch": "${prepare.output.mergeBranch}",
+                    "repoPath": "${prepare.output.repoPath}",
+                    "modelProfile": "${workflow.input.modelProfile}",
+                    "modelPolicy": "${workflow.input.modelPolicy}",
+                    "modelPolicySource": "${workflow.input.modelPolicySource}",
+                    "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                    "modelsConfig": "${workflow.input.modelsConfig}",
+                    "modelOverrides": "${workflow.input.modelOverrides}",
+                    "remainingUsd": "${work.output.specialistUsd}",
+                    "assignment": "${work.output.assignment1}"
+                  }
+                }
+              ],
+              [
+                {
+                  "name": "chore_lead",
+                  "taskReferenceName": "investigate_2",
+                  "type": "SIMPLE",
+                  "inputParameters": {
+                    "plan": "${prepare.output.plan}",
+                    "workdir": "${prepare.output.workdir}",
+                    "base": "${prepare.output.base}",
+                    "skills": "${workflow.input.skills}",
+                    "branch": "${prepare.output.branch}",
+                    "mergeBranch": "${prepare.output.mergeBranch}",
+                    "repoPath": "${prepare.output.repoPath}",
+                    "modelProfile": "${workflow.input.modelProfile}",
+                    "modelPolicy": "${workflow.input.modelPolicy}",
+                    "modelPolicySource": "${workflow.input.modelPolicySource}",
+                    "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                    "modelsConfig": "${workflow.input.modelsConfig}",
+                    "modelOverrides": "${workflow.input.modelOverrides}",
+                    "remainingUsd": "${work.output.specialistUsd}",
+                    "assignment": "${work.output.assignment2}"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "name": "join",
+            "taskReferenceName": "join",
+            "type": "JOIN",
+            "joinMode": "SYNC",
+            "joinOn": [
+              "investigate_1",
+              "investigate_2"
+            ]
+          },
+          {
+            "name": "investigation_result",
+            "taskReferenceName": "investigation_result",
+            "type": "INLINE",
+            "inputParameters": {
+              "evaluatorType": "graaljs",
+              "expression": "(function(){return {route:'investigate',head:$.lead.head,changed:false,sourceHandoff:{},agents:$.lead.agents+2,outcome:$.first.outcome=='Chore completed' && $.second.outcome=='Chore completed'?'Chore completed':'Chore incomplete',summary:[$.first.summary,$.second.summary].join('\\n\\n')};})()",
+              "lead": "${work.output}",
+              "first": "${investigate_1.output}",
+              "second": "${investigate_2.output}"
+            }
+          },
+          {
+            "name": "from_investigators",
+            "taskReferenceName": "from_investigators",
+            "type": "SET_VARIABLE",
+            "inputParameters": {
+              "result": "${investigation_result.output.result}"
+            }
+          }
+        ],
+        "local": [
+          {
+            "name": "from_lead",
+            "taskReferenceName": "from_lead",
+            "type": "SET_VARIABLE",
+            "inputParameters": {
+              "result": "${work.output}"
+            }
+          }
+        ]
+      },
+      "defaultCase": [
+        {
+          "name": "incompatible_worker",
+          "taskReferenceName": "incompatible_worker",
+          "type": "TERMINATE",
+          "inputParameters": {
+            "terminationStatus": "FAILED",
+            "terminationReason": "The chore worker did not return a route. Update the worker and retry."
+          }
+        }
+      ]
+    }
+  ],
+  "inputTemplate": {
+    "choreParent": {},
+    "descriptionImages": [],
+    "skills": "none",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "repoPath": "",
+    "link": "",
+    "description": "",
+    "category": "",
+    "tool": "",
+    "command": "",
+    "ceilingUsd": 50
+  }
+}

@@ -1,0 +1,508 @@
+{
+  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "product"]},
+  "name": "product",
+  "description": "Product: a team that decides what the best product for a request would be. Lenses research the users and the market (on the web), set a measurable bar, sketch the experience (screen mocks or an API sketch) and, when a product exists, use it as its users would; a skeptic attacks every finding and a lead decides, in rounds. It builds nothing and tests nothing: its output is the product/ folder (brief, bar, mocks, roadmap, decisions) on a product/ branch, handed to whoever builds it.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "inputParameters": [
+    "descriptionImages",
+    "repoPath",
+    "link",
+    "description",
+    "ceilingUsd",
+    "maxRounds",
+    "maxWidth",
+    "permissionWaitMinutes",
+    "branchName",
+    "skills",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "mobilePlatform",
+    "template",
+    "theme",
+    "review",
+    "continueFrom",
+    "restoreHarnessFrom"
+  ],
+  "inputTemplate": {
+    "descriptionImages": [],
+    "repoPath": "",
+    "link": "",
+    "description": "",
+    "ceilingUsd": 100,
+    "maxRounds": 3,
+    "maxWidth": 8,
+    "permissionWaitMinutes": 0,
+    "branchName": "",
+    "skills": "",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "mobilePlatform": "",
+    "template": "",
+    "theme": "",
+    "review": false,
+    "continueFrom": "",
+    "restoreHarnessFrom": ""
+  },
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "failureWorkflow": "run_retrospective",
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.repoPath}"
+      }
+    },
+    {
+      "name": "swarm_intake",
+      "taskReferenceName": "intake",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "link": "${workflow.input.link}",
+        "repoPath": "${workflow.input.repoPath}",
+        "description": "${workflow.input.description}",
+        "branchName": "${workflow.input.branchName}",
+        "base": "",
+        "publish": "none",
+        "ready": "",
+        "runId": "${workflow.workflowId}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}"
+      }
+    },
+    {
+      "name": "repo_memory_read",
+      "taskReferenceName": "memory_read",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}"
+      }
+    },
+    {
+      "name": "swarm_setup",
+      "taskReferenceName": "setup",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "attachments": "${intake.output.attachments}",
+        "repoPath": "${intake.output.repoPath}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "branchName": "${intake.output.branchName}",
+        "modelResolution": "${model_policy.output}",
+        "startFrom": "${intake.output.startFrom}",
+        "specs": "auto",
+        "design": "auto",
+        "skills": "${workflow.input.skills}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "architects": "auto",
+        "verifiers": "0",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "flow": "product",
+        "mobilePlatform": "${workflow.input.mobilePlatform}",
+        "template": "${workflow.input.template}",
+        "theme": "${workflow.input.theme}",
+        "review": "${workflow.input.review}"
+      }
+    },
+    {
+      "name": "coding_agent",
+      "taskReferenceName": "plan",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "worktreePath": "${setup.output.workdir}",
+        "modelRole": "plan",
+        "modelTier": 99,
+        "tools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "allowedTools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "feedbackCorrelationId": "${workflow.workflowId}",
+        "feedbackRunId": "${workflow.workflowId}",
+        "feedbackItem": "product-lead",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "templateKey": "product_plan",
+        "learningsGiven": "${memory_read.output.leadGiven}",
+        "promptContext": {
+          "request": "${intake.output.description}",
+          "memory": "${memory_read.output.digest}",
+          "stacks": "${setup.output.stacksGuide}",
+          "maxWidth": "${workflow.input.maxWidth}",
+          "reviewGuide": "${setup.output.reviewGuide}"
+        },
+        "schema": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ui",
+                "api",
+                "cli",
+                "library"
+              ]
+            },
+            "existing": {
+              "type": "boolean"
+            },
+            "charters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "lens": {
+                    "type": "string",
+                    "enum": [
+                      "research",
+                      "market",
+                      "analyst",
+                      "design",
+                      "persona",
+                      "usability",
+                      "technical",
+                      "functional",
+                      "ui-review",
+                      "api-review",
+                      "narrative",
+                      "coherence",
+                      "design-code",
+                      "rendering",
+                      "benchmark",
+                      "vision"
+                    ]
+                  },
+                  "brief": {
+                    "type": "string"
+                  },
+                  "dependsOn": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "lens",
+                  "brief",
+                  "dependsOn"
+                ]
+              }
+            }
+          },
+          "required": [
+            "summary",
+            "domain",
+            "kind",
+            "existing",
+            "charters"
+          ]
+        },
+        "modelResolution": "${model_policy.output}",
+        "skills": "${setup.output.skills}",
+        "promptTemplate": "",
+        "promptTemplateSource": "",
+        "spendRunId": "${workflow.workflowId}",
+        "spendAuthor": "product-lead",
+        "maxTurns": 60,
+        "web": true
+      }
+    },
+    {
+      "name": "product_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "runId": "${workflow.workflowId}",
+        "request": "${intake.output.description}",
+        "plan": "${plan.output}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "maxWidth": "${workflow.input.maxWidth}",
+        "maxRounds": "${workflow.input.maxRounds}",
+        "review": "${workflow.input.review}"
+      }
+    },
+    {
+      "name": "seed_round",
+      "taskReferenceName": "seed_round",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "items": "${prepare.output.items}",
+        "roundCeiling": "${prepare.output.roundCeiling}",
+        "verdict": "",
+        "report": "",
+        "assessment": "",
+        "fixRequest": "",
+        "spentUsd": 0
+      }
+    },
+    {
+      "name": "rounds",
+      "taskReferenceName": "rounds",
+      "type": "DO_WHILE",
+      "inputParameters": {
+        "rounds": "${rounds.output}",
+        "keepLastN": 3
+      },
+      "evaluatorType": "graaljs",
+      "loopCondition": "(function(){ var cur = $.rounds[String($.rounds['iteration'])] || {}; var stop = (cur['decide'] || {})['stop']; return stop !== true; })();",
+      "loopOver": [
+        {
+          "name": "swarm_dispatch",
+          "taskReferenceName": "dispatch",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "items": "${workflow.variables.items}",
+            "round": "${rounds.output.iteration}",
+            "workdir": "${setup.output.workdir}",
+            "branch": "${setup.output.branch}",
+            "description": "${intake.output.description}",
+            "runId": "${workflow.workflowId}",
+            "maxWidth": "${workflow.input.maxWidth}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}",
+            "skills": "${setup.output.skills}",
+            "ceilingUsd": "${workflow.variables.roundCeiling}",
+            "repoPath": "${intake.output.repoPath}",
+            "specBrief": "",
+            "target": "${intake.output.target}"
+          }
+        },
+        {
+          "name": "work",
+          "taskReferenceName": "work",
+          "type": "FORK_JOIN_DYNAMIC",
+          "optional": true,
+          "inputParameters": {
+            "dynamicTasks": "${dispatch.output.dynamicTasks}",
+            "dynamicTasksInput": "${dispatch.output.dynamicTasksInput}"
+          },
+          "dynamicForkTasksParam": "dynamicTasks",
+          "dynamicForkTasksInputParamName": "dynamicTasksInput"
+        },
+        {
+          "name": "work_join",
+          "taskReferenceName": "work_join",
+          "type": "JOIN",
+          "joinMode": "SYNC",
+          "optional": true
+        },
+        {
+          "name": "swarm_round",
+          "taskReferenceName": "fold",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "runId": "${workflow.workflowId}",
+            "round": "${rounds.output.iteration}",
+            "repoPath": "${intake.output.repoPath}",
+            "modelResolution": "${model_policy.output}",
+            "workdir": "${setup.output.workdir}",
+            "maxRounds": "${workflow.input.maxRounds}"
+          }
+        },
+        {
+          "name": "coding_agent",
+          "taskReferenceName": "evaluate",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "worktreePath": "${setup.output.workdir}",
+            "modelRole": "plan",
+            "sharedTree": true,
+            "allowedWriteRoots": [],
+            "allowedTools": [
+              "Read",
+              "Grep",
+              "Glob"
+            ],
+            "feedbackCorrelationId": "${workflow.workflowId}",
+            "feedbackRunId": "${workflow.workflowId}",
+            "feedbackItem": "product-lead",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "templateKey": "product_evaluate",
+            "promptContext": {
+              "request": "${intake.output.description}",
+              "round": "${rounds.output.iteration}",
+              "maxRounds": "${workflow.input.maxRounds}",
+              "reports": "${fold.output.reports}",
+              "spentUsd": "${workflow.variables.spentUsd}",
+              "ceilingUsd": "${workflow.input.ceilingUsd}",
+              "reviewGuide": "${setup.output.reviewGuide}"
+            },
+            "schema": "${prepare.output.schemas.evaluate}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}",
+            "modelResolution": "${model_policy.output}",
+            "skills": "${setup.output.skills}",
+            "promptTemplate": "",
+            "promptTemplateSource": "",
+            "modelTier": 99,
+            "spendRunId": "${workflow.workflowId}",
+            "spendAuthor": "product-lead",
+            "writableRoots": "${fold.output.writableRoots}",
+            "allowedDomains": "${fold.output.allowedDomains}",
+            "maxTurns": 40,
+            "tools": [
+              "Read",
+              "Grep",
+              "Glob"
+            ],
+            "web": true
+          }
+        },
+        {
+          "name": "product_round",
+          "taskReferenceName": "decide",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "evaluation": "${evaluate.output}",
+            "workdir": "${setup.output.workdir}",
+            "runId": "${workflow.workflowId}",
+            "round": "${rounds.output.iteration}",
+            "maxRounds": "${workflow.input.maxRounds}",
+            "ceilingUsd": "${workflow.input.ceilingUsd}",
+            "request": "${intake.output.description}",
+            "maxWidth": "${workflow.input.maxWidth}",
+            "review": "${workflow.input.review}",
+            "repoPath": "${intake.output.repoPath}",
+            "target": "${intake.output.target}"
+          }
+        },
+        {
+          "name": "swarm_permissions",
+          "taskReferenceName": "permissions",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "evaluation": "${evaluate.output}",
+            "delivered": "${decide.output.delivered}",
+            "stop": "${decide.output.stop}",
+            "runId": "${workflow.workflowId}",
+            "round": "${rounds.output.iteration}",
+            "workdir": "${setup.output.workdir}",
+            "repoPath": "${intake.output.repoPath}",
+            "target": "${intake.output.target}",
+            "waitMinutes": "${workflow.input.permissionWaitMinutes}"
+          }
+        },
+        {
+          "name": "next",
+          "taskReferenceName": "next",
+          "type": "SET_VARIABLE",
+          "inputParameters": {
+            "items": "${decide.output.items}",
+            "verdict": "${decide.output.verdict}",
+            "report": "${decide.output.report}",
+            "assessment": "${decide.output.assessment}",
+            "fixRequest": "${decide.output.fixRequest}",
+            "spentUsd": "${decide.output.spentUsd}",
+            "roundCeiling": "${decide.output.roundCeiling}",
+            "delivered": "${decide.output.delivered}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "swarm_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "delivered": "${workflow.variables.delivered}",
+        "originalBranch": "${setup.output.originalBranch}",
+        "originalHead": "${setup.output.originalHead}"
+      }
+    },
+    {
+      "name": "retrospective",
+      "taskReferenceName": "retrospective",
+      "type": "START_WORKFLOW",
+      "optional": true,
+      "inputParameters": {
+        "startWorkflow": {
+          "name": "run_retrospective",
+          "input": {
+            "runId": "${workflow.workflowId}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "verdict": "${workflow.variables.verdict}",
+            "report": "${workflow.variables.report}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}"
+          }
+        }
+      }
+    }
+  ],
+  "outputParameters": {
+    "verdict": "${workflow.variables.verdict}",
+    "report": "${workflow.variables.report}",
+    "assessment": "${workflow.variables.assessment}",
+    "fixRequest": "${workflow.variables.fixRequest}",
+    "sourceHandoff": "${finish.output.sourceHandoff}",
+    "branch": "${finish.output.branch}",
+    "head": "${finish.output.head}",
+    "spendUsd": "${workflow.variables.spentUsd}",
+    "phases": "${finish.output.phases}",
+    "skills": "${setup.output.skills}",
+    "domain": "${prepare.output.domain}",
+    "rounds": "${rounds.output.iteration}",
+    "delivered": "${workflow.variables.delivered}"
+  }
+}

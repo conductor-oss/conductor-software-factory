@@ -1,0 +1,12 @@
+{
+  "id": "library-console",
+  "name": "Generic library / console program",
+  "type": "library",
+  "description": "A small, importable library with a command-line entry point. The working example uses Python's standard library; no server, container or UI is required.",
+  "stack": ["Use the requested language and its native CLI conventions; the default example is Python 3."],
+  "ux": {}, "dependencies": [], "requiredDependencies": [],
+  "layout": {"README.md": "how to use the library and run the CLI", "scripts/check.sh": "exercise the library and the actual command"},
+  "rules": ["Keep command-line I/O separate from the reusable API. Do not add a web stack, Docker, a database or design documents unless requested."],
+  "checks": [{"id": "template-console-smoke", "command": "sh scripts/check.sh", "covers": "the library API and a real command with piped input"}],
+  "packs": []
+}

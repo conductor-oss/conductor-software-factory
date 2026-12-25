@@ -1,0 +1,33 @@
+services:
+  identity:
+    image: ghcr.io/dexidp/dex:v2.44.0
+    command: [dex, serve, /etc/dex/local.yaml]
+    ports: ["127.0.0.1:${DEX_PORT:-18956}:5556"]
+    configs:
+      - source: local_identity
+        target: /etc/dex/local.yaml
+    environment:
+      DEX_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+  login:
+    depends_on: [identity]
+    environment:
+      OAUTH2_PROXY_COOKIE_SECURE: 'false'
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: 'true'
+      OAUTH2_PROXY_LOGIN_URL: ${OIDC_ISSUER}/auth
+      OAUTH2_PROXY_REDEEM_URL: http://identity:5556/dex/token
+      OAUTH2_PROXY_OIDC_JWKS_URL: http://identity:5556/dex/keys
+      OAUTH2_PROXY_PROFILE_URL: http://identity:5556/dex/userinfo
+configs:
+  local_identity:
+    content: |
+      issuer: ${OIDC_ISSUER}
+      storage: {type: memory}
+      web: {http: '0.0.0.0:5556'}
+      oauth2: {skipApprovalScreen: true}
+      staticClients:
+      - id: factory-local
+        name: Local app
+        secretEnv: DEX_CLIENT_SECRET
+        redirectURIs: ['${APP_ORIGIN}/auth/callback']
+      connectors:
+      - {type: mockCallback, id: local, name: Local development identity}

@@ -1,0 +1,226 @@
+{
+  "Inter": {
+    "faces": [
+      {
+        "file": "inter-latin-opsz-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/inter@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/inter.txt"
+  },
+  "Inter Display": {
+    "faces": [
+      {
+        "file": "inter-latin-opsz-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/inter@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/inter.txt"
+  },
+  "Inter Tight": {
+    "faces": [
+      {
+        "file": "inter-tight-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/inter-tight@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/inter-tight.txt"
+  },
+  "Instrument Sans": {
+    "faces": [
+      {
+        "file": "instrument-sans-latin-wght-normal.woff2",
+        "weight": "400 700"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/instrument-sans@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/instrument-sans.txt"
+  },
+  "JetBrains Mono": {
+    "faces": [
+      {
+        "file": "jetbrains-mono-latin-wght-normal.woff2",
+        "weight": "100 800"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/jetbrains-mono@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/jetbrains-mono.txt"
+  },
+  "Source Serif 4": {
+    "faces": [
+      {
+        "file": "source-serif-4-latin-wght-normal.woff2",
+        "weight": "200 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/source-serif-4@5.3.1",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/source-serif-4.txt"
+  },
+  "Jost": {
+    "faces": [
+      {
+        "file": "jost-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/jost@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/jost.txt"
+  },
+  "Cormorant Garamond": {
+    "faces": [
+      {
+        "file": "cormorant-garamond-latin-wght-normal.woff2",
+        "weight": "300 700"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/cormorant-garamond@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/cormorant-garamond.txt"
+  },
+  "Space Grotesk": {
+    "faces": [
+      {
+        "file": "space-grotesk-latin-wght-normal.woff2",
+        "weight": "300 700"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/space-grotesk@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/space-grotesk.txt"
+  },
+  "Archivo Black": {
+    "faces": [
+      {
+        "file": "archivo-black-latin-400-normal.woff2",
+        "weight": "400"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource/archivo-black@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/archivo-black.txt"
+  },
+  "Public Sans": {
+    "faces": [
+      {
+        "file": "public-sans-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/public-sans@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/public-sans.txt"
+  },
+  "Nunito": {
+    "faces": [
+      {
+        "file": "nunito-latin-wght-normal.woff2",
+        "weight": "200 1000"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/nunito@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/nunito.txt"
+  },
+  "Roboto": {
+    "faces": [
+      {
+        "file": "roboto-latin-wght-normal.woff2",
+        "weight": "100 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/roboto@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/roboto.txt"
+  },
+  "IBM Plex Sans": {
+    "faces": [
+      {
+        "file": "ibm-plex-sans-latin-wght-normal.woff2",
+        "weight": "100 700"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/ibm-plex-sans@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/ibm-plex-sans.txt"
+  },
+  "IBM Plex Mono": {
+    "faces": [
+      {
+        "file": "ibm-plex-mono-latin-400-normal.woff2",
+        "weight": "400"
+      },
+      {
+        "file": "ibm-plex-mono-latin-500-normal.woff2",
+        "weight": "500"
+      },
+      {
+        "file": "ibm-plex-mono-latin-600-normal.woff2",
+        "weight": "600"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource/ibm-plex-mono@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/ibm-plex-mono.txt"
+  },
+  "Atkinson Hyperlegible Next": {
+    "faces": [
+      {
+        "file": "atkinson-hyperlegible-next-latin-wght-normal.woff2",
+        "weight": "200 800"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/atkinson-hyperlegible-next@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/atkinson-hyperlegible-next.txt"
+  },
+  "Atkinson Hyperlegible Mono": {
+    "faces": [
+      {
+        "file": "atkinson-hyperlegible-mono-latin-wght-normal.woff2",
+        "weight": "200 800"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/atkinson-hyperlegible-mono@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/atkinson-hyperlegible-mono.txt"
+  },
+  "Figtree": {
+    "faces": [
+      {
+        "file": "figtree-latin-wght-normal.woff2",
+        "weight": "300 900"
+      }
+    ],
+    "unicodeRange": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "package": "@fontsource-variable/figtree@5.3.0",
+    "license": "OFL-1.1",
+    "licenseFile": "licenses/figtree.txt"
+  }
+}

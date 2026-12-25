@@ -1,0 +1,9 @@
+/* Precision: hairlines over shadows, a glowing command palette, an active bar in the sidebar, tabular numbers. */
+body { font-feature-settings: "cv11", "ss01", "tnum"; }
+.ui-nav__link[aria-current="page"] { box-shadow: inset 2px 0 0 var(--color-primary); }
+.ui-command { box-shadow: var(--shadow-4), 0 0 0 1px var(--color-primary-soft), 0 0 48px -12px var(--color-primary-soft); }
+.ui-command__input { font-size: var(--text-lg); }
+.ui-button--primary { background-image: linear-gradient(180deg, var(--color-sheen), transparent); }
+.ui-card { transition: border-color var(--duration-fast) var(--ease-standard); }
+.ui-table td { font-variant-numeric: tabular-nums; }
+.ui-kbd { font-size: 10.5px; }

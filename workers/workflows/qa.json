@@ -1,0 +1,979 @@
+{
+  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "qa"]},
+  "name": "qa",
+  "description": "Test existing code: a QA lead maps where it can break, a team of testers and challengers works charters on the shared board in rounds (functional against the specs, browser, visual, accessibility, chaos, performance), the harness re-runs every test on fresh copies of the code, and the run ends with a report on a qa/ branch and a retrospective. It never changes the code under test.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "inputParameters": [
+    "descriptionImages",
+    "repoPath",
+    "link",
+    "description",
+    "suites",
+    "qaScope",
+    "targetUrl",
+    "baselines",
+    "ceilingUsd",
+    "maxRounds",
+    "maxWidth",
+    "permissionWaitMinutes",
+    "branchName",
+    "skills",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "continueFrom",
+    "restoreHarnessFrom"
+  ],
+  "inputTemplate": {
+    "descriptionImages": [],
+    "repoPath": "",
+    "link": "",
+    "description": "Test this code: find what is broken, and what breaks it.",
+    "suites": "auto",
+    "qaScope": "changes",
+    "targetUrl": "",
+    "baselines": "compare",
+    "ceilingUsd": 75,
+    "maxRounds": 3,
+    "maxWidth": 12,
+    "permissionWaitMinutes": 0,
+    "branchName": "",
+    "skills": "",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "continueFrom": "",
+    "restoreHarnessFrom": ""
+  },
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "failureWorkflow": "run_retrospective",
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.repoPath}"
+      }
+    },
+    {
+      "name": "swarm_intake",
+      "taskReferenceName": "intake",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "link": "${workflow.input.link}",
+        "repoPath": "${workflow.input.repoPath}",
+        "description": "${workflow.input.description}",
+        "branchName": "${workflow.input.branchName}",
+        "base": "",
+        "publish": "none",
+        "ready": "",
+        "runId": "${workflow.workflowId}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}"
+      }
+    },
+    {
+      "name": "repo_memory_read",
+      "taskReferenceName": "memory_read",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}"
+      }
+    },
+    {
+      "name": "swarm_setup",
+      "taskReferenceName": "setup",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "attachments": "${intake.output.attachments}",
+        "repoPath": "${intake.output.repoPath}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "branchName": "${intake.output.branchName}",
+        "modelResolution": "${model_policy.output}",
+        "startFrom": "${intake.output.startFrom}",
+        "specs": "auto",
+        "design": "auto",
+        "skills": "${workflow.input.skills}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "architects": "auto",
+        "verifiers": "0",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "flow": "qa",
+        "qaPlanInputs": {
+          "scope": "${workflow.input.qaScope}",
+          "source": "${intake.output.target}",
+          "suites": "${workflow.input.suites}",
+          "target": "${workflow.input.targetUrl}",
+          "maxWidth": "${workflow.input.maxWidth}"
+        }
+      }
+    },
+    {
+      "name": "plan_switch",
+      "taskReferenceName": "plan_switch",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "reuse",
+      "inputParameters": {
+        "reuse": "${setup.output.qaPlanReuse}"
+      },
+      "decisionCases": {
+        "reuse": [
+          {
+            "name": "plan_reused",
+            "taskReferenceName": "plan_reused",
+            "type": "SET_VARIABLE",
+            "inputParameters": {
+              "planReused": "the earlier QA plan of this same code"
+            }
+          }
+        ]
+      },
+      "defaultCase": [
+        {
+          "name": "coding_agent",
+          "taskReferenceName": "plan",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "worktreePath": "${setup.output.workdir}",
+            "modelRole": "plan",
+            "modelTier": 0,
+            "tools": [
+              "Read",
+              "Grep",
+              "Glob"
+            ],
+            "allowedTools": [
+              "Read",
+              "Grep",
+              "Glob"
+            ],
+            "feedbackCorrelationId": "${workflow.workflowId}",
+            "feedbackRunId": "${workflow.workflowId}",
+            "feedbackItem": "qa-lead",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}",
+            "templateKey": "qa_plan",
+            "learningsGiven": "${memory_read.output.leadGiven}",
+            "promptContext": {
+              "request": "${setup.output.qaRequest}",
+              "memory": "${memory_read.output.digest}",
+              "stacks": "${setup.output.stacksGuide}",
+              "suites": "${workflow.input.suites}",
+              "target": "${workflow.input.targetUrl}",
+              "maxWidth": "${workflow.input.maxWidth}"
+            },
+            "schema": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "web",
+                        "api",
+                        "cli",
+                        "library",
+                        "device",
+                        "source"
+                      ]
+                    },
+                    "prepare": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "start": {
+                      "type": "string"
+                    },
+                    "stop": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "ports": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "exclusive": {
+                      "type": "boolean"
+                    },
+                    "services": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "start": {
+                          "type": "string"
+                        },
+                        "stop": {
+                          "type": "string"
+                        },
+                        "ports": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "stop",
+                        "ports"
+                      ]
+                    },
+                    "coverage": {
+                      "type": "string",
+                      "enum": [
+                        "node",
+                        "python",
+                        "none"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "prepare",
+                    "start",
+                    "stop",
+                    "url",
+                    "ports",
+                    "exclusive",
+                    "services",
+                    "coverage"
+                  ]
+                },
+                "expectations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "request",
+                          "spec",
+                          "design",
+                          "standard",
+                          "baseline",
+                          "inferred"
+                        ]
+                      },
+                      "where": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "source",
+                      "where"
+                    ]
+                  }
+                },
+                "risks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "area": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "class": {
+                        "type": "string",
+                        "enum": [
+                          "concurrency",
+                          "state-order",
+                          "error-path",
+                          "partial-failure",
+                          "boundary",
+                          "time",
+                          "cache",
+                          "pagination",
+                          "auth",
+                          "resource",
+                          "startup",
+                          "migration",
+                          "other"
+                        ]
+                      },
+                      "hypothesis": {
+                        "type": "string"
+                      },
+                      "risk": {
+                        "type": "string",
+                        "enum": [
+                          "high",
+                          "medium",
+                          "low"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "area",
+                      "files",
+                      "class",
+                      "hypothesis",
+                      "risk"
+                    ]
+                  }
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "brief": {
+                        "type": "string"
+                      },
+                      "risk": {
+                        "type": "string",
+                        "enum": [
+                          "high",
+                          "medium",
+                          "low"
+                        ]
+                      },
+                      "risks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "suites": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "functional",
+                            "browser",
+                            "visual",
+                            "a11y",
+                            "chaos",
+                            "performance"
+                          ]
+                        }
+                      },
+                      "techniques": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "scenario",
+                            "property",
+                            "stateful",
+                            "race",
+                            "boundary-sweep",
+                            "fault-step",
+                            "metamorphic",
+                            "soak",
+                            "browser-stress",
+                            "axe",
+                            "snapshot",
+                            "load"
+                          ]
+                        }
+                      },
+                      "journeys": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "dependsOn": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "brief",
+                      "risk",
+                      "risks",
+                      "suites",
+                      "techniques",
+                      "dependsOn"
+                    ]
+                  }
+                },
+                "suites": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "suite": {
+                        "type": "string",
+                        "enum": [
+                          "functional",
+                          "browser",
+                          "visual",
+                          "a11y",
+                          "chaos",
+                          "performance"
+                        ]
+                      },
+                      "run": {
+                        "type": "boolean"
+                      },
+                      "why": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "suite",
+                      "run",
+                      "why"
+                    ]
+                  }
+                },
+                "performance": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "k6",
+                        "wrk",
+                        "autocannon"
+                      ]
+                    },
+                    "seconds": {
+                      "type": "integer"
+                    },
+                    "soakSeconds": {
+                      "type": "integer"
+                    },
+                    "thresholds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string",
+                            "enum": [
+                              "p95_ms",
+                              "p99_ms",
+                              "rps",
+                              "error_rate"
+                            ]
+                          },
+                          "limit": {
+                            "type": "number"
+                          },
+                          "requirement": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "metric",
+                          "limit",
+                          "requirement"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "seconds",
+                    "soakSeconds",
+                    "thresholds"
+                  ]
+                }
+              },
+              "required": [
+                "summary",
+                "app",
+                "expectations",
+                "risks",
+                "items",
+                "suites",
+                "performance"
+              ]
+            },
+            "modelResolution": "${model_policy.output}",
+            "skills": "${setup.output.skills}",
+            "promptTemplate": "",
+            "promptTemplateSource": "",
+            "spendRunId": "${workflow.workflowId}",
+            "spendAuthor": "qa-lead",
+            "maxTurns": 60
+          }
+        }
+      ]
+    },
+    {
+      "name": "qa_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "runId": "${workflow.workflowId}",
+        "repoPath": "${intake.output.repoPath}",
+        "plan": "${plan.output}",
+        "suites": "${workflow.input.suites}",
+        "targetUrl": "${workflow.input.targetUrl}",
+        "base": "${setup.output.base}",
+        "waitMinutes": "${workflow.input.permissionWaitMinutes}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "maxRounds": "${workflow.input.maxRounds}",
+        "reusedPlan": "${setup.output.qaPlan}",
+        "request": "${intake.output.description}",
+        "planInputs": {
+          "suites": "${workflow.input.suites}",
+          "target": "${workflow.input.targetUrl}",
+          "maxWidth": "${workflow.input.maxWidth}"
+        }
+      }
+    },
+    {
+      "name": "fork_dynamic",
+      "taskReferenceName": "kept_runs",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${prepare.output.keptTasks}",
+        "dynamicTasksInput": "${prepare.output.keptInputs}"
+      }
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "kept_runs_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "qa_kept_again",
+      "taskReferenceName": "kept_again",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "keptRun": "${prepare.output.keptRun}"
+      }
+    },
+    {
+      "name": "fork_dynamic",
+      "taskReferenceName": "kept_again_runs",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${kept_again.output.againTasks}",
+        "dynamicTasksInput": "${kept_again.output.againInputs}"
+      }
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "kept_again_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "qa_kept",
+      "taskReferenceName": "kept",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "runId": "${workflow.workflowId}",
+        "keptRun": "${prepare.output.keptRun}"
+      }
+    },
+    {
+      "name": "seed_round",
+      "taskReferenceName": "seed_round",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "items": "${prepare.output.items}",
+        "verdict": "",
+        "report": "",
+        "assessment": "",
+        "spentUsd": 0,
+        "roundCeiling": "${prepare.output.roundCeiling}",
+        "delivered": ""
+      }
+    },
+    {
+      "name": "work_switch",
+      "taskReferenceName": "work_switch",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "hasWork",
+      "inputParameters": {
+        "hasWork": "${prepare.output.hasWork}"
+      },
+      "decisionCases": {
+        "true": [
+          {
+            "name": "rounds",
+            "taskReferenceName": "rounds",
+            "type": "DO_WHILE",
+            "inputParameters": {
+              "max_rounds": "${workflow.input.maxRounds}",
+              "rounds": "${rounds.output}",
+              "keepLastN": 3
+            },
+            "evaluatorType": "graaljs",
+            "loopCondition": "(function(){ var cur = $.rounds[String($.rounds['iteration'])] || {}; var stop = (cur['decide'] || {})['stop']; return $.rounds['iteration'] < $.max_rounds && stop !== true; })();",
+            "loopOver": [
+              {
+                "name": "swarm_dispatch",
+                "taskReferenceName": "dispatch",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "items": "${workflow.variables.items}",
+                  "round": "${rounds.output.iteration}",
+                  "workdir": "${setup.output.workdir}",
+                  "branch": "${setup.output.branch}",
+                  "description": "${intake.output.description}",
+                  "runId": "${workflow.workflowId}",
+                  "maxWidth": "${workflow.input.maxWidth}",
+                  "modelProfile": "${workflow.input.modelProfile}",
+                  "modelPolicy": "${workflow.input.modelPolicy}",
+                  "modelPolicySource": "${workflow.input.modelPolicySource}",
+                  "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                  "modelsConfig": "${workflow.input.modelsConfig}",
+                  "modelOverrides": "${workflow.input.modelOverrides}",
+                  "skills": "${setup.output.skills}",
+                  "ceilingUsd": "${workflow.variables.roundCeiling}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "specBrief": "${prepare.output.specBrief}",
+                  "target": "${intake.output.target}"
+                }
+              },
+              {
+                "name": "work",
+                "taskReferenceName": "work",
+                "type": "FORK_JOIN_DYNAMIC",
+                "optional": true,
+                "inputParameters": {
+                  "dynamicTasks": "${dispatch.output.dynamicTasks}",
+                  "dynamicTasksInput": "${dispatch.output.dynamicTasksInput}"
+                },
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput"
+              },
+              {
+                "name": "work_join",
+                "taskReferenceName": "work_join",
+                "type": "JOIN",
+                "joinMode": "SYNC",
+                "optional": true
+              },
+              {
+                "name": "swarm_round",
+                "taskReferenceName": "fold",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "modelResolution": "${model_policy.output}",
+                  "workdir": "${setup.output.workdir}",
+                  "maxRounds": "${workflow.input.maxRounds}"
+                }
+              },
+              {
+                "name": "qa_measure_plan",
+                "taskReferenceName": "measure_plan",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "baselines": "${workflow.input.baselines}"
+                }
+              },
+              {
+                "name": "fork_dynamic",
+                "taskReferenceName": "measure_runs",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${measure_plan.output.runTasks}",
+                  "dynamicTasksInput": "${measure_plan.output.runInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "measure_runs_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "fork_dynamic",
+                "taskReferenceName": "measure_load",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${measure_plan.output.perfTasks}",
+                  "dynamicTasksInput": "${measure_plan.output.perfInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "measure_load_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "qa_measure",
+                "taskReferenceName": "measure",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "measurement": "${measure_plan.output.measurement}"
+                }
+              },
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "evaluate",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "worktreePath": "${setup.output.workdir}",
+                  "modelRole": "plan",
+                  "sharedTree": true,
+                  "allowedWriteRoots": [],
+                  "allowedTools": [
+                    "Read",
+                    "Grep",
+                    "Glob"
+                  ],
+                  "feedbackCorrelationId": "${workflow.workflowId}",
+                  "feedbackRunId": "${workflow.workflowId}",
+                  "feedbackItem": "qa-lead",
+                  "modelProfile": "${workflow.input.modelProfile}",
+                  "modelPolicy": "${workflow.input.modelPolicy}",
+                  "modelPolicySource": "${workflow.input.modelPolicySource}",
+                  "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                  "templateKey": "qa_evaluate",
+                  "learningsGiven": "${memory_read.output.evaluatorGiven}",
+                  "promptContext": {
+                    "request": "${intake.output.description}",
+                    "branch": "${setup.output.branch}",
+                    "memory": "${memory_read.output.evaluatorDigest}",
+                    "round": "${rounds.output.iteration}",
+                    "maxRounds": "${workflow.input.maxRounds}",
+                    "measurement": "${measure.output.brief}",
+                    "reports": "${fold.output.reports}",
+                    "permissions": "${fold.output.permissions}",
+                    "spec": "${prepare.output.specBrief}"
+                  },
+                  "schema": "${prepare.output.schemas.evaluate}",
+                  "modelsConfig": "${workflow.input.modelsConfig}",
+                  "modelOverrides": "${workflow.input.modelOverrides}",
+                  "modelResolution": "${model_policy.output}",
+                  "skills": "${setup.output.skills}",
+                  "promptTemplate": "",
+                  "promptTemplateSource": "",
+                  "modelTier": "${fold.output.leadTier}",
+                  "spendRunId": "${workflow.workflowId}",
+                  "spendAuthor": "qa-lead",
+                  "writableRoots": "${fold.output.writableRoots}",
+                  "allowedDomains": "${fold.output.allowedDomains}",
+                  "maxTurns": 40,
+                  "tools": [
+                    "Read",
+                    "Grep",
+                    "Glob"
+                  ]
+                }
+              },
+              {
+                "name": "qa_round",
+                "taskReferenceName": "decide",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "evaluation": "${evaluate.output}",
+                  "measure": "${measure.output}",
+                  "workdir": "${setup.output.workdir}",
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "maxRounds": "${workflow.input.maxRounds}",
+                  "ceilingUsd": "${workflow.input.ceilingUsd}",
+                  "baselines": "${workflow.input.baselines}",
+                  "base": "${setup.output.base}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "target": "${intake.output.target}"
+                }
+              },
+              {
+                "name": "swarm_permissions",
+                "taskReferenceName": "permissions",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "evaluation": "${evaluate.output}",
+                  "delivered": "${decide.output.delivered}",
+                  "stop": "${decide.output.stop}",
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "workdir": "${setup.output.workdir}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "target": "${intake.output.target}",
+                  "waitMinutes": "${workflow.input.permissionWaitMinutes}"
+                }
+              },
+              {
+                "name": "next",
+                "taskReferenceName": "next",
+                "type": "SET_VARIABLE",
+                "inputParameters": {
+                  "items": "${decide.output.items}",
+                  "verdict": "${decide.output.verdict}",
+                  "report": "${decide.output.report}",
+                  "assessment": "${decide.output.assessment}",
+                  "spentUsd": "${decide.output.spentUsd}",
+                  "roundCeiling": "${decide.output.roundCeiling}",
+                  "delivered": "${decide.output.delivered}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "defaultCase": [
+        {
+          "name": "qa_round",
+          "taskReferenceName": "report_only",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "evaluation": {},
+            "measure": {},
+            "workdir": "${setup.output.workdir}",
+            "runId": "${workflow.workflowId}",
+            "round": 0,
+            "maxRounds": 0,
+            "ceilingUsd": "${workflow.input.ceilingUsd}",
+            "baselines": "${workflow.input.baselines}",
+            "base": "${setup.output.base}",
+            "repoPath": "${intake.output.repoPath}",
+            "target": "${intake.output.target}"
+          }
+        },
+        {
+          "name": "report_vars",
+          "taskReferenceName": "report_vars",
+          "type": "SET_VARIABLE",
+          "inputParameters": {
+            "items": [],
+            "verdict": "${report_only.output.verdict}",
+            "report": "${report_only.output.report}",
+            "assessment": "${report_only.output.assessment}",
+            "spentUsd": "${report_only.output.spentUsd}",
+            "delivered": "${report_only.output.delivered}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "swarm_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "delivered": "${workflow.variables.delivered}",
+        "originalBranch": "${setup.output.originalBranch}",
+        "originalHead": "${setup.output.originalHead}"
+      }
+    },
+    {
+      "name": "retrospective",
+      "taskReferenceName": "retrospective",
+      "type": "START_WORKFLOW",
+      "optional": true,
+      "inputParameters": {
+        "startWorkflow": {
+          "name": "run_retrospective",
+          "input": {
+            "runId": "${workflow.workflowId}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "verdict": "${workflow.variables.verdict}",
+            "report": "${workflow.variables.report}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}"
+          }
+        }
+      }
+    }
+  ],
+  "outputParameters": {
+    "verdict": "${workflow.variables.verdict}",
+    "report": "${workflow.variables.report}",
+    "assessment": "${workflow.variables.assessment}",
+    "sourceHandoff": "${finish.output.sourceHandoff}",
+    "branch": "${finish.output.branch}",
+    "head": "${finish.output.head}",
+    "spendUsd": "${workflow.variables.spentUsd}",
+    "rounds": "${rounds.output.iteration}",
+    "phases": "${finish.output.phases}",
+    "skills": "${setup.output.skills}",
+    "target": "${workflow.input.targetUrl}",
+    "suites": "${prepare.output.suites}",
+    "suitesNotRun": "${prepare.output.notRun}",
+    "delivered": "${workflow.variables.delivered}"
+  }
+}

@@ -1,0 +1,39 @@
+site_name: Conductor Software Factory
+repo_url: https://github.com/conductor-oss/conductor-software-factory
+markdown_extensions:
+  - tables
+  - fenced_code
+  - sane_lists
+nav:
+  - Overview: index.md
+  - Quickstart: quickstart.md
+  - Run the factory:
+      - Worker setup: workers.md
+      - Models and profiles: model-profiles.md
+      - Permission requests: PERMISSIONS.md
+      - Agent access (A2A): A2A.md
+      - WhatsApp: WHATSAPP.md
+      - Supervisor: SUPERVISOR.md
+  - Workflows:
+      - How builds work: workflows.md
+      - Work from a link: WORK_FROM_LINK.md
+      - Product: PRODUCT.md
+      - Quality assurance: QA.md
+      - Pull request review: REVIEW.md
+      - Chores: CHORES.md
+      - Deploy: DEPLOY.md
+      - Workflow inputs: workflow-inputs.md
+  - Application development:
+      - Platform support: STACKS.md
+      - App templates: APP_TEMPLATES.md
+      - Starting an app: APP_LAUNCH.md
+      - App authentication: APP_AUTH.md
+      - UX themes: UX_THEMES.md
+  - Technical reference:
+      - Worker and backends: CODING_AGENT_WORKER.md
+      - Prompt templates: templates.md
+      - Specifications: FORMAL_SPEC_DESIGN.md
+      - Measurement: MEASUREMENT.md
+      - Learning evaluations: LEARNING_EFFECTIVENESS.md
+      - Claude Agent SDK: CLAUDE_AGENT_SDK.md
+      - Workflow versioning: workflow-versioning.md

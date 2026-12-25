@@ -1,0 +1,74 @@
+{
+  "name": "factory_a2a_start",
+  "description": "Start one factory run on its selected worker and return its execution ID.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "metadata": {
+    "a2a.enabled": true,
+    "a2a.tags": [
+      "software-factory",
+      "dispatch"
+    ]
+  },
+  "inputParameters": [
+    "agent",
+    "settings",
+    "domains"
+  ],
+  "tasks": [
+    {
+      "name": "allowed_agent",
+      "taskReferenceName": "allowed_agent",
+      "type": "SWITCH",
+      "inputParameters": {
+        "agent": "${workflow.input.agent}",
+        "allowed": [
+          "swarm",
+          "qa",
+          "product",
+          "deploy",
+          "chore",
+          "pr_review"
+        ]
+      },
+      "evaluatorType": "javascript",
+      "expression": "$.allowed.indexOf($.agent) >= 0 ? 'allowed' : 'denied'",
+      "decisionCases": {
+        "allowed": [
+          {
+            "name": "launch",
+            "taskReferenceName": "launch",
+            "type": "START_WORKFLOW",
+            "inputParameters": {
+              "startWorkflow": {
+                "name": "${workflow.input.agent}",
+                "input": "${workflow.input.settings}",
+                "taskToDomain": "${workflow.input.domains}",
+                "correlationId": "${workflow.correlationId}",
+                "idempotencyKey": "${workflow.workflowId}",
+                "idempotencyStrategy": "RETURN_EXISTING"
+              }
+            }
+          }
+        ]
+      },
+      "defaultCase": [
+        {
+          "name": "unknown_agent",
+          "taskReferenceName": "unknown_agent",
+          "type": "TERMINATE",
+          "inputParameters": {
+            "terminationStatus": "FAILED",
+            "terminationReason": "Unknown factory agent"
+          }
+        }
+      ]
+    }
+  ],
+  "outputParameters": {
+    "run": "${launch.output.workflowId}"
+  },
+  "timeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY"
+}

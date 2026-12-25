@@ -1,0 +1,144 @@
+{
+  "id": "api-rest-springboot",
+  "name": "REST API: Java 21 + Spring Boot 4 + SQLite / PostgreSQL",
+  "type": "api",
+  "description": "A REST service in Java 21 with Spring Boot 4.1 (Spring MVC), contract-first OpenAPI, RFC 9457 problem errors, SQLite by default and PostgreSQL by DATABASE_URL through JdbcClient with Flyway migrations, Actuator liveness and readiness, structured JSON logs, graceful shutdown, ./start.sh and ./stop.sh, Docker and compose, and Conductor for every workflow.",
+  "stack": [
+    "Java 21, Maven, Spring Boot 4.1.1 (the spring-boot-dependencies BOM, imported) with Spring MVC (spring-boot-starter-webmvc)",
+    "Contract first: api/openapi.yaml (OpenAPI 3.1) describes every endpoint before it is built",
+    "Data: SQLite (org.xerial:sqlite-jdbc) in $DATA_DIR by default, PostgreSQL 16 (org.postgresql:postgresql) when DATABASE_URL is set, through Spring's JdbcClient; schema as Flyway 12 migrations, one folder per database",
+    "Errors: Spring's ProblemDetail (application/problem+json)",
+    "Workflows, background jobs and schedules: Conductor over its REST API (com.example.app.workflow, `CONDUCTOR_SERVER_URL`)",
+    "Health: Spring Boot Actuator liveness and readiness probes; logs: SLF4J with Spring Boot's structured JSON (ECS)",
+    "Tests: JUnit 5 with @WebMvcTest and @MockitoBean; repository tests on SQLite and on PostgreSQL under scripts/with-postgres.sh; the whole service on SQLite",
+    "Run: ./start.sh and ./stop.sh (API_PORT, default 18180); image: multi-stage Dockerfile, Maven 3.9 on Temurin 21 to a Temurin 21 JRE, non-root; docker-compose.yml runs it with PostgreSQL"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "database",
+      "use": "SQLite (org.xerial:sqlite-jdbc) by default, PostgreSQL 16 (org.postgresql:postgresql) by DATABASE_URL, through JdbcClient; Flyway for the schema",
+      "forbid": [
+        "com.mysql:mysql-connector-j",
+        "mysql:mysql-connector-java",
+        "org.mariadb.jdbc:*",
+        "org.mongodb:*",
+        "com.oracle.database.jdbc:*",
+        "org.springframework.boot:spring-boot-starter-data-mongodb",
+        "com.h2database:h2",
+        "org.hsqldb:hsqldb",
+        "org.apache.derby:*"
+      ]
+    },
+    {
+      "role": "persistence style",
+      "use": "JdbcClient with explicit SQL and named parameters, in com.example.app.persistence",
+      "forbid": [
+        "org.springframework.boot:spring-boot-starter-data-jpa",
+        "org.springframework.boot:spring-boot-starter-data-jdbc",
+        "org.hibernate.orm:*",
+        "org.mybatis*",
+        "org.jooq:*"
+      ]
+    },
+    {
+      "role": "schema migrations",
+      "use": "Flyway (org.flywaydb:flyway-core, whose SQLite support is built in, with flyway-database-postgresql), applied at start from db/migration/{vendor}",
+      "forbid": [
+        "org.liquibase:*",
+        "org.springframework.boot:spring-boot-starter-liquibase"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client and workers in com.example.app.workflow)",
+      "forbid": [
+        "org.quartz-scheduler:*",
+        "io.temporal:*",
+        "org.springframework.batch:*",
+        "org.springframework.boot:spring-boot-starter-quartz",
+        "org.springframework.boot:spring-boot-starter-batch",
+        "org.jobrunr:*",
+        "net.javacrumbs.shedlock:*"
+      ]
+    },
+    {
+      "role": "web stack",
+      "use": "Spring MVC",
+      "forbid": [
+        "org.springframework.boot:spring-boot-starter-webflux",
+        "io.projectreactor.netty:*"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "JUnit 5 with Spring's test slices; the repository tests on SQLite, and against a throwaway PostgreSQL from scripts/with-postgres.sh",
+      "forbid": [
+        "junit:junit",
+        "org.testng:*",
+        "org.testcontainers:*",
+        "io.zonky.test:*"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "org.springframework.boot:spring-boot-starter-webmvc",
+    "org.springframework.boot:spring-boot-starter-jdbc",
+    "org.springframework.boot:spring-boot-starter-actuator",
+    "org.xerial:sqlite-jdbc",
+    "org.postgresql:postgresql",
+    "org.flywaydb:flyway-core",
+    "org.flywaydb:flyway-database-postgresql"
+  ],
+  "layout": {
+    "pom.xml": "the build: Java 21, the Spring Boot BOM imported, every plugin version pinned",
+    "start.sh": "starts the service in the background on SQLite (builds the jar when missing or stale) and prints `READY api <url>`; --help lists its variables",
+    "stop.sh": "stops what start.sh started",
+    "api/openapi.yaml": "the API contract: every endpoint, request, response and problem, kept in step with the code",
+    "src/main/java/com/example/app/Application.java": "the entry",
+    "src/main/java/com/example/app/api": "controllers and the one problem-details advice: HTTP only, no SQL, no rules",
+    "src/main/java/com/example/app/domain": "the service layer: the rules and the interfaces it needs (stores, workflows); no HTTP and no SQL",
+    "src/main/java/com/example/app/persistence": "the database choice (Database: SQLite by default, PostgreSQL by DATABASE_URL) and repositories over JdbcClient: the only place with SQL, always with bound parameters",
+    "src/main/java/com/example/app/workflow": "the Conductor client, the worker runner and one TaskWorker per task type",
+    "src/main/resources/application.yml": "configuration, every value from the environment",
+    "src/main/resources/db/migration": "Flyway migrations V1__..., V2__... in sqlite/ and postgresql/ (the same versions, each in its dialect): the only way the schema changes",
+    "src/test/java/com/example/app/api": "@WebMvcTest tests of the controllers and their problem details",
+    "src/test/java/com/example/app/domain": "unit tests of the rules",
+    "src/test/java/com/example/app/persistence": "repository tests with the real migrations, on SQLite and on PostgreSQL",
+    "workflows": "Conductor workflow definitions as JSON (version 1)",
+    "workflows/tasks": "Conductor task definitions as JSON, one per worker task",
+    "Dockerfile": "the image: a multi-stage build that runs as a non-root user",
+    "docker-compose.yml": "the service with PostgreSQL: `docker compose up` with no edits; host ports API_PORT and DB_PORT",
+    "README.md": "how to run, test and configure the service",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/register.sh": "registers workflows/ and workflows/tasks/ on CONDUCTOR_SERVER_URL",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (tests and checks that need a database)"
+  },
+  "rules": [
+    "Every endpoint is in api/openapi.yaml first, and the code matches it; resources are plural nouns under /api/v1, a create answers 201 with a Location header, and a list is paged (`limit` 1-100 and a `next` cursor).",
+    "Every error is an RFC 9457 problem (Spring's ProblemDetail, application/problem+json) written by the one @RestControllerAdvice, which extends ResponseEntityExceptionHandler: 400 for a malformed request, 422 for a broken rule with the `field` named, 404 for a missing resource, and 500 whose cause is logged, never sent.",
+    "Controllers hold no SQL and no rules; the domain holds the rules, holds no HTTP or SQL, and reaches the database and Conductor only through its own interfaces (it imports nothing from api, persistence or workflow); repositories are the only place with SQL, through JdbcClient with named parameters (:name), never a value concatenated into the SQL.",
+    "The schema changes only by a new Flyway migration V<n>__name.sql in BOTH src/main/resources/db/migration/sqlite and .../postgresql (the same version and name, each in its dialect), applied at start; an applied migration is never edited, and Flyway's checksum validation stays on.",
+    "The data is in SQLite by default ($DATA_DIR/app.db, created and migrated on first start: no setup), and in PostgreSQL when DATABASE_URL (postgres://...) or SPRING_DATASOURCE_URL is set (persistence.Database); the same SQL runs on both, and a change works on both.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow defined in workflows/ (version 1) with its task definitions in workflows/tasks/, never @Scheduled, @Async, a TaskExecutor or a thread pool; its worker is a TaskWorker in com.example.app.workflow that translates input and output and calls the domain.",
+    "Logs go through SLF4J with placeholders, as Spring Boot's structured JSON (logging.structured.format.console); nothing logs a secret, a request body or a personal field.",
+    "/actuator/health/liveness answers while the process runs and /actuator/health/readiness includes the database; only health and info are exposed.",
+    "Every value in application.yml comes from an environment variable (with a local default), listed in .env.example; no secret is committed. Every port is a variable with a default in 18000-19999 (API_PORT=18180; DB_PORT=18432 for compose's PostgreSQL), never 3000, 5432, 8080 or another port a developer's machine already uses.",
+    "The code adds no request, database or HTTP-client deadline: graceful shutdown waits for requests and tasks in flight, spring.lifecycle.timeout-per-shutdown-phase, Hikari's connection-timeout and SQLite's busy_timeout are set far past any request (24 h) instead of their 30 s and 3 s defaults, and only the Conductor poll is bounded, by its long-poll wait plus a grace period.",
+    "Controllers are tested with @WebMvcTest and @MockitoBean services, the rules with plain JUnit 5 and in-memory stores in src/test, the repositories with the real Flyway migrations on SQLite and on a real PostgreSQL, and the whole service on SQLite (ApplicationTest); no H2, no Testcontainers.",
+    "Every test or check that needs PostgreSQL runs under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL on a free port and exports DATABASE_URL, JDBC_DATABASE_URL and PG* to the command; no test or check starts its own.",
+    "./start.sh starts the service in the background and prints `READY api <url>`, ./stop.sh stops it (the launch contract); the Dockerfile builds and runs as a non-root user, and `docker compose up` runs the service with PostgreSQL with no edits."
+  ],
+  "checks": [
+    {
+      "id": "template-verify",
+      "command": "sh scripts/check.sh",
+      "covers": "the service compiles, its tests pass (on SQLite; the repository tests also against a throwaway PostgreSQL) and it packages"
+    }
+  ],
+  "packs": [
+    "jvm",
+    "docker"
+  ]
+}

@@ -1,0 +1,20 @@
+/* Bold: 2px black outlines on everything you can touch, flat fills, hard shadows that press flat on click. */
+.ui-button, .ui-input, .ui-select, .ui-textarea, .ui-card, .ui-plan, .ui-quote, .ui-bento__cell, .ui-metric, .ui-chart, .ui-table-card,
+.ui-list, .ui-tile, .ui-media, .ui-chip, .ui-badge, .ui-dialog, .ui-menu, .ui-command, .ui-toast, .ui-pill-link, .ui-segmented,
+.ui-auth__card, .ui-board__card, .ui-danger-zone, .ui-alert { border: 2px solid var(--color-border-strong); }
+.ui-button { font-weight: var(--weight-heading); box-shadow: var(--shadow-control); }
+.ui-button:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-3); }
+.ui-button:active, .ui-button--primary:active { transform: translate(3px, 3px); box-shadow: none; }
+.ui-button--ghost { border-color: transparent; box-shadow: none; }
+.ui-button--ghost:hover { transform: none; box-shadow: none; }
+.ui-card--interactive:hover, .ui-tile:hover, .ui-post:hover .ui-media, .ui-work:hover .ui-media { transform: translate(-2px, -2px); box-shadow: var(--shadow-card-hover); }
+.ui-media { box-shadow: var(--shadow-card); background: linear-gradient(135deg, var(--color-surface-3), var(--color-primary-soft)); }
+.ui-input:focus, .ui-select:focus, .ui-textarea:focus { box-shadow: var(--shadow-control); }
+.ui-badge { background: var(--color-surface-3); color: var(--color-text); }
+.ui-badge--primary, .ui-plan__flag { background: var(--color-primary); color: var(--color-on-primary); }
+.ui-feature__icon { border: 2px solid var(--color-border-strong); background: var(--color-surface-3); color: var(--color-text); box-shadow: var(--shadow-1); }
+.ui-plan--featured { background: var(--color-surface-3); }
+.ui-site-header { border-bottom: 2px solid var(--color-border-strong); }
+.ui-footer { border-top: 2px solid var(--color-border-strong); }
+.ui-checklist li::before { background: var(--color-primary); color: var(--color-on-primary); border: 2px solid var(--color-border-strong); }
+.ui-hero__title, .ui-section__title { text-transform: none; }

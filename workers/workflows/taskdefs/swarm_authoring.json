@@ -1,0 +1,14 @@
+{
+  "name": "swarm_authoring",
+  "description": "Write a swarm's checks list and start one author session per check and for the adapter.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

@@ -1,0 +1,6 @@
+.env
+/server
+/bin/
+/.run/
+*.test
+*.out

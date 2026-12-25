@@ -1,0 +1,23 @@
+# A three-node local cluster: `docker compose up --build`, no edits. Each node listens on 18300 in its container; the
+# host ports are N1_PORT, N2_PORT and N3_PORT (.env).
+x-node: &node
+  build: .
+  environment: &env
+    NODE_ADDR: ":18300"
+    NODE_PEERS: n1:18300,n2:18300,n3:18300
+services:
+  n1:
+    <<: *node
+    environment: { <<: *env, NODE_ID: n1 }
+    ports:
+      - "${N1_PORT:-18301}:18300"
+  n2:
+    <<: *node
+    environment: { <<: *env, NODE_ID: n2 }
+    ports:
+      - "${N2_PORT:-18302}:18300"
+  n3:
+    <<: *node
+    environment: { <<: *env, NODE_ID: n3 }
+    ports:
+      - "${N3_PORT:-18303}:18300"

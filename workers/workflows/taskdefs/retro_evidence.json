@@ -1,0 +1,14 @@
+{
+  "name": "retro_evidence",
+  "description": "Gather what happened in a finished swarm run (its board and its engine record) and the retrospective's prompt; skips a run whose retrospective already ran or that did nothing.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ note.title }} · Notes{% endblock %}
+{% block content %}
+<div class="ui-page-header">
+  <div class="ui-page-header__text">
+    <h1 class="ui-h1">{{ note.title }}</h1>
+    <p><time datetime="{{ note.created_at|date:'c' }}">{{ note.created_at|date:"M j, Y H:i" }}</time></p>
+  </div>
+  <div class="ui-page-header__actions">
+    {% if can_digest %}<form method="post" action="{% url 'notes:digest' note.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="ui-button ui-button--secondary">Start digest</button>
+    </form>{% endif %}
+    <a class="ui-button ui-button--ghost" href="{% url 'notes:list' %}">All notes</a>
+  </div>
+</div>
+<article class="ui-card app-note-body">{{ note.body|linebreaks }}</article>
+{% endblock %}

@@ -1,0 +1,237 @@
+{
+  "id": "webapp-react-springboot",
+  "name": "Web app: React + Spring Boot + SQLite / PostgreSQL",
+  "type": "webapp",
+  "description": "A web application with a React 19 + Vite front end in TypeScript and a Spring Boot 4 REST API in Java 21: contract-first OpenAPI, RFC 9457 problem errors, SQLite by default and PostgreSQL by DATABASE_URL through JdbcClient with Flyway migrations, Actuator liveness and readiness, Conductor for every workflow, ./start.sh and ./stop.sh, an image per part and docker compose; wearing the factory-ui UX theme by default.",
+  "stack": [
+    "Front end: React 19 with Vite 7 and TypeScript 5.9 on Node.js 22 or later, in `web/`; it reaches the API through web/src/api.ts, under /api on its own origin (Vite's proxy in development, nginx in the image)",
+    "API: Java 21, Maven, Spring Boot 4.1.1 (the spring-boot-dependencies BOM, imported) with Spring MVC, in `api/`, JSON under /api/v1",
+    "Contract first: api/openapi.yaml (OpenAPI 3.1) describes every endpoint before it is built",
+    "Data: SQLite (org.xerial:sqlite-jdbc) in $DATA_DIR by default, PostgreSQL 16 (org.postgresql:postgresql) when DATABASE_URL is set, through Spring's JdbcClient; schema as Flyway 12 migrations, one folder per database",
+    "Errors: Spring's ProblemDetail (application/problem+json), read by web/src/api.ts into an ApiError",
+    "Workflows, background jobs and schedules: Conductor over its REST API (the API's com.example.app.workflow, `CONDUCTOR_SERVER_URL`)",
+    "Health: Spring Boot Actuator liveness and readiness probes; logs: SLF4J with Spring Boot's structured JSON (ECS)",
+    "Tests: JUnit 5 with @WebMvcTest and @MockitoBean, repository tests on SQLite and on PostgreSQL under scripts/with-postgres.sh, the whole API on SQLite; Vitest for the front end",
+    "Run: ./start.sh and ./stop.sh (WEB_PORT 18200, API_PORT 18201); images: api/Dockerfile (Maven on Temurin 21 to a Temurin 21 JRE) and web/Dockerfile (Node 22 to nginx-unprivileged), both non-root; docker-compose.yml runs web, api and PostgreSQL"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "web/src/styles",
+    "react": "web/src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "database",
+      "use": "SQLite (org.xerial:sqlite-jdbc) by default, PostgreSQL 16 (org.postgresql:postgresql) by DATABASE_URL, through JdbcClient in the API; Flyway for the schema",
+      "forbid": [
+        "com.mysql:mysql-connector-j",
+        "mysql:mysql-connector-java",
+        "org.mariadb.jdbc:*",
+        "org.mongodb:*",
+        "com.oracle.database.jdbc:*",
+        "org.springframework.boot:spring-boot-starter-data-mongodb",
+        "com.h2database:h2",
+        "org.hsqldb:hsqldb",
+        "org.apache.derby:*",
+        "mysql",
+        "mysql2",
+        "mongoose",
+        "mongodb",
+        "sqlite3",
+        "better-sqlite3",
+        "pg",
+        "lowdb",
+        "nedb",
+        "typeorm",
+        "sequelize",
+        "prisma",
+        "@prisma/client",
+        "drizzle-orm"
+      ]
+    },
+    {
+      "role": "persistence style",
+      "use": "JdbcClient with explicit SQL and named parameters, in com.example.app.persistence",
+      "forbid": [
+        "org.springframework.boot:spring-boot-starter-data-jpa",
+        "org.springframework.boot:spring-boot-starter-data-jdbc",
+        "org.hibernate.orm:*",
+        "org.mybatis*",
+        "org.jooq:*"
+      ]
+    },
+    {
+      "role": "schema migrations",
+      "use": "Flyway (org.flywaydb:flyway-core, whose SQLite support is built in, with flyway-database-postgresql), applied at start from db/migration/{vendor}",
+      "forbid": [
+        "org.liquibase:*",
+        "org.springframework.boot:spring-boot-starter-liquibase"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client and workers in the API's com.example.app.workflow)",
+      "forbid": [
+        "org.quartz-scheduler:*",
+        "io.temporal:*",
+        "org.springframework.batch:*",
+        "org.springframework.boot:spring-boot-starter-quartz",
+        "org.springframework.boot:spring-boot-starter-batch",
+        "org.jobrunr:*",
+        "net.javacrumbs.shedlock:*",
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*"
+      ]
+    },
+    {
+      "role": "API web stack",
+      "use": "Spring MVC, in api/; the front end has no server of its own",
+      "forbid": [
+        "org.springframework.boot:spring-boot-starter-webflux",
+        "io.projectreactor.netty:*",
+        "express",
+        "koa",
+        "fastify",
+        "@nestjs/core",
+        "@hapi/hapi",
+        "hono"
+      ]
+    },
+    {
+      "role": "front-end framework",
+      "use": "React with Vite",
+      "forbid": [
+        "next",
+        "vue",
+        "svelte",
+        "@angular/core",
+        "nuxt"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "React state, reducers and context; server data through web/src/api.ts",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "zustand",
+        "recoil",
+        "jotai"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in web/src/styles",
+      "forbid": [
+        "tailwindcss",
+        "bootstrap",
+        "@mui/material",
+        "antd",
+        "styled-components",
+        "@emotion/react",
+        "@chakra-ui/react"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "JUnit 5 with Spring's test slices in the API (the repository tests on SQLite and against a throwaway PostgreSQL from scripts/with-postgres.sh); Vitest in the front end",
+      "forbid": [
+        "junit:junit",
+        "org.testng:*",
+        "org.testcontainers:*",
+        "io.zonky.test:*",
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "org.springframework.boot:spring-boot-starter-webmvc",
+    "org.springframework.boot:spring-boot-starter-jdbc",
+    "org.springframework.boot:spring-boot-starter-actuator",
+    "org.xerial:sqlite-jdbc",
+    "org.postgresql:postgresql",
+    "org.flywaydb:flyway-core",
+    "org.flywaydb:flyway-database-postgresql",
+    "react",
+    "react-dom",
+    "vite",
+    "vitest"
+  ],
+  "layout": {
+    "start.sh": "starts the API (on SQLite; builds the jar when missing or stale) and the front end (Vite, installing it the first time) in the background and prints `READY api <url>` and `READY web <url>`; --help lists its variables",
+    "stop.sh": "stops what start.sh started",
+    "docker-compose.yml": "web, api and PostgreSQL: `docker compose up` with no edits; host ports WEB_PORT, API_PORT and DB_PORT",
+    "web/package.json": "the front end: React, Vite, TypeScript and Vitest, every version pinned",
+    "web/vite.config.ts": "the dev server on WEB_PORT, proxying /api and /actuator to API_PORT",
+    "web/src/main.tsx": "the front end's entry: the theme's tokens.css and components.css imported first, then app.css",
+    "web/src/App.tsx": "the first screen (notes), built from the theme's components",
+    "web/src/api.ts": "the only place the front end calls the API; problem+json becomes an ApiError",
+    "web/src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in web/src/styles/app.css)",
+    "web/src/styles/components.css": "the UX theme's component classes (do not edit)",
+    "web/src/styles/components": "the UX theme's React components (Button, TextField, Card, List, Badge, TopBar, ...)",
+    "web/src/styles/app.css": "the app's own tokens and styles, loaded after the theme's",
+    "web/Dockerfile": "the front end's image: built with Node, served by nginx as a non-root user on an unprivileged port",
+    "web/nginx.conf.template": "nginx in the image: the built files, and /api and /actuator proxied to API_UPSTREAM",
+    "api/pom.xml": "the API's build: Java 21, the Spring Boot BOM imported, every plugin version pinned",
+    "api/openapi.yaml": "the API contract: every endpoint, request, response and problem, kept in step with the code",
+    "api/src/main/java/com/example/app/Application.java": "the API's entry",
+    "api/src/main/java/com/example/app/api": "controllers and the one problem-details advice: HTTP only, no SQL, no rules",
+    "api/src/main/java/com/example/app/domain": "the service layer: the rules and the interfaces it needs (stores, workflows); no HTTP and no SQL",
+    "api/src/main/java/com/example/app/persistence": "the database choice (Database: SQLite by default, PostgreSQL by DATABASE_URL) and repositories over JdbcClient: the only place with SQL, always with bound parameters",
+    "api/src/main/java/com/example/app/workflow": "the Conductor client, the worker runner and one TaskWorker per task type",
+    "api/src/main/resources/application.yml": "the API's configuration, every value from the environment",
+    "api/src/main/resources/db/migration": "Flyway migrations V1__..., V2__... in sqlite/ and postgresql/ (the same versions, each in its dialect): the only way the schema changes",
+    "api/src/test/java/com/example/app/api": "@WebMvcTest tests of the controllers and their problem details",
+    "api/src/test/java/com/example/app/domain": "unit tests of the rules",
+    "api/src/test/java/com/example/app/persistence": "repository tests with the real migrations, on SQLite and on PostgreSQL",
+    "api/Dockerfile": "the API's image: a multi-stage build that runs on a JRE as a non-root user",
+    "workflows": "Conductor workflow definitions as JSON (version 1)",
+    "workflows/tasks": "Conductor task definitions as JSON, one per worker task",
+    "README.md": "how to run, test and configure the app",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/register.sh": "registers workflows/ and workflows/tasks/ on CONDUCTOR_SERVER_URL",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (tests and checks that need it)"
+  },
+  "rules": [
+    "Every API endpoint is in api/openapi.yaml first, and the code matches it; resources are plural nouns under /api/v1, a create answers 201 with a Location header, and a list is paged (`limit` 1-100 and a `next` cursor).",
+    "Every API error is an RFC 9457 problem (Spring's ProblemDetail, application/problem+json) written by the one @RestControllerAdvice, which extends ResponseEntityExceptionHandler: 400 for a malformed request, 422 for a broken rule with the `field` named, 404 for a missing resource, and 500 whose cause is logged, never sent. The front end shows a problem's `detail`, next to the field it names.",
+    "Controllers hold no SQL and no rules; the domain holds the rules, holds no HTTP or SQL, and reaches the database and Conductor only through its own interfaces (it imports nothing from api, persistence or workflow); repositories are the only place with SQL, through JdbcClient with named parameters (:name), never a value concatenated into the SQL.",
+    "The data is in SQLite by default ($DATA_DIR/app.db, created and migrated on first start: no setup), and in PostgreSQL when DATABASE_URL (postgres://...) or SPRING_DATASOURCE_URL is set (persistence.Database); the same SQL runs on both, and a change works on both.",
+    "The schema changes only by a new Flyway migration V<n>__name.sql in BOTH api/src/main/resources/db/migration/sqlite and .../postgresql (the same version and name, each in its dialect), applied at start; an applied migration is never edited, and Flyway's checksum validation stays on.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow defined in workflows/ (version 1) with its task definitions in workflows/tasks/, never @Scheduled, @Async, a TaskExecutor, a thread pool or a timer in the browser; its worker is a TaskWorker in the API's com.example.app.workflow that translates input and output and calls the domain.",
+    "The front end reaches the API only through web/src/api.ts, at relative URLs under /api on its own origin (Vite's proxy in development, nginx in the image); the API needs no CORS.",
+    "Every screen wears the UX theme: web/src/main.tsx imports the theme's tokens.css and components.css FIRST, then app.css; screens are built from the theme's components and classes (`.ux-theme/GUIDE.md`), light and dark themes, WCAG 2.1 AA; a colour the theme lacks is a new token in app.css, never a literal.",
+    "Every screen starts from the closest blueprint in `.ux-theme/pages/app-*.html` (dashboard, index table, detail, settings, sign-in, onboarding, board, inbox, billing) and uses the patterns `.ux-theme/LIBRARY.md` lists, with their empty, loading and error states.",
+    "API logs go through SLF4J with placeholders, as Spring Boot's structured JSON (logging.structured.format.console); nothing logs a secret, a request body or a personal field. The front end does not log to the console in production code.",
+    "/actuator/health/liveness answers while the API runs and /actuator/health/readiness includes the database; only health and info are exposed.",
+    "Every value in application.yml comes from an environment variable (with a local default), listed in .env.example; no secret is committed. Every port is a variable with a default in 18000-19999 (WEB_PORT=18200, API_PORT=18201; DB_PORT=18432 for compose's PostgreSQL), in vite.config.ts, application.yml, the Dockerfiles and docker-compose.yml alike, never 3000, 5173, 5432, 8080 or another port a developer's machine already uses.",
+    "The code adds no request, database or HTTP-client deadline: graceful shutdown waits for requests and tasks in flight, spring.lifecycle.timeout-per-shutdown-phase, Hikari's connection-timeout and SQLite's busy_timeout are set far past any request (24 h) instead of their 30 s and 3 s defaults, and only the Conductor poll is bounded, by its long-poll wait plus a grace period.",
+    "API controllers are tested with @WebMvcTest and @MockitoBean services, the rules with plain JUnit 5 and in-memory stores, the repositories with the real Flyway migrations on SQLite and on a real PostgreSQL, and the whole API on SQLite (ApplicationTest); no H2, no Testcontainers. The front end's screens and web/src/api.ts are tested with Vitest.",
+    "Every test or check that needs PostgreSQL runs under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL on a free port and exports DATABASE_URL, JDBC_DATABASE_URL and PG* to the command; no test or check starts its own.",
+    "./start.sh starts the API and the front end in the background and prints `READY api <url>` and `READY web <url>`, ./stop.sh stops them (the launch contract); each part has its own multi-stage, non-root Dockerfile, and `docker compose up` runs web, api and PostgreSQL with no edits."
+  ],
+  "checks": [
+    {
+      "id": "template-verify",
+      "command": "sh scripts/check.sh",
+      "covers": "the API compiles, its tests pass (on SQLite; the repository tests also against a throwaway PostgreSQL) and it packages; the front end installs, type-checks, its tests pass and it builds"
+    }
+  ],
+  "packs": [
+    "jvm",
+    "node",
+    "web",
+    "docker"
+  ]
+}

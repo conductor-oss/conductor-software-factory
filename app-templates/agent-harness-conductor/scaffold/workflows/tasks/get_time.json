@@ -1,0 +1,10 @@
+{
+  "name": "get_time",
+  "description": "Tool: the current date and time in a time zone.",
+  "retryCount": 2,
+  "retryLogic": "FIXED",
+  "retryDelaySeconds": 1,
+  "responseTimeoutSeconds": 600,
+  "timeoutSeconds": 0,
+  "ownerEmail": "harness@example.com"
+}

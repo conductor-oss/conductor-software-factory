@@ -1,0 +1,14 @@
+{
+  "name": "measure_settle",
+  "description": "After a measurement's first checks: decide whether the checks held back run (rule 6); the checks that must run alone ran before it, each a task.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

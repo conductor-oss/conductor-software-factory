@@ -1,0 +1,12 @@
+{
+  "name": "ml_train",
+  "description": "Training under the config's seed, logged as an MLflow run with its model. Input: runId, path, dataSha256, config.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 10,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "ml@example.com"
+}

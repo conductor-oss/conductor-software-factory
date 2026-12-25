@@ -1,0 +1,50 @@
+# The whole app: PostgreSQL, the API and the front end. `docker compose up --build`, then the front end is on
+# http://127.0.0.1:${WEB_PORT:-18120}. Every host port is a variable (.env.example). Conductor runs separately:
+# `conductor server start` (the Conductor CLI), or any server named by CONDUCTOR_SERVER_URL.
+services:
+  db:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:${DB_PORT:-18432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app}@db:5432/app
+      API_PORT: "18100"
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-http://host.docker.internal:8080/api}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-18100}:18100"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18100/readyz"]
+      interval: 2s
+      retries: 60
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    environment:
+      API_URL: http://api:18100
+      WEB_PORT: "18120"
+    # The web part waits for a ready API: `docker compose up --wait` then returns once a request through it works.
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-18120}:18120"
+volumes:
+  db-data:

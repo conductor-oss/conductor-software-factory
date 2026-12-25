@@ -1,0 +1,15 @@
+/* Atelier: serif display, small spaced capitals, hairlines, slow reveals; buttons are quiet rectangles. */
+.ui-eyebrow { font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.24em; color: var(--color-text-muted); }
+.ui-button { text-transform: uppercase; letter-spacing: 0.16em; font-size: 12px; box-shadow: none; padding: 0 var(--space-6); }
+.ui-button--ghost { text-decoration: underline; text-underline-offset: 5px; }
+.ui-site-nav a { text-transform: uppercase; letter-spacing: 0.14em; font-size: 12px; }
+.ui-site-nav a:hover, .ui-site-nav a[aria-current="page"] { background: none; }
+.ui-hero__title, .ui-section__title, .ui-article__title, .ui-quote-large blockquote, .ui-plan__price, .ui-stat__value { font-style: normal; }
+.ui-quote-large blockquote { font-style: italic; }
+.ui-card, .ui-plan, .ui-quote, .ui-bento__cell { box-shadow: none; }
+.ui-brand { font-family: var(--font-display); font-size: var(--text-xl); letter-spacing: 0.02em; }
+.ui-brand__mark { display: none; }
+.ui-menu-item { border-bottom-style: solid; border-bottom-color: var(--color-border); }
+.ui-menu-item b { font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-heading); }
+.ui-feature__icon { background: none; border: 1px solid var(--color-border-strong); border-radius: 50%; color: var(--color-primary-text); }
+.ui-checklist li::before { content: "·"; background: none; font-size: 22px; }

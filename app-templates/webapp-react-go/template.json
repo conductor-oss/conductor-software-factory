@@ -1,0 +1,231 @@
+{
+  "id": "webapp-react-go",
+  "name": "Web app: React + Go + SQLite or PostgreSQL",
+  "type": "webapp",
+  "description": "A web application with a React 19 front end (Vite, TypeScript) wearing the factory-ui UX theme and a Go API on the standard library: net/http routing, contract-first OpenAPI, RFC 9457 problems, database/sql over SQLite by default or PostgreSQL by DATABASE_URL with embedded numbered migrations, log/slog, Conductor for every workflow, one-command start and stop, and a Dockerfile per part with docker compose.",
+  "stack": [
+    "Two parts in one repository: web/ (the front end) and api/ (the Go API), started together by ./start.sh",
+    "Front end: React 19.2 with Vite 7 and TypeScript 5.9 in web/, Node.js 22 or later; the UX theme's tokens and components in web/src/styles",
+    "API: Go 1.25 (api/go.mod `go 1.25.0`), standard library first: net/http's ServeMux with method and path patterns; no router library",
+    "Contract first: api/openapi.yaml (OpenAPI 3.1) describes every route before it is built; JSON under /api/v1",
+    "Data: database/sql with SQLite by default (modernc.org/sqlite v1.58.0, pure Go: $DATA_DIR/app.db, no setup) and PostgreSQL 16 when DATABASE_URL is postgres:// (pgx v5.9.2's stdlib driver); explicit SQL in api/internal/store, the same statements on both",
+    "Schema: numbered SQL files in api/internal/store/migrations (0001_name.sql, or 0001_name.postgres.sql + 0001_name.sqlite.sql where the dialects differ), embedded and applied at start by store.Migrate",
+    "Logs: log/slog, JSON to stdout; errors: RFC 9457 problem+json",
+    "Workflows, background jobs, retries and schedules: Conductor over its REST API (api/internal/conductor, `CONDUCTOR_SERVER_URL`)",
+    "Tests: go test with net/http/httptest (the store on SQLite and PostgreSQL), Vitest for the front end",
+    "Run: ./start.sh (the API on API_PORT 18100, the Vite dev server on WEB_PORT 18120 forwarding /api) and ./stop.sh",
+    "Images: api/Dockerfile (golang:1.25.3 to distroless static, non-root), web/Dockerfile (node:22 build to nginx-unprivileged, non-root); docker-compose.yml runs web, api and PostgreSQL 16"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "web/src/styles",
+    "react": "web/src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "HTTP routing (the API)",
+      "use": "the standard library's net/http ServeMux with Go 1.22 method and path patterns, in api/internal/http",
+      "forbid": [
+        "github.com/gin-gonic/gin",
+        "github.com/labstack/echo*",
+        "github.com/gofiber/fiber*",
+        "github.com/beego/beego*",
+        "github.com/astaxie/beego",
+        "github.com/go-chi/chi*",
+        "github.com/gorilla/mux",
+        "github.com/julienschmidt/httprouter",
+        "github.com/valyala/fasthttp",
+        "github.com/zeromicro/go-zero"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "database/sql with modernc.org/sqlite (the default, pure Go) and github.com/jackc/pgx/v5/stdlib (PostgreSQL by DATABASE_URL), explicit SQL in api/internal/store",
+      "forbid": [
+        "github.com/lib/pq",
+        "github.com/go-sql-driver/mysql",
+        "go.mongodb.org/mongo-driver*",
+        "github.com/mattn/go-sqlite3",
+        "gorm.io/*",
+        "entgo.io/ent",
+        "github.com/uptrace/bun*",
+        "github.com/jmoiron/sqlx"
+      ]
+    },
+    {
+      "role": "schema migrations",
+      "use": "numbered SQL files in api/internal/store/migrations applied by store.Migrate (embed.FS, a PostgreSQL advisory lock, schema_migrations), per dialect only where the SQL differs",
+      "forbid": [
+        "github.com/golang-migrate/migrate*",
+        "github.com/pressly/goose*",
+        "github.com/rubenv/sql-migrate",
+        "ariga.io/atlas*"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client and workers in api/internal/conductor)",
+      "forbid": [
+        "go.temporal.io/sdk",
+        "github.com/robfig/cron*",
+        "github.com/go-co-op/gocron*",
+        "github.com/hibiken/asynq",
+        "github.com/RichardKnop/machinery*",
+        "github.com/riverqueue/river*",
+        "bull",
+        "bullmq",
+        "node-cron",
+        "@temporalio/*"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "log/slog with the JSON handler",
+      "forbid": [
+        "github.com/sirupsen/logrus",
+        "go.uber.org/zap",
+        "github.com/rs/zerolog"
+      ]
+    },
+    {
+      "role": "configuration",
+      "use": "os.Getenv in api/internal/config; the environment is set by start.sh (which reads .env), compose or the process manager",
+      "forbid": [
+        "github.com/spf13/viper",
+        "github.com/joho/godotenv",
+        "github.com/kelseyhightower/envconfig"
+      ]
+    },
+    {
+      "role": "front-end framework",
+      "use": "React with Vite",
+      "forbid": [
+        "next",
+        "vue",
+        "svelte",
+        "@angular/core",
+        "nuxt",
+        "@remix-run/react",
+        "solid-js"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "React state, reducers and context; server data through web/src/api.ts",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "zustand",
+        "recoil",
+        "jotai"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in web/src/styles",
+      "forbid": [
+        "tailwindcss",
+        "bootstrap",
+        "@mui/material",
+        "antd",
+        "styled-components",
+        "@emotion/react",
+        "@chakra-ui/react"
+      ]
+    },
+    {
+      "role": "front-end tests",
+      "use": "Vitest (web/); the API is tested with go test",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    },
+    {
+      "role": "front-end HTTP client",
+      "use": "fetch, only in web/src/api.ts",
+      "forbid": [
+        "axios",
+        "superagent",
+        "ky"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "github.com/jackc/pgx/v5",
+    "modernc.org/sqlite",
+    "react",
+    "react-dom",
+    "vite",
+    "vitest"
+  ],
+  "layout": {
+    "start.sh": "starts the API and the web front end in the background on SQLite (or DATABASE_URL) and prints READY api <url> and READY web <url>; --help lists its variables",
+    "stop.sh": "stops what start.sh started",
+    "docker-compose.yml": "web, api and PostgreSQL 16: `docker compose up --build`, host ports WEB_PORT, API_PORT and DB_PORT",
+    "web/package.json": "the front end's package: exact dependency versions and its dev, build, typecheck and test scripts",
+    "web/package-lock.json": "the front end's lockfile",
+    "web/vite.config.ts": "the Vite config: WEB_PORT, and /api forwarded to API_PORT",
+    "web/src/main.tsx": "the front end's entry: the theme's tokens.css and components.css imported first, then app.css",
+    "web/src/App.tsx": "the first screen (notes), built from the theme's components",
+    "web/src/api.ts": "the only place the front end calls the API; it turns a problem+json answer into an ApiError",
+    "web/src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in web/src/styles/app.css)",
+    "web/src/styles/components.css": "the UX theme's components (do not edit)",
+    "web/src/styles/app.css": "the app's own tokens and styles, after the theme's",
+    "web/Dockerfile": "the front end's image: a Node build stage, the static build served by nginx-unprivileged as a non-root user",
+    "web/nginx/default.conf.template": "nginx in the image: the build, with /api forwarded to API_URL",
+    "api/go.mod": "the API's module, its Go version and exact dependency versions",
+    "api/go.sum": "the checksums of every module the API's build uses",
+    "api/openapi.yaml": "the API contract: every route, request, response and problem, kept in step with the code",
+    "api/cmd/server/main.go": "the API's entry: configuration, the database and its migrations, wiring, the HTTP server, the workers, graceful shutdown",
+    "api/internal/config": "every setting read from the environment, in one place",
+    "api/internal/http": "the transport: routes, request decoding, responses and problem details; no SQL, no rules",
+    "api/internal/domain": "the rules: types, validation, paging, the work of each task; no HTTP, no SQL",
+    "api/internal/store": "persistence over database/sql (SQLite or PostgreSQL): the only package with SQL, and the migrator",
+    "api/internal/store/migrations": "numbered migrations 0001_name.sql (or 0001_name.postgres.sql + 0001_name.sqlite.sql where the SQL differs), 0002_...: the only way the schema changes",
+    "api/internal/conductor": "the Conductor REST client, the worker loop and the task workers",
+    "api/Dockerfile": "the API's image: a multi-stage build that runs as a non-root user",
+    "api/.golangci.yml": "the linters golangci-lint runs",
+    "workflows": "Conductor workflow definitions as JSON (version 1)",
+    "workflows/tasks": "Conductor task definitions as JSON, one per worker task",
+    ".env.example": "every environment variable with an example value",
+    "README.md": "how to run, test and configure the app",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/register.sh": "registers workflows/ and workflows/tasks/ on CONDUCTOR_SERVER_URL",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL on a free port (tests and checks that need a database)"
+  },
+  "rules": [
+    "Every API route is in api/openapi.yaml first and the code matches it; resources are plural nouns under /api/v1, bodies are JSON, a create answers 201 with a Location header, and a list is paged (`limit` 1-100, a `next` cursor).",
+    "API routes are registered on net/http's ServeMux with method and path patterns (`POST /api/v1/notes`, `GET /api/v1/notes/{id}`, read with r.PathValue); no router library.",
+    "Every error the API writes is an RFC 9457 problem (application/problem+json: type, title, status, detail, instance): 400 for a malformed request, 422 for a broken rule with the `field` named, 404 for a missing resource, 503 when not ready, and 500 whose cause is logged, never sent. web/src/api.ts turns it into an ApiError, and a screen shows a field's problem beside the field.",
+    "api/internal/http only translates (no SQL, no rules); api/internal/domain holds the rules and reaches the database and Conductor only through its Repository and Workflows interfaces; api/internal/store is the only package with SQL, written once for both SQLite and PostgreSQL, every value bound as a parameter ($1), never built into the string.",
+    "The data is SQLite at $DATA_DIR/app.db by default, created and migrated at start with no setup; DATABASE_URL=postgres://... switches to PostgreSQL. The schema changes only by a new numbered file in api/internal/store/migrations, applied at start by store.Migrate: one file both dialects run, or a .postgres.sql and .sqlite.sql pair only where the SQL differs; an applied file is never edited.",
+    "./start.sh starts both parts in the background and prints READY api <url> and READY web <url>; ./stop.sh stops them. The ports are API_PORT (18100) and WEB_PORT (18120), listed in .env.example and read by start.sh and web/vite.config.ts; no port on a developer's usual list (3000, 5173, 5432, 8080 ...), and docker-compose.yml maps PostgreSQL on DB_PORT (18432), never 5432.",
+    "The front end reaches the API only through web/src/api.ts, on its own origin: the dev server (web/vite.config.ts) and nginx (web/nginx) forward /api to the API.",
+    "Every screen wears the UX theme: web/src/main.tsx imports the theme's tokens.css and components.css first, unedited, then app.css; screens are built from the components in web/src/styles/components and the theme's ui-* classes (`.ux-theme/GUIDE.md`), light and dark, WCAG 2.1 AA; no colour that is not a token (a new colour is a token in app.css).",
+    "Every screen starts from the closest blueprint in `.ux-theme/pages/app-*.html` (dashboard, index table, detail, settings, sign-in, onboarding, board, inbox, billing) and uses the patterns `.ux-theme/LIBRARY.md` lists, with their empty, loading and error states.",
+    "Every API setting is read from the environment in api/internal/config and listed in .env.example; no secret is in the code; a value that cannot be parsed stops the start with its name.",
+    "API logs go through log/slog as JSON to stdout, one line per request (method, path, status, duration); nothing logs a body, a header, a query value or a secret.",
+    "GET /healthz answers 200 while the API runs; GET /readyz answers 200 only while the database answers, and a 503 problem otherwise.",
+    "SIGTERM and SIGINT stop new requests and polling, then wait with no deadline for the requests and tasks in flight (srv.Shutdown(context.Background())). The code adds no request, handler, database or HTTP-client deadline; the server's only timeout is ReadHeaderTimeout (HTTP_READ_HEADER_TIMEOUT), and the Conductor poll alone is bounded by its long-poll wait plus a grace period.",
+    "Every handler passes r.Context() to each call it makes, down to the SQL.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow defined in workflows/ (version 1) with its task definitions in workflows/tasks/; its worker in api/internal/conductor translates input and output and calls the domain; never a goroutine loop, a ticker, a cron or a timer in the browser for work.",
+    "API handlers are tested through httptest against the real router, the domain's rules with api/internal/domain/domaintest fakes, and the store on SQLite and on a real PostgreSQL under scripts/with-postgres.sh <command>; screens and web/src/api.ts are tested with Vitest; gofmt, go vet, golangci-lint and tsc report nothing."
+  ],
+  "checks": [
+    {
+      "id": "template-check",
+      "command": "sh scripts/check.sh",
+      "covers": "the API is formatted, vets and lints clean, builds and its tests pass (the store on SQLite and on a throwaway PostgreSQL); the front end type-checks, its tests pass and it builds"
+    }
+  ],
+  "packs": [
+    "go",
+    "node",
+    "web",
+    "docker"
+  ]
+}

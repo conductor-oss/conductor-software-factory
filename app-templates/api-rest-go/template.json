@@ -1,0 +1,146 @@
+{
+  "id": "api-rest-go",
+  "name": "REST API: Go + net/http + SQLite or PostgreSQL",
+  "type": "api",
+  "description": "A REST service in Go on the standard library alone: net/http with Go 1.22 method and path routing, contract-first OpenAPI, RFC 9457 problem errors, database/sql over SQLite by default (pure Go, no setup) or PostgreSQL by DATABASE_URL, embedded numbered migrations working on both, log/slog JSON logs, health and readiness, graceful shutdown, one-command start and stop, and Conductor for every workflow.",
+  "stack": [
+    "Go 1.25 (go.mod `go 1.25.0`), standard library first",
+    "HTTP: net/http's ServeMux with method and path patterns (`GET /api/v1/notes/{id}`); no router library",
+    "Contract first: api/openapi.yaml (OpenAPI 3.1) describes every route before it is built",
+    "Data: database/sql with SQLite by default (modernc.org/sqlite v1.58.0, pure Go: a file at $DATA_DIR/app.db, no setup) and PostgreSQL 16 when DATABASE_URL is postgres:// (pgx v5.9.2's stdlib driver); explicit SQL in internal/store, the same statements on both",
+    "Schema: numbered SQL files in internal/store/migrations (0001_name.sql, or 0001_name.postgres.sql + 0001_name.sqlite.sql where the dialects differ), embedded with embed.FS and applied at start by store.Migrate",
+    "Logs: log/slog, JSON to stdout",
+    "Workflows, background jobs, retries and schedules: Conductor over its REST API (internal/conductor, `CONDUCTOR_SERVER_URL`)",
+    "Tests: go test with net/http/httptest; the store tests on SQLite always and on PostgreSQL under scripts/with-postgres.sh",
+    "Lint: gofmt, go vet, golangci-lint v2.5.0 (.golangci.yml)",
+    "Run: ./start.sh (builds, starts in the background, prints READY api <url>) and ./stop.sh; the port is API_PORT (18100)",
+    "Image: multi-stage Dockerfile, golang:1.25.3 to distroless static, non-root; docker-compose.yml runs it with PostgreSQL 16 (host ports API_PORT, DB_PORT)"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "HTTP routing",
+      "use": "the standard library's net/http ServeMux with Go 1.22 method and path patterns",
+      "forbid": [
+        "github.com/gin-gonic/gin",
+        "github.com/labstack/echo*",
+        "github.com/gofiber/fiber*",
+        "github.com/beego/beego*",
+        "github.com/astaxie/beego",
+        "github.com/go-chi/chi*",
+        "github.com/gorilla/mux",
+        "github.com/julienschmidt/httprouter",
+        "github.com/valyala/fasthttp",
+        "github.com/zeromicro/go-zero"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "database/sql with modernc.org/sqlite (the default, pure Go) and github.com/jackc/pgx/v5/stdlib (PostgreSQL by DATABASE_URL), explicit SQL in internal/store",
+      "forbid": [
+        "github.com/lib/pq",
+        "github.com/go-sql-driver/mysql",
+        "go.mongodb.org/mongo-driver*",
+        "github.com/mattn/go-sqlite3",
+        "gorm.io/*",
+        "entgo.io/ent",
+        "github.com/uptrace/bun*",
+        "github.com/jmoiron/sqlx"
+      ]
+    },
+    {
+      "role": "schema migrations",
+      "use": "numbered SQL files in internal/store/migrations applied by store.Migrate (embed.FS, a PostgreSQL advisory lock, schema_migrations), per dialect only where the SQL differs",
+      "forbid": [
+        "github.com/golang-migrate/migrate*",
+        "github.com/pressly/goose*",
+        "github.com/rubenv/sql-migrate",
+        "ariga.io/atlas*"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client and workers in internal/conductor)",
+      "forbid": [
+        "go.temporal.io/sdk",
+        "github.com/robfig/cron*",
+        "github.com/go-co-op/gocron*",
+        "github.com/hibiken/asynq",
+        "github.com/RichardKnop/machinery*",
+        "github.com/riverqueue/river*"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "log/slog with the JSON handler",
+      "forbid": [
+        "github.com/sirupsen/logrus",
+        "go.uber.org/zap",
+        "github.com/rs/zerolog"
+      ]
+    },
+    {
+      "role": "configuration",
+      "use": "os.Getenv in internal/config; the environment is set by the process manager (or `set -a; . ./.env` locally)",
+      "forbid": [
+        "github.com/spf13/viper",
+        "github.com/joho/godotenv",
+        "github.com/kelseyhightower/envconfig"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "github.com/jackc/pgx/v5",
+    "modernc.org/sqlite"
+  ],
+  "layout": {
+    "go.mod": "the module, its Go version and exact dependency versions",
+    "go.sum": "the checksums of every module the build uses",
+    "api/openapi.yaml": "the API contract: every route, request, response and problem, kept in step with the code",
+    "cmd/server/main.go": "the entry: configuration, migrations, wiring, the HTTP server, the workers, graceful shutdown",
+    "internal/config": "every setting read from the environment, in one place",
+    "internal/http": "the transport: routes, request decoding, responses and problem details; no SQL, no rules",
+    "internal/domain": "the rules: types, validation, paging, the work of each task; no HTTP, no SQL",
+    "internal/store": "persistence over database/sql (SQLite or PostgreSQL): the only package with SQL, and the migrator",
+    "internal/store/migrations": "numbered migrations 0001_name.sql (or 0001_name.postgres.sql + 0001_name.sqlite.sql where the SQL differs), 0002_...: the only way the schema changes",
+    "internal/conductor": "the Conductor REST client, the worker loop and the task workers",
+    "workflows": "Conductor workflow definitions as JSON (version 1)",
+    "workflows/tasks": "Conductor task definitions as JSON, one per worker task",
+    "start.sh": "starts the service in the background on SQLite (or DATABASE_URL) and prints READY api <url>; --help lists its variables",
+    "stop.sh": "stops what start.sh started",
+    "Dockerfile": "the image: a multi-stage build that runs as a non-root user",
+    "docker-compose.yml": "the service with PostgreSQL 16: `docker compose up --build`, host ports API_PORT and DB_PORT",
+    ".golangci.yml": "the linters golangci-lint runs",
+    ".env.example": "every environment variable with an example value",
+    "README.md": "how to run, test and configure the service",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/register.sh": "registers workflows/ and workflows/tasks/ on CONDUCTOR_SERVER_URL",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (tests and checks that need a database)"
+  },
+  "rules": [
+    "Every route is in api/openapi.yaml first and the code matches it; resources are plural nouns under /api/v1, bodies are JSON, a create answers 201 with a Location header, and a list is paged (`limit` 1-100, a `next` cursor).",
+    "Routes are registered on net/http's ServeMux with method and path patterns (`POST /api/v1/notes`, `GET /api/v1/notes/{id}`, read with r.PathValue); no router library.",
+    "Every error a handler writes is an RFC 9457 problem (application/problem+json: type, title, status, detail, instance): 400 for a malformed request, 422 for a broken rule with the `field` named, 404 for a missing resource, 503 when not ready, and 500 whose cause is logged, never sent.",
+    "internal/http only translates (no SQL, no rules); internal/domain holds the rules and reaches the database and Conductor only through its Repository and Workflows interfaces; internal/store is the only package with SQL, written once for both SQLite and PostgreSQL, every value bound as a parameter ($1), never built into the string.",
+    "The data is SQLite at $DATA_DIR/app.db by default, created and migrated at start with no setup; DATABASE_URL=postgres://... switches to PostgreSQL. The schema changes only by a new numbered file in internal/store/migrations, applied at start by store.Migrate: one file both dialects run, or a .postgres.sql and .sqlite.sql pair only where the SQL differs; an applied file is never edited.",
+    "./start.sh builds and starts the service in the background and prints READY api <url>; ./stop.sh stops it. The port is API_PORT (default 18100, in .env.example); no port on a developer's usual list (3000, 5432, 8080 ...), and docker-compose.yml maps PostgreSQL on DB_PORT (18432), never 5432.",
+    "Every setting is read from the environment in internal/config and listed in .env.example; no secret is in the code; a value that cannot be parsed stops the start with its name.",
+    "Logs go through log/slog as JSON to stdout, one line per request (method, path, status, duration); nothing logs a body, a header, a query value or a secret.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only while the database answers, and a 503 problem otherwise.",
+    "SIGTERM and SIGINT stop new requests and polling, then wait with no deadline for the requests and tasks in flight (srv.Shutdown(context.Background())). The code adds no request, handler, database or HTTP-client deadline; the server's only timeout is ReadHeaderTimeout (HTTP_READ_HEADER_TIMEOUT), a guard on how long a client takes to send its headers, and the Conductor poll alone is bounded by its long-poll wait plus a grace period.",
+    "Every handler passes r.Context() to each call it makes, down to the SQL.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow defined in workflows/ (version 1) with its task definitions in workflows/tasks/; its worker in internal/conductor translates input and output and calls the domain; never a goroutine loop, a ticker or a cron for work.",
+    "Handlers are tested through httptest against the real router, the domain's rules with internal/domain/domaintest fakes, and the store on SQLite and on a real PostgreSQL under scripts/with-postgres.sh <command> (which exports DATABASE_URL and PG*; no test starts its own server); gofmt, go vet and golangci-lint report nothing."
+  ],
+  "checks": [
+    {
+      "id": "template-check",
+      "command": "sh scripts/check.sh",
+      "covers": "the code is formatted, vets and lints clean, builds, and its tests pass (the store tests on SQLite and on a throwaway PostgreSQL)"
+    }
+  ],
+  "packs": [
+    "go",
+    "docker"
+  ]
+}

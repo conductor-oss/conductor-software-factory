@@ -1,0 +1,268 @@
+{
+  "id": "webapp-react-fastapi",
+  "name": "Web app: React + FastAPI + SQLite/PostgreSQL",
+  "type": "webapp",
+  "description": "A web application with a React 19 + Vite + TypeScript front end in web/ wearing the factory-ui UX theme, and a FastAPI API in api/ with Pydantic v2, explicit SQL on SQLite by default or PostgreSQL by DATABASE_URL, numbered SQL migrations that run on both, RFC 9457 problem details, and Conductor for every workflow, background job and schedule. One command starts both (./start.sh); docker compose runs both with PostgreSQL.",
+  "stack": [
+    "Front end (web/): React 19 with Vite 7 and TypeScript 5.9 (strict), npm with a lockfile and exact pins; tests with Vitest 3",
+    "API (api/): Python 3.12 or later, uv, FastAPI 0.139 on Starlette 0.52 served by uvicorn 0.41; JSON under /api/v1; Pydantic 2.14 and pydantic-settings 2.14",
+    "Data: SQLite (the standard library's sqlite3, a file under DATA_DIR) by default, PostgreSQL 16 through psycopg 3.3 when DATABASE_URL names one; explicit, parameterised SQL behind api/src/app/db.py; schema as numbered SQL migrations applied when the API starts",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`, optional: the app runs without it), worker on conductor-python 1.3",
+    "API checks: pytest 9, ruff 0.15, mypy 1.19 (strict)",
+    "Run: ./start.sh and ./stop.sh (WEB_PORT 18170, API_PORT 18171); api/Dockerfile and web/Dockerfile (multi-stage, non-root; nginx serves the front end and sends /api to the API); docker-compose.yml with web, api and PostgreSQL (DB_PORT 18432)"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "web/src/styles",
+    "react": "web/src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "HTTP framework",
+      "use": "FastAPI, served by uvicorn",
+      "forbid": [
+        "flask",
+        "django",
+        "litestar",
+        "sanic",
+        "tornado",
+        "falcon",
+        "aiohttp",
+        "bottle",
+        "quart",
+        "hypercorn",
+        "gunicorn"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite (the standard library's sqlite3) by default and PostgreSQL 16 through psycopg 3 by DATABASE_URL, both behind api/src/app/db.py",
+      "forbid": [
+        "psycopg2",
+        "psycopg2-binary",
+        "asyncpg",
+        "pymysql",
+        "mysqlclient",
+        "mysql-connector-python",
+        "pymongo",
+        "motor",
+        "redis",
+        "aiosqlite",
+        "sqlite-utils"
+      ]
+    },
+    {
+      "role": "persistence style",
+      "use": "repositories in api/src/app/persistence with explicit SQL and bound parameters; numbered SQL files in api/src/app/migrations",
+      "forbid": [
+        "sqlalchemy",
+        "sqlmodel",
+        "peewee",
+        "tortoise-orm",
+        "pony",
+        "databases",
+        "alembic",
+        "yoyo-migrations",
+        "django"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in api/workflows/, started through api/src/app/workflow/conductor.py, tasks run by api/src/app/workflow/worker.py)",
+      "forbid": [
+        "celery",
+        "rq",
+        "dramatiq",
+        "huey",
+        "arq",
+        "apscheduler",
+        "schedule",
+        "temporalio",
+        "prefect",
+        "airflow",
+        "bull",
+        "bullmq",
+        "node-cron",
+        "node-schedule",
+        "agenda"
+      ]
+    },
+    {
+      "role": "models, validation and settings",
+      "use": "Pydantic v2 and pydantic-settings",
+      "forbid": [
+        "marshmallow",
+        "attrs",
+        "cattrs",
+        "python-decouple",
+        "dynaconf",
+        "environs"
+      ]
+    },
+    {
+      "role": "HTTP client",
+      "use": "httpx",
+      "forbid": [
+        "requests",
+        "aiohttp",
+        "urllib3"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "the standard library's logging with the JSON formatter in api/src/app/logs.py",
+      "forbid": [
+        "loguru",
+        "structlog"
+      ]
+    },
+    {
+      "role": "API tests, lint and types",
+      "use": "pytest, ruff and mypy (strict)",
+      "forbid": [
+        "nose",
+        "nose2",
+        "flake8",
+        "pylint",
+        "black",
+        "isort",
+        "pyright"
+      ]
+    },
+    {
+      "role": "front-end framework",
+      "use": "React with Vite",
+      "forbid": [
+        "next",
+        "vue",
+        "svelte",
+        "@angular/core",
+        "nuxt"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "React state, reducers and context; server data through web/src/api.ts",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "zustand",
+        "recoil",
+        "jotai"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in web/src/styles",
+      "forbid": [
+        "tailwindcss",
+        "bootstrap",
+        "@mui/material",
+        "antd",
+        "styled-components",
+        "@emotion/react",
+        "@chakra-ui/react"
+      ]
+    },
+    {
+      "role": "front-end tests",
+      "use": "Vitest",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    },
+    {
+      "role": "front-end HTTP",
+      "use": "fetch, in web/src/api.ts only",
+      "forbid": [
+        "axios",
+        "ky",
+        "superagent",
+        "node-fetch"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "pydantic-settings",
+    "psycopg",
+    "httpx",
+    "conductor-python",
+    "pytest",
+    "ruff",
+    "mypy",
+    "react",
+    "react-dom",
+    "vite",
+    "vitest",
+    "typescript"
+  ],
+  "layout": {
+    "start.sh": "starts the API on SQLite with no setup and the front end, in the background (installing the first time), and prints `READY api <url>` and `READY web <url>`; with CONDUCTOR_SERVER_URL it also registers api/workflows/ and starts the worker",
+    "stop.sh": "stops what start.sh started",
+    "docker-compose.yml": "web, api and PostgreSQL with `docker compose up`, no edits; host ports from WEB_PORT, API_PORT and DB_PORT",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run (the API's lint, types and tests on SQLite and PostgreSQL; the front end's build and tests)",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (Docker, or a local initdb) on a free host port, never 5432",
+    "web/package.json": "the front end: exact pins and a lockfile; dev, build, test",
+    "web/src/main.tsx": "the front end's entry: the theme's tokens.css and components.css imported first, app.css after",
+    "web/src/App.tsx": "the first screen, built from the theme's components",
+    "web/src/api.ts": "the only place the front end calls the API: problem details become ApiError",
+    "web/src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in web/src/styles/app.css)",
+    "web/src/styles/components.css": "the UX theme's components (do not edit)",
+    "web/vite.config.ts": "the dev server on WEB_PORT, sending /api, /healthz and /readyz to the API on API_PORT",
+    "web/Dockerfile": "the front end's image: multi-stage (build with Node, serve with nginx), runs as a user with no privileges",
+    "api/pyproject.toml": "the API: exact pins, the `app`, `app-migrate`, `app-worker` and `app-register-workflows` commands, ruff, mypy and pytest settings",
+    "api/src/app/main.py": "create_app(): every layer wired, testable with no network; main() migrates and runs it under uvicorn on API_PORT",
+    "api/src/app/settings.py": "Settings: every setting from the environment (pydantic-settings)",
+    "api/src/app/errors.py": "the only place an error becomes HTTP: RFC 9457 problem details for domain errors, validation and the unexpected",
+    "api/src/app/logs.py": "structured logging: one JSON object per line on stdout",
+    "api/src/app/db.py": "the database: SQLite under DATA_DIR by default, PostgreSQL (psycopg 3) by DATABASE_URL, one Session interface with %s placeholders",
+    "api/src/app/migrate.py": "applies the numbered SQL migrations not applied yet, on SQLite or PostgreSQL",
+    "api/src/app/migrations": "numbered SQL migrations (001_init.sql, 002_...): the only way the schema changes",
+    "api/src/app/api": "routes and request/response models: HTTP only, no SQL and no rules",
+    "api/src/app/domain": "the service layer: the rules, no HTTP and no SQL",
+    "api/src/app/persistence": "repositories: the only place with SQL, always with bound parameters",
+    "api/src/app/workflow/conductor.py": "the Conductor client: start a workflow, read its status, register definitions",
+    "api/src/app/workflow/worker.py": "the Conductor worker: each task a thin call into the domain",
+    "api/workflows": "Conductor workflow and task definitions as JSON (version 1, edited in place)",
+    "api/tests": "tests of the domain, the HTTP layer and the repositories (the last on SQLite, and on PostgreSQL under scripts/with-postgres.sh)",
+    "api/Dockerfile": "the API's image: multi-stage, runs as a user with no privileges, migrates on start"
+  },
+  "rules": [
+    "Data is SQLite in $DATA_DIR/app.db by default (created and migrated on first start, no setup); DATABASE_URL=postgres://... switches to PostgreSQL. Every port is a variable (WEB_PORT 18170, API_PORT 18171, DB_PORT 18432 for compose), never a port a developer's machine already uses.",
+    "The API's endpoints are plural nouns under /api/v1 and speak JSON; every request and response body is a Pydantic model, and an unknown request field is refused (extra=\"forbid\").",
+    "Every API error is an RFC 9457 problem detail (application/problem+json with type, title, status, detail, instance) made in api/src/app/errors.py; a validation error lists each field in `errors`.",
+    "Routes in api/src/app/api hold no SQL and no rules; the domain in api/src/app/domain holds no HTTP and no SQL and raises its own exceptions; repositories in api/src/app/persistence are the only place with SQL.",
+    "Every query is written out whole with bound parameters (%s), never built from strings, in the SQL both SQLite and PostgreSQL speak; no ORM. A refused write is app.db.IntegrityError on either database.",
+    "The schema changes only by adding the next numbered SQL file in api/src/app/migrations, written for both databases (`{{id}}` for a generated key), applied when the API starts or by `app-migrate`; an applied migration is never edited.",
+    "Configuration is read only through Settings (api/src/app/settings.py) from the environment; no module reads os.environ for the app's own settings.",
+    "API logs go through logging as one JSON object per line (api/src/app/logs.py); nothing prints, and nothing logs a secret or a personal field.",
+    "GET /healthz answers 200 while the API runs; GET /readyz answers 200 only while the database answers, else a 503 problem.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in api/workflows/, started through api/src/app/workflow/conductor.py, its tasks in api/src/app/workflow/worker.py calling the domain; never BackgroundTasks, a thread, an in-process queue, a timer loop or cron. Conductor is optional at run time: with no CONDUCTOR_SERVER_URL the app runs and a workflow answers a 503 problem.",
+    "The front end reaches the API only through web/src/api.ts, on the same origin (/api: Vite's proxy under ./start.sh, nginx in the web image); it turns problem details into ApiError and shows each field's error at its field.",
+    "Every screen wears the UX theme: web/src/main.tsx imports web/src/styles/tokens.css and components.css before any app CSS; screens are built from the theme's components (web/src/styles/components and the ui-* classes, `.ux-theme/GUIDE.md`), light and dark, WCAG 2.1 AA; no colour that is not a token (a new one is a token in web/src/styles/app.css).",
+    "Every screen starts from the closest blueprint in `.ux-theme/pages/app-*.html` and uses the patterns `.ux-theme/LIBRARY.md` lists, with their empty, loading and error states.",
+    "The API's domain and every route have tests with no network (TestClient and in-memory fakes); every repository has tests on SQLite and, under scripts/with-postgres.sh <command>, on PostgreSQL; every screen has Vitest tests of its states. ruff check, ruff format --check, mypy (strict) and tsc (strict) stay clean.",
+    "./start.sh starts both parts in the background and prints READY for each; ./stop.sh stops them; each part has a multi-stage Dockerfile that runs as a user with no privileges, and docker-compose.yml runs web, api and PostgreSQL with no edits."
+  ],
+  "checks": [
+    {
+      "id": "template-lint-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the API lints, type-checks, its tests pass on SQLite and its repository tests on PostgreSQL, its wheel builds; the front end type-checks, builds and its tests pass"
+    }
+  ],
+  "packs": [
+    "python",
+    "node",
+    "web",
+    "docker"
+  ]
+}

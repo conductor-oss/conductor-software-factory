@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — __NAME__</title>
+<meta name="description" content="Sign in: split layout with the form beside a brand panel in the accent tone; social and SSO, a divider, remember-me and a sign-up link.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-sign-in. Sign in: split layout with the form beside a brand panel in the accent tone; social and SSO, a divider, remember-me and a sign-up link. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-auth ui-auth--split"><div class="ui-auth__panel"><form class="ui-auth__card" aria-label="Sign in">
+<a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a><div><h1>Welcome back</h1><p class="ui-muted" style="margin: var(--space-1) 0 0">Sign in to your workspace.</p></div>
+<button type="button" class="ui-button">Continue with Google</button><button type="button" class="ui-button">Continue with SSO</button><div class="ui-divider">or</div>
+<div class="ui-field"><label class="ui-label" for="em">Email</label><input id="em" class="ui-input" type="email" autocomplete="email" placeholder="you@company.com"></div>
+<div class="ui-field"><div class="ui-row" style="justify-content: space-between"><label class="ui-label" for="pw">Password</label><a class="ui-small" href="#">Forgot password?</a></div><input id="pw" class="ui-input" type="password" autocomplete="current-password"></div>
+<label class="ui-check"><input type="checkbox" checked> Keep me signed in</label><button class="ui-button ui-button--primary ui-button--lg">Sign in</button>
+<p class="ui-small ui-muted" style="text-align: center; margin: 0">New to Northwind? <a href="#">Create an account</a></p></form></div>
+<div class="ui-tone-accent" style="display: grid; align-content: center; padding: var(--space-12)"><figure class="ui-quote-large" style="text-align: left"><blockquote>“The fastest software we use, by a distance.”</blockquote><figcaption style="justify-content: flex-start"><span class="ui-avatar">JT</span><div><b>Jon Tan</b><span>Founder, Hooli</span></div></figcaption></figure></div></div>
+
+</body>
+</html>

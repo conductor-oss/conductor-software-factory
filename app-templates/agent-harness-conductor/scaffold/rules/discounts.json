@@ -1,0 +1,44 @@
+{
+  "description": "The discount a customer gets on an order.",
+  "hitPolicy": "FIRST",
+  "inputs": [
+    "amount",
+    "tier"
+  ],
+  "outputs": [
+    "discount"
+  ],
+  "rules": [
+    {
+      "when": {
+        "amount": ">=1000",
+        "tier": "gold"
+      },
+      "then": {
+        "discount": 0.15
+      }
+    },
+    {
+      "when": {
+        "amount": ">=1000"
+      },
+      "then": {
+        "discount": 0.1
+      }
+    },
+    {
+      "when": {
+        "tier": "gold"
+      },
+      "then": {
+        "discount": 0.05
+      }
+    },
+    {
+      "when": {},
+      "then": {
+        "discount": 0
+      }
+    }
+  ]
+}

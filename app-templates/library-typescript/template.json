@@ -1,0 +1,67 @@
+{
+  "id": "library-typescript",
+  "name": "Library: TypeScript package",
+  "type": "library",
+  "description": "A TypeScript library published as an ES module with type declarations: compiled by tsc, tested with Vitest, released by semantic version.",
+  "stack": [
+    "TypeScript (strict), compiled by tsc to dist/ as an ES module with .d.ts files",
+    "package.json `exports` names the public entry points",
+    "Tests: Vitest"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "build",
+      "use": "tsc",
+      "forbid": [
+        "webpack",
+        "rollup",
+        "parcel",
+        "esbuild",
+        "tsup"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "typescript",
+    "vitest"
+  ],
+  "layout": {
+    "package.json": "the package: name, version, exports, types, scripts",
+    "src/index.ts": "the public API: what it exports is the library",
+    "test": "tests of the public API",
+    "tsconfig.json": "strict compiler settings",
+    "CHANGELOG.md": "every release's changes",
+    ".env.example": "the library reads no environment (kept to say so)",
+    "scripts/check.sh": "the template's check: what CI and the harness run"
+  },
+  "rules": [
+    "The public API is what the package exports at its top level; everything else is private and may change.",
+    "Versions follow semantic versioning, and every release adds an entry to CHANGELOG.md (Added, Changed, Fixed, Removed).",
+    "A breaking change to the public API needs a major version and a migration note in CHANGELOG.md.",
+    "Runtime dependencies are as few as possible, each named in README.md with why it is needed.",
+    "Importing the library does no I/O, starts no threads and reads no environment; configuration is passed in.",
+    "Every public function, class and parameter is typed and documented, with an example in README.md.",
+    "The public API is exported from src/index.ts and named in package.json `exports`."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the library builds and its tests pass"
+    }
+  ],
+  "packs": [
+    "node"
+  ]
+}

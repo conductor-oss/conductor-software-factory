@@ -1,0 +1,10 @@
+{
+  "name": "summarize_note",
+  "description": "Summarizes a note (src/workflows/summarize-note.worker.ts).",
+  "inputKeys": ["noteId", "title", "body"],
+  "outputKeys": ["summary", "words"],
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 2,
+  "ownerEmail": "team@example.com"
+}

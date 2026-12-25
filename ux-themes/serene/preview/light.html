@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serene — UX theme</title>
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+<style>
+  .show-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: var(--space-5); align-items: start; }
+  .show-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); margin-bottom: var(--space-5); }
+  .show-stat-value { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-display);
+                     letter-spacing: var(--tracking-display); margin-top: var(--space-1); }
+  .show-float { position: relative; height: 0; }
+  .show-overlay { display: grid; gap: var(--space-4); }
+  .show-wrap { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  /* The phone layout: one column, as the app shell folds under 860px (patterns.css). */
+  @media (max-width: 860px) { .show-grid, .show-stats { grid-template-columns: minmax(0, 1fr); } .show-theme-name { display: none; } }
+  /* The preview shows every component at rest: a screenshot taken during an entrance animation shows it half faded. */
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<div class="ui-app">
+  <header class="ui-topbar">
+    <span class="ui-topbar__brand">Northwind</span>
+    <span class="ui-muted ui-small show-theme-name">Serene</span>
+    <div class="ui-topbar__actions">
+      <button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+      <button class="ui-button ui-button--primary ui-button--sm">New project</button>
+      <span class="ui-avatar">AK</span>
+    </div>
+  </header>
+  <nav class="ui-sidebar" aria-label="Main">
+    <span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span>
+    <a class="ui-nav__link" aria-current="page" href="#">Overview</a>
+    <a class="ui-nav__link" href="#">Projects</a>
+    <a class="ui-nav__link" href="#">Customers</a>
+    <a class="ui-nav__link" href="#">Reports</a>
+    <a class="ui-nav__link" href="#">Settings</a>
+  </nav>
+  <main class="ui-main">
+    <div class="ui-page-header">
+      <div><div class="ui-eyebrow">Q3 planning</div><h1 class="ui-display">Good morning, Ada</h1>
+        <p class="ui-muted" style="margin:6px 0 0">Three projects need a decision this week.</p></div>
+      <div class="ui-segmented" role="group" aria-label="Range">
+        <button class="ui-segmented__option">Day</button><button class="ui-segmented__option" aria-pressed="true">Week</button><button class="ui-segmented__option">Month</button>
+      </div>
+    </div>
+    <div class="show-stats">
+      <section class="ui-card ui-card--interactive"><div class="ui-eyebrow">Revenue</div><div class="show-stat-value">$48,210</div><span class="ui-badge ui-badge--success">+12.4%</span></section>
+      <section class="ui-card ui-card--interactive"><div class="ui-eyebrow">Active users</div><div class="show-stat-value">2,931</div><span class="ui-badge ui-badge--primary">+38 today</span></section>
+      <section class="ui-card ui-card--interactive"><div class="ui-eyebrow">Open issues</div><div class="show-stat-value">17</div><span class="ui-badge ui-badge--warning">4 overdue</span></section>
+    </div>
+    <div class="show-grid">
+      <div class="ui-stack">
+        <div class="ui-tabs" role="tablist"><button class="ui-tabs__tab" aria-selected="true">Projects</button><button class="ui-tabs__tab">Activity</button><button class="ui-tabs__tab">Files</button></div>
+        <div class="ui-table-card"><table class="ui-table">
+          <thead><tr><th>Project</th><th>Owner</th><th>Status</th><th>Progress</th></tr></thead>
+          <tbody>
+            <tr><td>Checkout redesign</td><td>Ada K.</td><td><span class="ui-badge ui-badge--success">On track</span></td><td><div class="ui-progress"><div class="ui-progress__bar" style="width:72%"></div></div></td></tr>
+            <tr><td>Mobile onboarding</td><td>Ben O.</td><td><span class="ui-badge ui-badge--warning">At risk</span></td><td><div class="ui-progress"><div class="ui-progress__bar" style="width:41%"></div></div></td></tr>
+            <tr><td>Billing migration</td><td>Chen L.</td><td><span class="ui-badge ui-badge--danger">Blocked</span></td><td><div class="ui-progress"><div class="ui-progress__bar" style="width:18%"></div></div></td></tr>
+            <tr><td>Search relevance</td><td>Dana M.</td><td><span class="ui-badge">Planned</span></td><td><div class="ui-skeleton" style="width:80%"></div></td></tr>
+          </tbody>
+        </table></div>
+        <section class="ui-card">
+          <h2 class="ui-h3">Invite a teammate</h2>
+          <div class="ui-stack" style="gap: var(--space-3)">
+            <div class="ui-field"><label class="ui-label" for="e">Email</label><input id="e" class="ui-input" placeholder="name@company.com" value="grace@northwind.io"><span class="ui-field__hint">They get an invite link valid for 7 days.</span></div>
+            <div class="ui-field"><label class="ui-label" for="r">Role</label><select id="r" class="ui-select"><option>Editor</option></select></div>
+            <div class="show-wrap">
+              <label class="ui-switch"><input type="checkbox" checked><span class="ui-switch__track"><span class="ui-switch__thumb"></span></span>Notify by email</label>
+              <span class="ui-chip" aria-pressed="true">Design</span><span class="ui-chip">Engineering</span>
+            </div>
+            <div class="show-wrap"><button class="ui-button ui-button--primary">Send invite</button><button class="ui-button">Cancel</button><button class="ui-button ui-button--ghost">Copy link</button><button class="ui-button ui-button--danger ui-button--sm">Remove</button></div>
+          </div>
+        </section>
+      </div>
+      <div class="show-overlay">
+        <div class="ui-command">
+          <input class="ui-command__input" placeholder="Type a command…" value="new">
+          <div class="ui-command__group"><div class="ui-command__heading ui-eyebrow">Create</div>
+            <div class="ui-command__item" aria-selected="true">New project <kbd class="ui-kbd">P</kbd></div>
+            <div class="ui-command__item">New customer <kbd class="ui-kbd">C</kbd></div>
+            <div class="ui-command__item">New report <kbd class="ui-kbd">R</kbd></div></div>
+        </div>
+        <div class="ui-list">
+          <div class="ui-list__row"><span class="ui-avatar">BO</span><div><div class="ui-label">Ben commented</div><div class="ui-subtle ui-small">“Can we ship the empty states first?”</div></div><span class="ui-list__row-meta">2m</span></div>
+          <div class="ui-list__row"><span class="ui-avatar">CL</span><div><div class="ui-label">Chen moved Billing</div><div class="ui-subtle ui-small">In review → Blocked</div></div><span class="ui-list__row-meta">1h</span></div>
+          <div class="ui-list__row"><span class="ui-avatar">DM</span><div><div class="ui-label">Dana added a file</div><div class="ui-subtle ui-small">relevance-q3.pdf</div></div><span class="ui-list__row-meta">3h</span></div>
+        </div>
+        <div class="ui-menu" style="width: 240px">
+          <button class="ui-menu__item" aria-selected="true">Rename <kbd class="ui-kbd">F2</kbd></button>
+          <button class="ui-menu__item">Duplicate <kbd class="ui-kbd">⌘D</kbd></button>
+          <div class="ui-menu__separator"></div>
+          <button class="ui-menu__item" style="color: var(--color-danger)">Delete</button>
+        </div>
+        <div class="ui-toast">Project archived <button class="ui-toast__action">Undo</button></div>
+        <div class="ui-empty"><div class="ui-empty__title">No reports yet</div><span>Reports you create appear here.</span><button class="ui-button ui-button--secondary ui-button--sm">Create a report</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

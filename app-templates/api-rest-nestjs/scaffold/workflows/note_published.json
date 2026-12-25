@@ -1,0 +1,26 @@
+{
+  "name": "note_published",
+  "description": "Runs after a note is created: summarizes it. Started by the API with the note's id as the correlation id.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": ["noteId", "title", "body"],
+  "tasks": [
+    {
+      "name": "summarize_note",
+      "taskReferenceName": "summarize",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "noteId": "${workflow.input.noteId}",
+        "title": "${workflow.input.title}",
+        "body": "${workflow.input.body}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "noteId": "${workflow.input.noteId}",
+    "summary": "${summarize.output.summary}",
+    "words": "${summarize.output.words}"
+  },
+  "restartable": true,
+  "ownerEmail": "team@example.com"
+}

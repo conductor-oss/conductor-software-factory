@@ -1,0 +1,181 @@
+openapi: 3.1.0
+info:
+  title: App API
+  version: 0.1.0
+  description: |
+    The service's contract. Every route is described here before it is built, and the code matches it.
+    Every error is an RFC 9457 problem (application/problem+json).
+paths:
+  /healthz:
+    get:
+      summary: Answers that the process is up (liveness)
+      operationId: health
+      responses:
+        "200":
+          description: The process is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /readyz:
+    get:
+      summary: Answers whether the service can take traffic (the database answers)
+      operationId: ready
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /api/v1/notes:
+    post:
+      summary: Creates a note and starts its indexing workflow
+      operationId: createNote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewNote"
+      responses:
+        "201":
+          description: The note was created
+          headers:
+            Location:
+              description: The note's URL
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+    get:
+      summary: Lists notes, newest first, a page at a time
+      operationId: listNotes
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: before
+          in: query
+          description: The cursor from the previous page's `next`
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: A page of notes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotePage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /api/v1/notes/{id}:
+    get:
+      summary: Returns one note
+      operationId: getNote
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: An RFC 9457 problem
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    NewNote:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 10000
+    Note:
+      type: object
+      required: [id, title, body, wordCount, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        body:
+          type: string
+        wordCount:
+          description: The number of words, set by the notes_indexing workflow; null until then
+          type: [integer, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    NotePage:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Note"
+        next:
+          description: The cursor for the next page (pass it as `before`); null on the last page
+          type: [integer, "null"]
+          format: int64
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        field:
+          description: The request field a validation problem is about
+          type: string

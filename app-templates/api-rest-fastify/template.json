@@ -1,0 +1,186 @@
+{
+  "id": "api-rest-fastify",
+  "name": "REST API: TypeScript + Fastify 5 + SQLite/PostgreSQL",
+  "type": "api",
+  "description": "A standalone REST service in TypeScript on Node.js 22 with Fastify 5: TypeBox schemas on every route that also generate the OpenAPI document, SQLite by default (no setup) and PostgreSQL by DATABASE_URL with the same explicit SQL in repositories and numbered SQL migrations, RFC 9457 problem+json errors, pino JSON logs, Conductor for every workflow, and ./start.sh to run it.",
+  "stack": [
+    "TypeScript 5.9 (strict), Node.js 22.13 or later (24 in the image), ES modules, npm with exact version pins",
+    "HTTP: Fastify 5, JSON under /api/v1",
+    "Schemas: TypeBox 0.34 on every route (params, query, body, every response), which also generate the OpenAPI 3 document through @fastify/swagger 9 (GET /openapi.json)",
+    "Data: SQLite by default (Node's built-in node:sqlite, a file at $DATA_DIR/app.db, created and migrated on first start) and PostgreSQL 16 through pg 8 when DATABASE_URL is set; the same explicit parameterised SQL in src/store on both, schema as numbered SQL migrations in migrations/",
+    "Errors: RFC 9457 problem details (application/problem+json) from one error handler",
+    "Logs: pino 10 JSON, as Fastify's logger",
+    "Workflows, background jobs, retries and schedules: Conductor through @io-orkes/conductor-javascript 3 (CONDUCTOR_SERVER_URL), workers in src/workers",
+    "Tests: Vitest 3; lint: ESLint 10 flat config with typescript-eslint 8",
+    "Run: ./start.sh (API on API_PORT, 18180) and ./stop.sh; a multi-stage non-root Dockerfile; docker-compose.yml runs the API with PostgreSQL (host ports API_PORT, DB_PORT=18432)"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "HTTP server",
+      "use": "Fastify 5 (src/app.ts)",
+      "forbid": [
+        "express",
+        "koa",
+        "@koa/*",
+        "@nestjs/*",
+        "@hapi/hapi",
+        "hono",
+        "restify"
+      ]
+    },
+    {
+      "role": "route schemas and validation",
+      "use": "TypeBox (@sinclair/typebox) schemas on every route, compiled by Fastify's own validator",
+      "forbid": [
+        "zod",
+        "fastify-type-provider-zod",
+        "joi",
+        "yup",
+        "class-validator",
+        "express-validator"
+      ]
+    },
+    {
+      "role": "OpenAPI document",
+      "use": "@fastify/swagger, generated from the route schemas",
+      "forbid": [
+        "swagger-jsdoc",
+        "tsoa"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite through Node's built-in node:sqlite (the default) and PostgreSQL 16 through `pg` (DATABASE_URL), both behind src/store/db.ts, with explicit SQL in src/store",
+      "forbid": [
+        "prisma",
+        "@prisma/client",
+        "typeorm",
+        "sequelize",
+        "mongoose",
+        "mongodb",
+        "mysql",
+        "mysql2",
+        "sqlite3",
+        "better-sqlite3",
+        "knex",
+        "drizzle-orm",
+        "@mikro-orm/*",
+        "objection",
+        "kysely"
+      ]
+    },
+    {
+      "role": "migrations",
+      "use": "numbered SQL files in migrations/, applied by src/store/migrate.ts",
+      "forbid": [
+        "node-pg-migrate",
+        "db-migrate",
+        "umzug",
+        "knex"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client in src/workers/conductor.ts)",
+      "forbid": [
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "pino, as Fastify's logger",
+      "forbid": [
+        "winston",
+        "bunyan",
+        "morgan",
+        "log4js"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest, the HTTP layer through app.inject()",
+      "forbid": [
+        "jest",
+        "ts-jest",
+        "@types/jest",
+        "mocha",
+        "ava",
+        "jasmine",
+        "supertest"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "fastify",
+    "@fastify/swagger",
+    "@sinclair/typebox",
+    "pg",
+    "pino",
+    "@io-orkes/conductor-javascript",
+    "typescript",
+    "vitest",
+    "eslint",
+    "typescript-eslint"
+  ],
+  "layout": {
+    "package.json": "the package: exact version pins, Node 22.13+ engines, scripts (dev, build, start, lint, typecheck, test, test:db, migrate, worker, workflows:register)",
+    "tsconfig.json": "strict compiler settings (NodeNext, ES2023) for the source and the tests",
+    "tsconfig.build.json": "the build: src/ to dist/",
+    "eslint.config.js": "ESLint flat config with typescript-eslint, type-aware",
+    "vitest.config.ts": "the test runner's settings",
+    "src/index.ts": "the HTTP process: reads the config, opens the database, applies pending migrations, listens, closes cleanly on SIGTERM",
+    "src/config.ts": "every setting, read once from the environment and checked",
+    "src/app.ts": "buildApp(deps): the Fastify app with swagger, the error handler and every route, testable with app.inject() and no network",
+    "src/errors.ts": "the problem+json shape and the one error handler",
+    "src/routes": "transport: one file per resource, TypeBox schemas on every route, no SQL and no rules",
+    "src/domain": "the rules: services and the interfaces they need (stores, workflow starter), no HTTP and no SQL",
+    "src/store": "persistence: the database (SQLite or PostgreSQL, src/store/db.ts), repositories with parameterised SQL (the only place with SQL), the migration runner",
+    "src/workers": "Conductor: the client, the workflow starter, the workers and their process, the registration of workflows/",
+    "migrations": "numbered SQL migrations (001_..., 002_...): the only way the schema changes",
+    "workflows": "Conductor workflow definitions as JSON (version 1, edited in place), task definitions in workflows/tasks",
+    "test/unit": "tests with no database and no network: the domain, the HTTP layer through app.inject(), the workers",
+    "test/db": "repository tests on a real database: SQLite by default, PostgreSQL under scripts/with-postgres.sh (scripts/check.sh runs both)",
+    "Dockerfile": "multi-stage image of the service (node:24 alpine), running as the non-root node user",
+    ".env.example": "every environment variable with an example value: API_PORT, DB_PORT, an empty DATABASE_URL (SQLite)",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL on a free port in 18400-18999 (local PostgreSQL, else Docker)",
+    "docker-compose.yml": "the API and its PostgreSQL: `docker compose up` with no edits, host ports from API_PORT and DB_PORT",
+    "start.sh": "starts the API in the background on SQLite with no setup and prints `READY api <url>` (--help lists the variables)",
+    "stop.sh": "stops what start.sh started"
+  },
+  "rules": [
+    "Resources are plural nouns under /api/v1 and speak JSON. Every route declares TypeBox schemas for its params, query, body and every response status, and the OpenAPI document at GET /openapi.json is generated from them; no route goes without a schema and no OpenAPI is written by hand.",
+    "Every error is an RFC 9457 problem (`application/problem+json` with type, title, status, detail, instance; `errors` for a validation failure) produced by the one error handler in src/errors.ts. A 500 never shows its cause to the caller; it is logged.",
+    "Layers: src/routes holds HTTP only, src/domain holds the rules and throws DomainError (never an HTTP status), src/store is the only place with SQL. A route never imports src/store; the domain never imports fastify or pg.",
+    "Every query is explicit SQL with bound parameters ($1, $2, ...) that runs on both SQLite and PostgreSQL (src/store/db.ts binds them on each); no SQL is built by joining strings with values.",
+    "The schema changes only by adding a numbered migration in migrations/ (NNN_what.sql) in SQL both SQLite and PostgreSQL run (text, integer, real, CURRENT_TIMESTAMP; ids and times made by the app, no now(), gen_random_uuid(), serial or jsonb operators); an applied migration is never edited. The HTTP process applies pending migrations when it starts.",
+    "Data is SQLite at $DATA_DIR/app.db by default (no setup: created and migrated on first start); DATABASE_URL=postgres://... switches to PostgreSQL (docker-compose.yml sets it). Both stay working.",
+    "Configuration is read once in src/config.ts from the environment and checked at start; nothing else reads process.env.",
+    "Logs are pino JSON through Fastify's logger (request.log, app.log) or the logger src/config.ts makes; never console.log. Authorization headers and secrets are redacted.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only while the database answers, else 503 as a problem.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/, its worker in src/workers, started through the domain's WorkflowStarter. Never an in-process queue, setInterval loop or cron.",
+    "No execution deadline in the code: no request, query, plugin or test timeout is set (Fastify pluginTimeout 0, the Conductor client's request timeouts 0, Vitest testTimeout 0).",
+    "Tests: every domain rule and every route has a Vitest test with no database (test/unit, the HTTP layer through app.inject()); every repository has a test in test/db that scripts/check.sh runs on SQLite and on PostgreSQL (scripts/with-postgres.sh).",
+    "Every dependency is pinned to an exact version; a new one is added only when the stack has no role-holder for it.",
+    "./start.sh starts the API in the background and prints `READY api <url>`; ./stop.sh stops it. Every port is a variable with a default in 18000-19999 (API_PORT=18180; compose's DB_PORT=18432), listed in .env.example; never 3000, 5432, 8080 or another port a developer's machine already uses."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the API installs, lints, typechecks, its unit tests and its database tests on SQLite and PostgreSQL pass and it builds"
+    }
+  ],
+  "packs": [
+    "node",
+    "docker"
+  ]
+}

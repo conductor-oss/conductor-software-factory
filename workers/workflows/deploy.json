@@ -1,0 +1,464 @@
+{
+  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "deploy"]},
+  "name": "deploy",
+  "description": "Deploy a finished build to Google Cloud Run as a fixed sequence: package it by recipe (an agent only when no recipe fits), build the image with Cloud Build, run it as a revision that takes no traffic, check its health, switch all traffic to it, watch it and roll back if it does not hold. Independent of QA: any finished build can be deployed. The first deploy of a repository asks an approver for what it creates in the cloud.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "inputParameters": [
+    "descriptionImages",
+    "repoPath",
+    "link",
+    "description",
+    "service",
+    "gcpProject",
+    "gcpRegion",
+    "arRepo",
+    "public",
+    "watchMinutes",
+    "ceilingUsd",
+    "permissionWaitMinutes",
+    "branchName",
+    "skills",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "restoreHarnessFrom"
+  ],
+  "inputTemplate": {
+    "descriptionImages": [],
+    "repoPath": "",
+    "link": "",
+    "description": "Deploy this code.",
+    "service": "",
+    "gcpProject": "",
+    "gcpRegion": "",
+    "arRepo": "software-factory",
+    "public": false,
+    "watchMinutes": 3,
+    "ceilingUsd": 10,
+    "permissionWaitMinutes": 0,
+    "branchName": "",
+    "skills": "",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "restoreHarnessFrom": ""
+  },
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.repoPath}"
+      }
+    },
+    {
+      "name": "swarm_intake",
+      "taskReferenceName": "intake",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "link": "${workflow.input.link}",
+        "repoPath": "${workflow.input.repoPath}",
+        "description": "${workflow.input.description}",
+        "branchName": "${workflow.input.branchName}",
+        "base": "",
+        "publish": "none",
+        "ready": "",
+        "runId": "${workflow.workflowId}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}"
+      }
+    },
+    {
+      "name": "repo_memory_read",
+      "taskReferenceName": "memory_read",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}"
+      }
+    },
+    {
+      "name": "swarm_setup",
+      "taskReferenceName": "setup",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "attachments": "${intake.output.attachments}",
+        "repoPath": "${intake.output.repoPath}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "branchName": "${intake.output.branchName}",
+        "modelResolution": "${model_policy.output}",
+        "startFrom": "${intake.output.startFrom}",
+        "specs": "none",
+        "design": "none",
+        "skills": "${workflow.input.skills}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "architects": "auto",
+        "verifiers": "0",
+        "continueFrom": "",
+        "flow": "deploy"
+      }
+    },
+    {
+      "name": "deploy_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "repoPath": "${intake.output.repoPath}",
+        "permissionWaitMinutes": "${workflow.input.permissionWaitMinutes}",
+        "service": "${workflow.input.service}",
+        "gcpProject": "${workflow.input.gcpProject}",
+        "gcpRegion": "${workflow.input.gcpRegion}",
+        "arRepo": "${workflow.input.arRepo}"
+      }
+    },
+    {
+      "name": "seed_package",
+      "taskReferenceName": "seed_package",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "package": "${prepare.output.package}"
+      }
+    },
+    {
+      "name": "attempts",
+      "taskReferenceName": "attempts",
+      "type": "DO_WHILE",
+      "inputParameters": {
+        "max_attempts": 3,
+        "attempts": "${attempts.output}"
+      },
+      "evaluatorType": "graaljs",
+      "loopCondition": "(function(){ var cur = $.attempts[String($.attempts['iteration'])] || {}; var b = cur['build'] || {}; return $.attempts['iteration'] < $.max_attempts && b['package'] === true && b['built'] !== true && !b['blocked']; })();",
+      "loopOver": [
+        {
+          "name": "package_switch",
+          "taskReferenceName": "package_switch",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "package",
+          "inputParameters": {
+            "package": "${workflow.variables.package}"
+          },
+          "decisionCases": {
+            "true": [
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "package",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "worktreePath": "${setup.output.workdir}",
+                  "modelRole": "code",
+                  "modelTier": 1,
+                  "tools": [
+                    "Read",
+                    "Grep",
+                    "Glob",
+                    "Edit",
+                    "Write",
+                    "Bash"
+                  ],
+                  "allowedTools": [
+                    "Read",
+                    "Grep",
+                    "Glob",
+                    "Edit",
+                    "Write",
+                    "Bash"
+                  ],
+                  "feedbackCorrelationId": "${workflow.workflowId}",
+                  "feedbackRunId": "${workflow.workflowId}",
+                  "feedbackItem": "deploy-package",
+                  "modelProfile": "${workflow.input.modelProfile}",
+                  "modelPolicy": "${workflow.input.modelPolicy}",
+                  "modelPolicySource": "${workflow.input.modelPolicySource}",
+                  "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                  "modelsConfig": "${workflow.input.modelsConfig}",
+                  "modelOverrides": "${workflow.input.modelOverrides}",
+                  "modelResolution": "${model_policy.output}",
+                  "skills": "${setup.output.skills}",
+                  "templateKey": "deploy_package",
+                  "promptTemplate": "",
+                  "promptTemplateSource": "",
+                  "learningsGiven": "${memory_read.output.leadGiven}",
+                  "promptContext": {
+                    "request": "${intake.output.description}",
+                    "memory": "${memory_read.output.digest}",
+                    "guide": "${prepare.output.packageGuide}",
+                    "buildLog": "${build.output.log}"
+                  },
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "web",
+                          "api",
+                          "cli",
+                          "library",
+                          "device"
+                        ]
+                      },
+                      "notDeployable": {
+                        "type": "string"
+                      },
+                      "health": {
+                        "type": "string"
+                      },
+                      "database": {
+                        "type": "string",
+                        "enum": [
+                          "postgres",
+                          "none"
+                        ]
+                      },
+                      "migrate": {
+                        "type": "string"
+                      },
+                      "seed": {
+                        "type": "string"
+                      },
+                      "signIn": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "how": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "how"
+                        ]
+                      },
+                      "env": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "value"
+                          ]
+                        }
+                      },
+                      "secrets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "generate": {
+                              "type": "boolean"
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "generate",
+                            "why"
+                          ]
+                        }
+                      },
+                      "stores": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "destructiveMigration": {
+                        "type": "boolean"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "register": {
+                        "type": "string"
+                      },
+                      "worker": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "notDeployable",
+                      "health",
+                      "database",
+                      "migrate",
+                      "register",
+                      "worker",
+                      "seed",
+                      "env",
+                      "secrets",
+                      "stores",
+                      "destructiveMigration",
+                      "summary"
+                    ]
+                  },
+                  "maxBudgetUsd": "${workflow.input.ceilingUsd}",
+                  "spendRunId": "${workflow.workflowId}",
+                  "spendAuthor": "deploy-package"
+                }
+              }
+            ]
+          },
+          "defaultCase": []
+        },
+        {
+          "name": "deploy_build",
+          "taskReferenceName": "build",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "repoPath": "${intake.output.repoPath}",
+            "permissionWaitMinutes": "${workflow.input.permissionWaitMinutes}",
+            "names": "${prepare.output.names}",
+            "blocked": "${prepare.output.blocked}",
+            "packaged": "${package.output}",
+            "attempt": "${attempts.output.iteration}",
+            "public": "${workflow.input.public}"
+          }
+        },
+        {
+          "name": "package_again",
+          "taskReferenceName": "package_again",
+          "type": "SET_VARIABLE",
+          "inputParameters": {
+            "package": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "deploy_release",
+      "taskReferenceName": "release",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "repoPath": "${intake.output.repoPath}",
+        "permissionWaitMinutes": "${workflow.input.permissionWaitMinutes}",
+        "names": "${prepare.output.names}",
+        "built": "${build.output.built}",
+        "image": "${build.output.image}",
+        "commit": "${build.output.commit}",
+        "release": "${build.output.release}",
+        "public": "${workflow.input.public}",
+        "blocked": "${build.output.blocked}"
+      }
+    },
+    {
+      "name": "deploy_settle",
+      "taskReferenceName": "settle",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "repoPath": "${intake.output.repoPath}",
+        "permissionWaitMinutes": "${workflow.input.permissionWaitMinutes}",
+        "names": "${prepare.output.names}",
+        "commit": "${build.output.commit}",
+        "image": "${build.output.image}",
+        "releaseFile": "${build.output.release}",
+        "blocked": "${release.output.blocked}",
+        "promote": "${release.output}",
+        "watchMinutes": "${workflow.input.watchMinutes}"
+      }
+    },
+    {
+      "name": "swarm_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "delivered": "${settle.output.delivered}",
+        "originalBranch": "${setup.output.originalBranch}",
+        "originalHead": "${setup.output.originalHead}"
+      }
+    },
+    {
+      "name": "retrospective",
+      "taskReferenceName": "retrospective",
+      "type": "START_WORKFLOW",
+      "optional": true,
+      "inputParameters": {
+        "startWorkflow": {
+          "name": "run_retrospective",
+          "input": {
+            "runId": "${workflow.workflowId}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "verdict": "${settle.output.verdict}",
+            "report": "${settle.output.report}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}"
+          }
+        }
+      }
+    }
+  ],
+  "outputParameters": {
+    "verdict": "${settle.output.verdict}",
+    "report": "${settle.output.report}",
+    "url": "${settle.output.url}",
+    "revision": "${settle.output.revision}",
+    "release": "${settle.output.release}",
+    "why": "${settle.output.why}",
+    "fixRequest": "${settle.output.fixRequest}",
+    "watch": "${settle.output.watch}",
+    "image": "${settle.output.image}",
+    "commit": "${settle.output.commit}",
+    "project": "${settle.output.project}",
+    "region": "${settle.output.region}",
+    "service": "${prepare.output.service}",
+    "sourceHandoff": "${finish.output.sourceHandoff}",
+    "branch": "${finish.output.branch}",
+    "head": "${finish.output.head}",
+    "spendUsd": "${settle.output.spentUsd}",
+    "delivered": "${settle.output.delivered}",
+    "recipe": "${prepare.output.recipe}"
+  },
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "failureWorkflow": "run_retrospective"
+}

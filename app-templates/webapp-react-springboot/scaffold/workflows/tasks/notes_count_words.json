@@ -1,0 +1,11 @@
+{
+  "name": "notes_count_words",
+  "description": "Counts a note's words and stores the count on the note. Input: noteId. Output: noteId, wordCount. Worker: com.example.app.workflow.CountWordsWorker.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 2,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "app@example.com"
+}

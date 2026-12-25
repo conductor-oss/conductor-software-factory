@@ -1,0 +1,211 @@
+/* ── Web app patterns ───────────────────────────────────────────────────────────────────────────────────────────────
+   The page patterns a web application is made of, beyond the components: the ones Shopify Polaris (homepage, index,
+   details, settings; metrics card, index table, setup guide), GitHub Primer (empty states, forms, loading, saving,
+   notification messaging), IBM Carbon (filtering, login, status indicators), Atlassian (page header with breadcrumbs,
+   progress tracker, flags) and Vercel Geist (danger zone with a confirmation input, filters, pagination, gauge)
+   document. LIBRARY.md lists each with its markup. Every value is a theme token. */
+
+/* Page header: breadcrumbs, title, description, actions; and tabs under it. */
+.ui-breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--text-sm); color: var(--color-text-subtle);
+                  margin-bottom: var(--space-2); list-style: none; padding: 0; }
+.ui-breadcrumbs li + li::before { content: "/"; margin-right: var(--space-1); color: var(--color-border-strong); }
+.ui-breadcrumbs a { color: var(--color-text-muted); text-decoration: none; background-image: none; }
+.ui-breadcrumbs a:hover { color: var(--color-text); }
+.ui-page-header__text { min-width: 0; }
+.ui-page-header__text p { margin: var(--space-1) 0 0; color: var(--color-text-muted); }
+.ui-page-header__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+
+/* Alerts and banners: info, success, warning, danger; inline or across the top. */
+.ui-alert { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control);
+            background: var(--color-surface-2); border: 1px solid var(--color-border); font-size: var(--text-sm); }
+.ui-alert__title { font-weight: var(--weight-heading); margin: 0 0 2px; }
+.ui-alert__icon { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+                  background: var(--color-text-subtle); color: var(--color-bg); }
+.ui-alert--info { background: var(--color-primary-soft); border-color: transparent; } .ui-alert--info .ui-alert__icon { background: var(--color-primary); color: var(--color-on-primary); }
+.ui-alert--success { background: var(--color-success-soft); border-color: transparent; } .ui-alert--success .ui-alert__icon { background: var(--color-success); color: var(--color-bg); }
+.ui-alert--warning { background: var(--color-warning-soft); border-color: transparent; } .ui-alert--warning .ui-alert__icon { background: var(--color-warning); color: var(--color-bg); }
+.ui-alert--danger { background: var(--color-danger-soft); border-color: transparent; } .ui-alert--danger .ui-alert__icon { background: var(--color-danger); color: var(--color-on-danger); }
+.ui-alert__actions { margin-left: auto; display: flex; gap: var(--space-2); }
+.ui-banner { border-radius: 0; border-width: 0 0 1px; justify-content: center; }
+
+/* Metric cards with a trend and a sparkline; a chart frame; a gauge. */
+.ui-metrics { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.ui-metric { background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: var(--radius-card); padding: var(--space-5);
+             box-shadow: var(--shadow-card); display: grid; gap: var(--space-1); }
+.ui-metric__label { font-size: var(--text-sm); color: var(--color-text-muted); }
+.ui-metric__value { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-display); letter-spacing: var(--tracking-display);
+                    font-variant-numeric: tabular-nums; }
+.ui-metric__trend { font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.ui-metric > .ui-badge { justify-self: start; }
+.ui-metric__trend--up { color: var(--color-success); } .ui-metric__trend--down { color: var(--color-danger); }
+.ui-spark { width: 100%; height: 36px; margin-top: var(--space-2); color: var(--color-primary); }
+.ui-chart { background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: var(--radius-card); padding: var(--space-5); box-shadow: var(--shadow-card); }
+.ui-chart__head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.ui-chart__plot { height: 220px; display: flex; align-items: flex-end; gap: 6px; border-bottom: 1px solid var(--color-border);
+                  background: repeating-linear-gradient(to top, var(--color-border) 0 1px, transparent 1px 55px); }
+.ui-chart__bar { flex: 1; border-radius: 4px 4px 0 0; background: var(--color-primary); opacity: 0.85; min-height: 4px; }
+.ui-chart__bar:hover { opacity: 1; }
+.ui-chart__bar--muted { background: var(--color-surface-3); }
+.ui-chart__axis { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--color-text-subtle); margin-top: var(--space-2); }
+.ui-legend { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--color-text-muted); }
+.ui-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--color-primary); }
+.ui-gauge { width: 64px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: var(--text-xs); font-weight: var(--weight-heading);
+            background: radial-gradient(closest-side, var(--color-surface) 76%, transparent 78% 100%),
+                        conic-gradient(var(--color-primary) calc(var(--gauge-value) * 1%), var(--color-surface-3) 0); }
+
+/* Index page: a toolbar (search, filters, view), a bulk-action bar on selection, the table, pagination. */
+.ui-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.ui-toolbar__search { flex: 1 1 240px; max-width: 360px; }
+.ui-toolbar__end { margin-left: auto; display: flex; gap: var(--space-2); }
+.ui-filter { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-height-sm); padding: 0 var(--space-3);
+             border-radius: var(--radius-full); border: 1px dashed var(--color-border-strong); background: transparent; color: var(--color-text-muted);
+             font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.ui-filter[aria-pressed="true"] { border-style: solid; background: var(--color-primary-soft); border-color: transparent; color: var(--color-text); }
+/* The bulk bar and the save bar wear the inverse tone (class ui-tone-inverse on them), so every button on them reads. */
+.ui-bulkbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3);
+              border-radius: var(--radius-control); background: var(--color-bg); color: var(--color-text); font-size: var(--text-sm);
+              animation: ui-enter var(--duration-fast) var(--ease-standard); }
+.ui-bulkbar .ui-button { height: var(--control-height-sm); }
+.ui-table-card { background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: auto; }
+.ui-table-card .ui-table th:first-child, .ui-table-card .ui-table td:first-child { padding-left: var(--space-4); }
+.ui-table td.ui-num, .ui-table th.ui-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ui-table tr[aria-selected="true"] td { background: var(--color-selected); }
+.ui-table__primary { font-weight: var(--weight-medium); color: var(--color-text); }
+.ui-pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+                 font-size: var(--text-sm); color: var(--color-text-muted); border-top: 1px solid var(--color-border); }
+.ui-pagination__pages { display: flex; gap: var(--space-1); }
+.ui-pagination__pages a, .ui-pagination__pages span { min-width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-sm);
+                                                      color: var(--color-text-muted); text-decoration: none; background-image: none; }
+.ui-pagination__pages a:hover { background: var(--color-hover); }
+.ui-pagination__pages [aria-current="page"] { background: var(--color-selected); color: var(--color-text); font-weight: var(--weight-medium); }
+.ui-status-dot { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.ui-status-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-text-subtle); }
+.ui-status-dot--success::before { background: var(--color-success); } .ui-status-dot--warning::before { background: var(--color-warning); }
+.ui-status-dot--danger::before { background: var(--color-danger); } .ui-status-dot--primary::before { background: var(--color-primary); }
+
+/* Detail page: a main column and an aside of status and metadata; a description list; an activity feed. */
+.ui-detail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-6); align-items: start; }
+.ui-aside { display: grid; gap: var(--space-4); position: sticky; top: calc(var(--topbar-height) + var(--space-4)); }
+.ui-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-3) var(--space-5); margin: 0; font-size: var(--text-sm); }
+.ui-dl dt { color: var(--color-text-subtle); } .ui-dl dd { margin: 0; color: var(--color-text); }
+.ui-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.ui-feed li { display: grid; grid-template-columns: 32px 1fr auto; gap: var(--space-3); font-size: var(--text-sm); }
+.ui-feed time { color: var(--color-text-subtle); font-size: var(--text-xs); }
+@media (max-width: 1000px) { .ui-detail { grid-template-columns: minmax(0, 1fr); } .ui-aside { position: static; } }
+
+/* Settings: sections of a narrow description beside a form card; a save bar; the danger zone. */
+.ui-settings { display: grid; gap: var(--space-8); }
+.ui-settings__section { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--space-6); padding-bottom: var(--space-8);
+                        border-bottom: 1px solid var(--color-border); }
+.ui-settings__section:last-child { border-bottom: 0; }
+.ui-settings__section h2 { font-size: var(--text-md); margin: 0 0 var(--space-1); }
+.ui-settings__section p { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+.ui-card__footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin: var(--space-5) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+                   padding: var(--space-3) var(--space-5); border-top: 1px solid var(--color-border); background: var(--color-surface-2);
+                   border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.ui-savebar { position: sticky; bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+              border-radius: var(--radius-card); background: var(--color-bg); color: var(--color-text); box-shadow: var(--shadow-4); font-size: var(--text-sm); }
+.ui-savebar .ui-button:first-of-type { margin-left: auto; }
+.ui-danger-zone { border: 1px solid var(--color-danger); border-radius: var(--radius-card); overflow: hidden; }
+.ui-danger-zone__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); }
+.ui-danger-zone__row + .ui-danger-zone__row { border-top: 1px solid var(--color-border); }
+.ui-danger-zone__row p { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+@media (max-width: 860px) { .ui-settings__section { grid-template-columns: 1fr; } }
+
+/* Forms: a sectioned form, a wizard's step indicator, a file drop zone. */
+.ui-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-4); }
+.ui-fieldset legend { font-weight: var(--weight-heading); margin-bottom: var(--space-3); }
+.ui-stepper { display: flex; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-8); counter-reset: s; }
+.ui-stepper li { flex: 1; counter-increment: s; display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-subtle); }
+.ui-stepper li::before { content: ""; height: 4px; border-radius: var(--radius-full); background: var(--color-surface-3); }
+.ui-stepper li::after { content: counter(s) ". " attr(data-label); }
+.ui-stepper li[aria-current="step"] { color: var(--color-text); font-weight: var(--weight-medium); }
+.ui-stepper li[aria-current="step"]::before, .ui-stepper li[data-done]::before { background: var(--color-primary); }
+.ui-dropzone { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-10) var(--space-6); text-align: center;
+               border: 2px dashed var(--color-border-strong); border-radius: var(--radius-card); color: var(--color-text-muted); font-size: var(--text-sm); }
+.ui-dropzone[data-over="true"] { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.ui-radio-cards { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.ui-radio-card { position: relative; display: grid; gap: var(--space-1); padding: var(--space-4); border: 1px solid var(--color-border-strong);
+                 border-radius: var(--radius-card); cursor: pointer; background: var(--color-surface); }
+.ui-radio-card input { position: absolute; opacity: 0; }
+.ui-radio-card:has(input:checked) { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); background: var(--color-selected); }
+.ui-radio-card:has(input:focus-visible) { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }
+.ui-radio-card span { color: var(--color-text-muted); font-size: var(--text-sm); }
+
+/* Auth: a centred card on a quiet page, or split with a brand panel; social sign-in, a divider. */
+.ui-auth { min-height: 100vh; display: grid; place-items: center; padding: var(--space-8) var(--gutter); background: var(--color-surface-2); }
+.ui-auth--split { grid-template-columns: 1fr 1fr; padding: 0; place-items: stretch; }
+.ui-auth__panel { display: grid; align-content: center; justify-items: center; padding: var(--space-8) var(--gutter); background: var(--color-bg); }
+.ui-auth__card { width: min(400px, 100%); display: grid; gap: var(--space-5); }
+.ui-auth:not(.ui-auth--split) .ui-auth__card { background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: var(--radius-dialog);
+                                                padding: var(--space-8); box-shadow: var(--shadow-3); }
+.ui-auth__card h1 { font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); margin: 0; }
+.ui-auth__card .ui-button { width: 100%; }
+.ui-divider { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-subtle); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; }
+.ui-divider::before, .ui-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+@media (max-width: 860px) { .ui-auth--split { grid-template-columns: 1fr; } .ui-auth--split > .ui-tone-accent { display: none; } }
+
+/* Onboarding: a setup guide checklist with progress. */
+.ui-setup { display: grid; gap: var(--space-1); }
+.ui-setup__item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; padding: var(--space-3);
+                  border-radius: var(--radius-control); }
+.ui-setup__item[aria-current="step"] { background: var(--color-surface-2); }
+.ui-setup__check { width: 22px; height: 22px; border-radius: 50%; border: 1.5px dashed var(--color-border-strong); display: grid; place-items: center; font-size: 12px; }
+.ui-setup__item[data-done] .ui-setup__check { border: 0; background: var(--color-primary); color: var(--color-on-primary); }
+.ui-setup__item[data-done] b { color: var(--color-text-subtle); text-decoration: line-through; }
+.ui-setup__item p { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+
+/* Board (kanban), list-detail (inbox), notifications. */
+.ui-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: var(--space-4); overflow-x: auto; align-items: start; padding-bottom: var(--space-2); }
+.ui-board__col { background: var(--color-surface-2); border-radius: var(--radius-card); padding: var(--space-3); display: grid; gap: var(--space-2); }
+.ui-board__head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-1) var(--space-2) var(--space-2);
+                  font-size: var(--text-sm); font-weight: var(--weight-heading); }
+.ui-board__card { background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: var(--radius-control); padding: var(--space-3);
+                  box-shadow: var(--shadow-1); display: grid; gap: var(--space-2); font-size: var(--text-sm); cursor: grab; }
+.ui-board__card:hover { border-color: var(--color-border-strong); }
+.ui-board__card[aria-grabbed="true"] { box-shadow: var(--shadow-3); transform: rotate(1.5deg); }
+.ui-split-view { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: calc(100vh - var(--topbar-height)); margin: calc(-1 * var(--space-8)) calc(-1 * var(--space-6)); }
+.ui-split-view__list { border-right: 1px solid var(--color-border); overflow: auto; background: var(--color-surface); }
+.ui-split-view__item { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); font-size: var(--text-sm); cursor: pointer; }
+.ui-split-view__item[aria-selected="true"] { background: var(--color-selected); box-shadow: inset 3px 0 0 var(--color-primary); }
+.ui-split-view__item[data-unread] b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--color-primary); margin-right: 6px; vertical-align: middle; }
+.ui-split-view__detail { padding: var(--space-8); overflow: auto; }
+@media (max-width: 860px) { .ui-split-view { grid-template-columns: 1fr; } .ui-split-view__detail { display: none; } }
+.ui-notifications { width: 380px; max-width: 100%; }
+.ui-notifications .ui-list__row { align-items: flex-start; padding: var(--space-3) var(--space-4); }
+.ui-notifications .ui-list__row[data-unread] { background: var(--color-selected); }
+
+/* Plans and billing: current plan, usage meters, invoices. */
+.ui-usage { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.ui-usage__row { display: flex; justify-content: space-between; }
+.ui-progress--warning .ui-progress__bar { background: var(--color-warning); } .ui-progress--danger .ui-progress__bar { background: var(--color-danger); }
+
+/* Error and degraded states: an error card with a retry; a full-page error. */
+.ui-error-card { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--color-danger); border-radius: var(--radius-card);
+                 background: var(--color-danger-soft); font-size: var(--text-sm); }
+.ui-error-card b { color: var(--color-danger); }
+.ui-error-card code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+
+/* Phones and narrow windows: the side bar becomes a scrolling row under the top bar, headers stack, the toolbar wraps
+   and a wide table scrolls inside its card instead of squeezing its columns. */
+@media (max-width: 860px) {
+  /* minmax(0, 1fr): a 1fr track grows to its widest child's min-content, which scrolled every app page 2px
+     sideways at 375px (and the onboarding page 25px). */
+  .ui-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .ui-topbar__brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ui-topbar { padding: 0 var(--space-4); gap: var(--space-2); }
+  .ui-topbar__actions .ui-kbd { display: none; }
+  .ui-sidebar { width: auto; flex-direction: row; align-items: center; overflow-x: auto; border-right: 0;
+                border-bottom: 1px solid var(--color-border); padding: var(--space-2) var(--space-3); }
+  .ui-sidebar .ui-eyebrow { display: none; }
+  .ui-nav__link { white-space: nowrap; flex: none; }
+  .ui-main { padding: var(--space-5) var(--space-4); }
+  .ui-page-header { flex-direction: column; align-items: stretch; }
+  .ui-toolbar__search { max-width: none; flex-basis: 100%; }
+  .ui-toolbar__end { margin-left: 0; }
+  .ui-bulkbar, .ui-pagination, .ui-savebar { flex-wrap: wrap; }
+  .ui-table-card .ui-table { min-width: 640px; }
+  .ui-tabs { overflow-x: auto; }
+  .ui-tabs__tab { white-space: nowrap; }
+  .ui-split-view { margin: calc(-1 * var(--space-5)) calc(-1 * var(--space-4)); }
+}

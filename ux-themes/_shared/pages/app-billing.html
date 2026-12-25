@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing — __NAME__</title>
+<meta name="description" content="Billing: the current plan, usage meters, and an invoice table with statuses.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-billing. Billing: the current plan, usage meters, and an invoice table with statuses. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-app">
+  <header class="ui-topbar"><a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <div class="ui-topbar__actions"><button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+    <button class="ui-button ui-button--ghost ui-button--icon ui-button--sm" aria-label="Notifications">🔔</button><span class="ui-avatar">AK</span></div></header>
+  <nav class="ui-sidebar" aria-label="Main"><span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span><a class="ui-nav__link" href="#">Home</a><a class="ui-nav__link" href="#">Inbox</a><a class="ui-nav__link" href="#">Projects</a><a class="ui-nav__link" href="#">Customers</a><a class="ui-nav__link" href="#">Reports</a><a class="ui-nav__link" href="#" aria-current="page">Settings</a></nav>
+  <main class="ui-main"><div class="ui-page-header"><div class="ui-page-header__text"><h1 class="ui-h1">Billing</h1><p>Team plan · renews on Jan 14, 2027</p></div><div class="ui-page-header__actions"><button class="ui-button">Manage payment method</button><button class="ui-button ui-button--primary">Change plan</button></div></div>
+<div class="ui-metrics" style="margin-bottom: var(--space-6)"><div class="ui-metric"><span class="ui-metric__label">This month</span><span class="ui-metric__value">$180.00</span><span class="ui-small ui-subtle">18 members × $10</span></div>
+<div class="ui-metric"><span class="ui-metric__label">Members</span><div class="ui-usage"><div class="ui-usage__row"><span class="ui-metric__value">18</span><span class="ui-subtle">of 20</span></div><div class="ui-progress ui-progress--warning"><div class="ui-progress__bar" style="width: 90%"></div></div></div></div>
+<div class="ui-metric"><span class="ui-metric__label">Storage</span><div class="ui-usage"><div class="ui-usage__row"><span class="ui-metric__value">41 GB</span><span class="ui-subtle">of 100 GB</span></div><div class="ui-progress"><div class="ui-progress__bar" style="width: 41%"></div></div></div></div></div>
+<h2 class="ui-h2">Invoices</h2><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Date</th><th>Description</th><th>Status</th><th class="ui-num">Amount</th><th></th></tr></thead><tbody><tr><td>Jun 1, 2026</td><td class="ui-table__primary">Team plan · 18 members</td><td><span class="ui-badge ui-badge--success">Paid</span></td><td class="ui-num">$180.00</td><td><a href="#">PDF</a></td></tr><tr><td>May 1, 2026</td><td class="ui-table__primary">Team plan · 17 members</td><td><span class="ui-badge ui-badge--success">Paid</span></td><td class="ui-num">$170.00</td><td><a href="#">PDF</a></td></tr><tr><td>Apr 1, 2026</td><td class="ui-table__primary">Team plan · 17 members</td><td><span class="ui-badge ui-badge--danger">Failed</span></td><td class="ui-num">$170.00</td><td><a href="#">PDF</a></td></tr><tr><td>Mar 1, 2026</td><td class="ui-table__primary">Team plan · 15 members</td><td><span class="ui-badge ui-badge--success">Paid</span></td><td class="ui-num">$150.00</td><td><a href="#">PDF</a></td></tr></tbody></table></div></main>
+</div>
+
+</body>
+</html>

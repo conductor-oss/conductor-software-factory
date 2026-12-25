@@ -1,0 +1,35 @@
+/* Legible: nothing to squint at. Links are always underlined, every control has a 2px border at 7:1, focus is a double
+   ring (a dark ring with a yellow halo in light mode, the reverse in dark) that shows on any colour, nothing is
+   translucent, and the reader's own settings (forced colours, reduced motion) are kept. */
+a { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: 4px; }
+:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset);
+                 box-shadow: 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 3px) var(--color-focus-soft); }
+.ui-input:focus, .ui-select:focus, .ui-textarea:focus { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px;
+  border-color: var(--color-border-strong); box-shadow: 0 0 0 calc(2px + var(--focus-width) + 3px) var(--color-focus-soft); }
+.ui-button, .ui-input, .ui-select, .ui-textarea, .ui-chip, .ui-segmented, .ui-filter { border-width: 2px; border-color: var(--color-border-strong); }
+.ui-button { font-weight: var(--weight-heading); font-size: var(--text-md); }
+.ui-button--primary { border-color: var(--color-primary); }
+.ui-button--ghost { border-color: transparent; text-decoration: underline; text-underline-offset: 0.2em; }
+.ui-button--sm { font-size: var(--text-sm); }
+.ui-card, .ui-list, .ui-table-card, .ui-metric, .ui-chart, .ui-plan, .ui-quote, .ui-bento__cell, .ui-dialog, .ui-menu, .ui-command { border-width: 2px; }
+.ui-check input { width: 24px; height: 24px; }
+.ui-switch__track { outline: 2px solid var(--color-border-strong); outline-offset: -2px; }
+.ui-tabs__tab { font-size: var(--text-md); padding: var(--space-4) 0; }
+.ui-tabs__tab[aria-selected="true"]::after { height: 4px; border-radius: 0; }
+.ui-tabs__tab[aria-selected="true"], .ui-nav__link[aria-current="page"] { font-weight: var(--weight-heading); text-decoration: underline;
+  text-decoration-thickness: 3px; text-underline-offset: 0.3em; }
+.ui-nav__link { font-size: var(--text-md); min-height: var(--control-height-sm); }
+.ui-badge { height: auto; min-height: 28px; font-size: var(--text-sm); border: 2px solid currentColor; }
+.ui-table { font-size: var(--text-md); }
+.ui-table th { color: var(--color-text); font-weight: var(--weight-heading); border-bottom: 2px solid var(--color-border-strong); }
+.ui-eyebrow { font-size: var(--text-sm); font-weight: var(--weight-heading); letter-spacing: 0.04em; color: var(--color-text-muted); }
+.ui-alert { border: 2px solid var(--color-border-strong); }
+.ui-alert__icon { width: 28px; height: 28px; font-size: var(--text-sm); }
+.ui-skeleton { animation: none; }
+/* Forced colours (Windows contrast themes): borders that carry meaning stay, the browser chooses the colours. */
+@media (forced-colors: active) {
+  .ui-badge, .ui-chip, .ui-button, .ui-card, .ui-alert, .ui-switch__track { border: 2px solid CanvasText; }
+  .ui-switch input:checked + .ui-switch__track { background: Highlight; }
+  :focus-visible { outline: 3px solid Highlight; box-shadow: none; }
+}

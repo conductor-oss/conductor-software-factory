@@ -1,0 +1,15 @@
+{
+  "module": "Rounds",
+  "config": "Rounds.cfg",
+  "state": ["delivered", "items", "handed", "phase"],
+  "result": "ask",
+  "adapter": "python3 adapter.py",
+  "mutants": [
+    {"invariant": "DeliveredIsAllGreen", "next": "NextDeliverOnLead"},
+    {"invariant": "NeverIncompleteWithWork", "next": "NextStopAtCap"},
+    {"invariant": "NoEmptyRound", "next": "NextEmptyRound"},
+    {"invariant": "SpendWithinApproved", "next": "NextOverspend"},
+    {"invariant": "EveryRedAnswered", "next": "NextNoHandout"},
+    {"invariant": "AsksOnlyWhenStuck", "next": "NextIgnoreCarried"}
+  ]
+}

@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.env
+# Data, models and every other artefact are never committed. The fixtures are.
+data/
+mlruns/
+mlartifacts/
+mlflow.db
+artifacts/
+*.parquet
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.safetensors
+!tests/fixtures/**
+# What ./start.sh runs and writes: logs, process ids, DATA_DIR (the SQLite store, models, predictions).
+.run/

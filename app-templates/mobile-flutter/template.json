@@ -1,0 +1,107 @@
+{
+  "id": "mobile-flutter",
+  "name": "Mobile app: Flutter (iOS, Android and the web)",
+  "type": "mobile",
+  "description": "One Flutter code base for iOS, Android and the web: features in their own folders, state with provider, data behind repositories, the fluid UX theme by default, and the web build started with ./start.sh and packaged in a non-root image.",
+  "stack": [
+    "Dart and Flutter (stable, 3.47 or later), one code base for iOS, Android and the web",
+    "State: ChangeNotifier models with the provider package",
+    "Data: repositories in lib/data over the http package; configuration with --dart-define",
+    "Tests: flutter_test (widget and unit tests), lints from flutter_lints",
+    "Run: ./start.sh builds the web build and serves it on WEB_PORT (18150) with tool/serve_web.dart; ./stop.sh stops it",
+    "Image: multi-stage Dockerfile, the Flutter SDK (3.50.1, by its release tag) building the web build, served by nginx-unprivileged as a non-root user"
+  ],
+  "ux": {
+    "design": "fluid",
+    "flutter": "lib/theme"
+  },
+  "dependencies": [
+    {
+      "role": "state management",
+      "use": "ChangeNotifier models with provider",
+      "forbid": [
+        "flutter_bloc",
+        "bloc",
+        "get",
+        "getx",
+        "mobx",
+        "flutter_mobx",
+        "redux",
+        "flutter_redux",
+        "riverpod",
+        "flutter_riverpod"
+      ]
+    },
+    {
+      "role": "networking",
+      "use": "the http package, behind a repository in lib/data",
+      "forbid": [
+        "dio",
+        "chopper",
+        "retrofit"
+      ]
+    },
+    {
+      "role": "UI kit",
+      "use": "Material 3 from the material_ui package (package:material_ui/material_ui.dart, not the deprecated package:flutter/material.dart), themed by lib/theme/tokens.dart (uxTheme)",
+      "forbid": [
+        "getwidget",
+        "velocity_x"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "material_ui",
+    "provider",
+    "http"
+  ],
+  "layout": {
+    "pubspec.yaml": "the app's package, its dependencies and assets",
+    "lib/main.dart": "the entry: runApp with the providers and uxTheme for light and dark",
+    "lib/theme/tokens.dart": "the UX theme's tokens and theme (UxTokens, uxTheme) (do not edit; add app tokens in lib/theme/app_tokens.dart)",
+    "lib/features": "one folder per feature: its screens, widgets and ChangeNotifier models",
+    "lib/data": "repositories and API clients: the only code that talks to the network or storage",
+    "test": "widget and unit tests, mirroring lib/",
+    "ios": "the iOS project, created by `flutter create --platforms=ios,android,web --org <org> .`",
+    "android": "the Android project, created by the same command",
+    "web": "the web project (index.html, manifest, icons), created by the same command",
+    "start.sh": "builds the web build when it is missing or out of date and serves it in the background, printing READY web <url>; --help lists its variables",
+    "stop.sh": "stops what start.sh started",
+    "tool/serve_web.dart": "the static server start.sh runs on build/web (dart:io only)",
+    "Dockerfile": "the image: the web build made with the Flutter SDK, served by nginx-unprivileged as a non-root user",
+    "scripts/check.sh": "the template's check: what CI and the harness run"
+  },
+  "rules": [
+    "ios/, android/ and web/ are created once with `flutter create --platforms=ios,android,web --org <reverse domain> .` and kept in the repository; the app builds on all three.",
+    "The theme is uxTheme(Brightness.light) and uxTheme(Brightness.dark); no widget uses a raw Color or a Material palette colour (Colors.blue). A new colour is a constant in lib/theme/app_tokens.dart.",
+    "Every screen works in light and dark, at text scale 2.0, and with a screen reader (Semantics labels on icons and images).",
+    "Widgets never call the network or storage: they read ChangeNotifier models, which use repositories in lib/data.",
+    "Configuration (the API's base URL and any key) comes from --dart-define, listed in .env.example; nothing secret ships in the app.",
+    "flutter analyze reports nothing, and every feature has widget tests.",
+    "./start.sh builds the web build (again when lib/, web/ or pubspec.yaml changed) and serves it in the background on WEB_PORT (18150, in .env.example), printing READY web <url>; ./stop.sh stops it. No port on a developer's usual list (3000, 5000, 8080 ...); the API's address is API_BASE_URL, a --dart-define."
+  ],
+  "checks": [
+    {
+      "id": "template-analyze-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the app analyses clean and its tests pass"
+    }
+  ],
+  "packs": [
+    "flutter",
+    "docker"
+  ],
+  "generate": [
+    [
+      "flutter",
+      "create",
+      "--platforms=ios,android,web",
+      "--org",
+      "com.example",
+      "--project-name",
+      "app",
+      "--no-pub",
+      "."
+    ]
+  ]
+}

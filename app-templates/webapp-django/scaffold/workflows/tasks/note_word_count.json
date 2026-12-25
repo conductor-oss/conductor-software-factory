@@ -1,0 +1,10 @@
+{
+  "name": "note_word_count",
+  "description": "Counts the words of a note's body (workflow/worker.py).",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 2,
+  "inputKeys": ["body"],
+  "outputKeys": ["words"],
+  "ownerEmail": "app@example.com"
+}

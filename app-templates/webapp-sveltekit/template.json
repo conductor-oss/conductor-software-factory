@@ -1,0 +1,201 @@
+{
+  "id": "webapp-sveltekit",
+  "name": "Web app: SvelteKit + SQLite/PostgreSQL",
+  "type": "webapp",
+  "description": "A full-stack web application on SvelteKit 2 and Svelte 5 (runes) in strict TypeScript, served by adapter-node: load functions on the server, form actions with progressive enhancement, +server.ts endpoints for the JSON API, SQLite by default (Node's built-in node:sqlite, no setup) and PostgreSQL through pg when DATABASE_URL names it, with one explicit SQL and numbered migrations for both, and Conductor for every workflow, background job and schedule, wearing the factory-ui UX theme by default.",
+  "stack": [
+    "TypeScript 5.9, strict, on Node.js 22.13 or later (node:sqlite); npm with exact pins (save-exact) and the lockfile committed",
+    "SvelteKit 2.21 with Svelte 5.30 (runes: $props, $state, $derived; snippets, not slots), Vite 6, served by @sveltejs/adapter-node 5",
+    "Pages read data in load functions (+page.server.ts) and change it in form actions with `use:enhance`; the JSON API is +server.ts endpoints under src/routes/api, both over one service",
+    "Data: SQLite by default ($DATA_DIR/app.db through Node's built-in node:sqlite, created and migrated on first start), PostgreSQL 16 through `pg` 8 when DATABASE_URL is postgres://...; one db module (src/lib/server/db.ts), explicit parameterised SQL in src/lib/server/store, schema as numbered SQL migrations in migrations/ that run on both",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`); an endpoint or form action starts a workflow, workers in src/workers",
+    "Tests: Vitest 3, Testing Library (Svelte) with jsdom for components, database tests under scripts/with-postgres.sh; svelte-check for types",
+    "Run: ./start.sh (the dev server on WEB_PORT, default 18150, in the background; READY web <url>) and ./stop.sh; docker compose runs the web server, the worker and PostgreSQL (host port DB_PORT, default 18432)"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "src/lib/styles"
+  },
+  "dependencies": [
+    {
+      "role": "web framework",
+      "use": "SvelteKit 2 with Svelte 5 runes, adapter-node",
+      "forbid": [
+        "react",
+        "react-dom",
+        "next",
+        "vue",
+        "nuxt",
+        "@angular/core",
+        "express",
+        "fastify",
+        "koa",
+        "hono",
+        "@nestjs/core",
+        "sapper"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite through Node's built-in node:sqlite (the default, no package) and PostgreSQL 16 through `pg`, both behind src/lib/server/db.ts; explicit SQL in src/lib/server/store. An ORM or query builder is forbidden: it hides the SQL the store must show, and brings a migration system that competes with migrations/",
+      "forbid": [
+        "prisma",
+        "@prisma/client",
+        "drizzle-orm",
+        "drizzle-kit",
+        "kysely",
+        "knex",
+        "typeorm",
+        "sequelize",
+        "mongoose",
+        "mongodb",
+        "@mikro-orm/core",
+        "objection",
+        "mysql",
+        "mysql2",
+        "sqlite3",
+        "better-sqlite3",
+        "lowdb"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, started through src/lib/server/conductor.ts, workers in src/workers)",
+      "forbid": [
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*",
+        "inngest",
+        "@trigger.dev/sdk"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "Svelte 5 runes ($state, $derived) and context; server data from load functions",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "zustand",
+        "xstate",
+        "@tanstack/svelte-query",
+        "svelte-forms-lib",
+        "sveltekit-superforms"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in src/lib/styles, wrapped by src/lib/ui; app styles in src/lib/styles/app.css with tokens only",
+      "forbid": [
+        "tailwindcss",
+        "@tailwindcss/*",
+        "bootstrap",
+        "sveltestrap",
+        "@sveltestrap/sveltestrap",
+        "@mui/material",
+        "antd",
+        "@chakra-ui/react",
+        "styled-components",
+        "@emotion/react",
+        "@emotion/css",
+        "@skeletonlabs/skeleton",
+        "flowbite-svelte",
+        "daisyui",
+        "sass"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest with Testing Library (Svelte) and jsdom",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine",
+        "cypress"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "@sveltejs/kit",
+    "svelte",
+    "@sveltejs/adapter-node",
+    "pg",
+    "vitest",
+    "svelte-check",
+    "typescript"
+  ],
+  "layout": {
+    "package.json": "exact pins (with .npmrc save-exact) and the scripts: dev, build, start, check, test, test:db, migrate, workflows:register, worker",
+    "start.sh": "starts the app in the background (installs what is missing; SQLite in $DATA_DIR by default) and prints `READY web <url>`; --help lists the variables",
+    "stop.sh": "stops what start.sh started",
+    "svelte.config.js": "the SvelteKit configuration: adapter-node",
+    "vite.config.ts": "Vite with the SvelteKit plugin, and the unit and component test configuration",
+    "tsconfig.json": "strict TypeScript, extending SvelteKit's generated configuration",
+    "src/app.html": "the page template: lang, viewport, description",
+    "src/hooks.server.ts": "loads .env for local runs; applies the migrations when the server starts (init); logs unexpected errors as JSON and hides their internals",
+    "src/routes/+layout.svelte": "the app shell: header navigation, main content and loading state; imports the theme's tokens.css and components.css",
+    "src/routes/+error.svelte": "the 404 page and the error state",
+    "src/routes/notes/+page.svelte": "the list page, with its empty state",
+    "src/routes/notes/+page.server.ts": "the list's load function",
+    "src/routes/notes/new/+page.server.ts": "the create form's action: validation through the service, fail(400) with the field errors",
+    "src/routes/notes/new/+page.svelte": "the create form, progressively enhanced",
+    "src/routes/notes": "the notes pages, including [id]/ (the detail page and its summarize action)",
+    "src/routes/api": "the JSON API's +server.ts endpoints: thin, they call src/lib/server/http",
+    "src/routes/healthz/+server.ts": "GET /healthz: liveness",
+    "src/routes/readyz/+server.ts": "GET /readyz: readiness (the database answers)",
+    "src/lib/domain": "the domain: types, validation and rules, no I/O (the browser may import it)",
+    "src/lib/server/service": "the use cases, over a store and a workflow starter passed in; no HTTP, no SQL",
+    "src/lib/server/store": "the persistence layer: the only place with SQL, every value a bound parameter",
+    "src/lib/server/http": "the JSON API over Request/Response and the error shape, testable without a server",
+    "src/lib/server/db.ts": "the database: SQLite ($DATA_DIR/app.db, node:sqlite) by default, a PostgreSQL pool when DATABASE_URL is postgres://...; $1-style parameters on both",
+    "src/lib/server/conductor.ts": "the Conductor client: start a workflow, read its status, poll and update tasks",
+    "src/lib/server/log.ts": "the JSON logger every server module logs through",
+    "src/lib/ui": "the theme's components for Svelte: thin wrappers over the `ui-*` classes",
+    "src/lib/notes/NoteFields.svelte": "the create form's fields: field errors, the pending state",
+    "src/workers": "one Conductor worker per task type",
+    "src/lib/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in src/lib/styles/app.css)",
+    "src/lib/styles/components.css": "the UX theme's components (do not edit)",
+    "src/lib/styles/app.css": "the app's own tokens and styles, tokens only",
+    "migrations": "numbered SQL migrations (001_notes.sql, 002_...): the only way the schema changes",
+    "scripts/migrate.ts": "`npm run migrate`: the migrations by hand, against DATABASE_URL or the SQLite file",
+    "workflows": "Conductor workflow and task definitions as JSON, registered by `npm run workflows:register`",
+    "Dockerfile": "multi-stage, non-root images: the web server (port 18150 in the container) and the worker",
+    ".env.example": "every environment variable with an example value: WEB_PORT, DB_PORT, DATABASE_URL (empty: SQLite), CONDUCTOR_SERVER_URL",
+    "scripts/check.sh": "the template's check: what CI and the harness run (types, tests, the database tests on SQLite and PostgreSQL, the build)",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (local or Docker, on a free port in 18400-18999, never 5432)",
+    "src/lib/server/migrate.ts": "applies the migrations not applied yet, each in a transaction; run when the app starts and by `npm run migrate`",
+    "docker-compose.yml": "the web server, the worker and PostgreSQL, `docker compose up` with no edits; host ports WEB_PORT and DB_PORT"
+  },
+  "rules": [
+    "Components use Svelte 5 runes ($props, $state, $derived, $effect) and snippets ({@render}); no `export let`, `$:`, slots or svelte/store for component state.",
+    "Data a page shows comes from its load function (+page.server.ts) through the service; a page never fetches the app's own /api. The UI changes data only through form actions that work without JavaScript and are enhanced with `use:enhance`.",
+    "The JSON API is +server.ts endpoints under src/routes/api, speaking JSON. An error is `{\"error\": {\"code\", \"message\"}}` (a validation error adds `fields`) with a fitting status: 400 invalid, 404 not found, 500 without internals.",
+    "Layers stay apart: endpoints, load functions and actions hold no SQL and no rules; src/lib/domain holds no I/O; src/lib/server/store is the only place with SQL, written out and always with bound parameters ($1, $2), in SQL that runs on both SQLite and PostgreSQL. No ORM or query builder. Database and Conductor code lives under src/lib/server, which the browser bundle can never import.",
+    "The schema changes only by adding a numbered migration to migrations/ (NNN_name.sql); an applied migration is never edited. A migration runs on SQLite and PostgreSQL alike: text, integer and real columns, ids and timestamps made by the store, no database-side functions only one of them has (now(), gen_random_uuid(), char_length, serial, jsonb operators, ILIKE).",
+    "Every form validates in its action (through src/lib/domain), answers fail(400) with each field's error and what was typed, shows the error next to the field with aria-invalid and a pending state while it submits. Every list has an empty state, navigation a loading state, and an unknown path or a missing record the 404 of +error.svelte (error(404)).",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/ (version 1, edited in place), started through src/lib/server/conductor.ts, its worker in src/workers. Never an in-process queue, timer loop, cron or a background promise left running after a response.",
+    "Configuration comes from process.env (src/lib/server, loaded from .env for local runs by src/hooks.server.ts); ORIGIN is set in production for adapter-node's form-post check. Data is in SQLite by default ($DATA_DIR/app.db, no setup); DATABASE_URL=postgres://... switches to PostgreSQL. Every port is a variable with a default in 18000-19999 (WEB_PORT=18150, DB_PORT=18432 for compose's PostgreSQL), never 3000, 5173, 5432 or 8080.",
+    "Server code logs through src/lib/server/log.ts (one JSON object per line), never console.log, and never logs a secret or a note's content; unexpected errors are logged by handleError in src/hooks.server.ts.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only when the database answers.",
+    "Every screen wears the UX theme: tokens from src/lib/styles and the components of src/lib/ui (`.ux-theme/GUIDE.md`), the theme's `ui-*` classes before any new style, no colour literal outside the theme's tokens, light and dark, WCAG 2.1 AA (labels on every control, visible focus, a skip link, landmarks).",
+    "Tests: the domain, the HTTP layer and the workers with Vitest and no network; components with Testing Library; the store and the migrations on a fresh SQLite file (`npm run test:db`) and under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL and exports DATABASE_URL, JDBC_DATABASE_URL and PG* (no test starts its own). `npm run check` (svelte-check) passes with no warning.",
+    "The app starts with `./start.sh` (every part in the background, `READY <part> <url>` per part, exit 0) and stops with `./stop.sh`; docker compose runs every part with PostgreSQL. Keep both working when the app grows: a new part gets its port variable, its launch line and its compose service."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the app installs from its pins, svelte-check passes, its unit and component tests pass, its database tests pass on SQLite and PostgreSQL and the adapter-node build succeeds"
+    }
+  ],
+  "packs": [
+    "node",
+    "web"
+  ]
+}

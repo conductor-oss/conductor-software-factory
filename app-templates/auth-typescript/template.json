@@ -1,0 +1,46 @@
+{
+  "id": "auth-typescript",
+  "name": "Auth library: TypeScript",
+  "type": "library",
+  "description": "Server-side Auth0 or generic OIDC browser login and scoped, expiring, revocable API keys. Works without Conductor.",
+  "stack": [
+    "TypeScript",
+    "OIDC Authorization Code + S256 PKCE",
+    "SQLite"
+  ],
+  "dependencies": [
+    {
+      "role": "OIDC or signed identity validation",
+      "use": "openid-client"
+    }
+  ],
+  "requiredDependencies": [
+    "openid-client"
+  ],
+  "layout": {
+    ".env.example": "placeholder configuration",
+    ".gitignore": "exclude credentials and local state",
+    "package-lock.json": "dependency lockfile",
+    "tsconfig.json": "TypeScript compiler settings",
+    "test/keys.mjs": "API key lifecycle check",
+    "src/index.ts": "the native authentication library",
+    "package.json": "the package and dependencies",
+    "src/schema.sql": "SQLite schema for login transactions and API key digests",
+    "README.md": "application integration and trust boundaries",
+    "scripts/check.sh": "real key lifecycle against a fresh database"
+  },
+  "rules": [
+    "Never use an email address as the user identifier. Keep the issuer and subject together.",
+    "Keep secrets and PKCE on the server. Never issue a key or grant a scope based on unauthorised request input."
+  ],
+  "checks": [
+    {
+      "id": "auth-library-check",
+      "command": "sh scripts/check.sh",
+      "covers": "package and exercise real API key persistence, scope, ownership and revocation"
+    }
+  ],
+  "packs": [
+    "node"
+  ]
+}

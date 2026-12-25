@@ -1,0 +1,12 @@
+{
+  "name": "orders_extract",
+  "description": "Extract: one date's orders file parsed into the raw contract, written as Parquet. Input: runDate, runId.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 10,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "pipeline@example.com"
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing migration — Material 3</title>
+<meta name="description" content="A detail page: breadcrumbs, a title with status, a blocking alert, milestones, discussion, and an aside of metadata and health.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-detail. A detail page: breadcrumbs, a title with status, a blocking alert, milestones, discussion, and an aside of metadata and health. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-app">
+  <header class="ui-topbar"><a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <div class="ui-topbar__actions"><button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+    <button class="ui-button ui-button--ghost ui-button--icon ui-button--sm" aria-label="Notifications">🔔</button><span class="ui-avatar">AK</span></div></header>
+  <nav class="ui-sidebar" aria-label="Main"><span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span><a class="ui-nav__link" href="#">Home</a><a class="ui-nav__link" href="#">Inbox</a><a class="ui-nav__link" href="#" aria-current="page">Projects</a><a class="ui-nav__link" href="#">Customers</a><a class="ui-nav__link" href="#">Reports</a><a class="ui-nav__link" href="#">Settings</a></nav>
+  <main class="ui-main">
+<nav><ol class="ui-breadcrumbs"><li><a href="#">Projects</a></li><li>Billing migration</li></ol></nav>
+<div class="ui-page-header"><div class="ui-page-header__text"><h1 class="ui-h1">Billing migration <span class="ui-badge ui-badge--danger">Blocked</span></h1><p>Move every invoice to the new ledger before the Q3 close.</p></div><div class="ui-page-header__actions"><button class="ui-button">Share</button><button class="ui-button ui-button--primary">Edit</button></div></div>
+<div class="ui-detail"><div class="ui-stack">
+<div class="ui-alert ui-alert--danger"><span class="ui-alert__icon">!</span><div><p class="ui-alert__title">Blocked by Ledger API v2</p>The ledger team expects to ship on June 20.</div></div>
+<div class="ui-card"><h2 class="ui-h3">Milestones</h2><div class="ui-setup"><div class="ui-setup__item" data-done><span class="ui-setup__check">✓</span><div><b>Schema design</b><p>Reviewed by finance</p></div><span class="ui-small ui-subtle">May 2</span></div><div class="ui-setup__item" data-done><span class="ui-setup__check">✓</span><div><b>Dual write</b><p>Both ledgers receive every invoice</p></div><span class="ui-small ui-subtle">May 30</span></div><div class="ui-setup__item" aria-current="step"><span class="ui-setup__check"></span><div><b>Backfill 2.1M invoices</b><p>Waiting on Ledger API v2</p></div><span class="ui-small ui-subtle">Jun 24</span></div><div class="ui-setup__item"><span class="ui-setup__check"></span><div><b>Cut over</b><p>Read from the new ledger</p></div><span class="ui-small ui-subtle">Jul 2</span></div></div></div>
+<div class="ui-card"><h2 class="ui-h3">Discussion</h2><ul class="ui-feed"><li><span class="ui-avatar">CL</span><div><b>Chen Liu</b><br><span class="ui-muted">The backfill can start as soon as v2 lands; scripts are ready.</span></div><time>1h</time></li><li><span class="ui-avatar">AK</span><div><b>Ada Kim</b><br><span class="ui-muted">Can we backfill read-only accounts first?</span></div><time>3h</time></li></ul>
+<div class="ui-field" style="margin-top: var(--space-4)"><label class="ui-label" for="c" hidden>Comment</label><textarea id="c" class="ui-textarea" placeholder="Write a comment…"></textarea></div></div></div>
+<aside class="ui-aside"><div class="ui-card"><dl class="ui-dl"><dt>Status</dt><dd><span class="ui-status-dot ui-status-dot--danger">Blocked</span></dd><dt>Owner</dt><dd>Chen Liu</dd><dt>Team</dt><dd>Payments</dd><dt>Due</dt><dd>Jul 2, 2026</dd><dt>Budget</dt><dd>$21,000</dd><dt>Progress</dt><dd><div class="ui-progress"><div class="ui-progress__bar" style="width: 15%"></div></div></dd></dl></div>
+<div class="ui-card"><h2 class="ui-h3">Health</h2><div class="ui-row"><div class="ui-gauge" style="--gauge-value: 34">34</div><p class="ui-muted ui-small" style="margin: 0">Behind plan by 9 days. One blocker.</p></div></div></aside></div>
+</main>
+</div>
+
+</body>
+</html>

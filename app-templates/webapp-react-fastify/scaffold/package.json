@@ -1,0 +1,19 @@
+{
+  "name": "app",
+  "private": true,
+  "workspaces": [
+    "web",
+    "server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "test:db": "npm run test:db --workspace server",
+    "dev": "./start.sh",
+    "migrate": "npm run migrate --workspace server",
+    "workflows:register": "npm run workflows:register --workspace server"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

@@ -1,0 +1,5 @@
+order_date,country,currency,orders,refunds,gross_cents,refunded_cents,net_cents,customers
+2026-01-15,DE,EUR,3,1,6200,800,5400,3
+2026-01-15,FR,EUR,1,0,4300,0,4300,1
+2026-01-15,GB,GBP,1,1,6100,3000,3100,1
+2026-01-15,US,USD,3,0,11600,0,11600,2

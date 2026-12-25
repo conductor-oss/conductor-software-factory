@@ -1,0 +1,7 @@
+.env
+/.run/
+node_modules/
+dist/
+/api/server
+*.test
+*.out

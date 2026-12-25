@@ -1,0 +1,230 @@
+{
+  "id": "api-rest-nestjs",
+  "name": "REST API: TypeScript + NestJS 11 + SQLite/PostgreSQL",
+  "type": "api",
+  "description": "A REST service in TypeScript on Node.js 22 with NestJS 11: modules, controllers and providers, class-validator DTOs behind a global ValidationPipe, the OpenAPI document from @nestjs/swagger, SQLite by default (no setup) and PostgreSQL by DATABASE_URL through Kysely with Kysely migrations, @nestjs/terminus health checks, RFC 9457 problem+json from one global exception filter, a validated @nestjs/config schema, and Conductor for every workflow. ./start.sh runs it.",
+  "stack": [
+    "TypeScript 5.9 (strict, legacy decorators with emitDecoratorMetadata), Node.js 22.13 or later (24 in the image), ES modules, npm with exact version pins",
+    "Framework: NestJS 11 on @nestjs/platform-express, one module per feature (src/notes, src/health, src/workflows, src/database)",
+    "Validation: class-validator 0.14 + class-transformer 0.5 DTOs behind one global ValidationPipe (whitelist, forbidNonWhitelisted, transform)",
+    "OpenAPI: @nestjs/swagger 11, generated from the controllers and DTOs (GET /openapi.json, UI at /docs)",
+    "Data: Kysely 0.28 (typed SQL builder, always bound parameters) on SQLite by default (Node's built-in node:sqlite through Kysely's SqliteDialect, a file at $DATA_DIR/app.db, created and migrated on first start) and on PostgreSQL 16 through pg 8 when DATABASE_URL is set; schema as numbered Kysely migrations in src/database/migrations that run on both",
+    "Health: @nestjs/terminus 11 (GET /healthz liveness, GET /readyz database readiness)",
+    "Errors: RFC 9457 problem details (application/problem+json) from one global exception filter",
+    "Config: @nestjs/config 4 with a class-validator schema checked at start",
+    "Logs: Nest's ConsoleLogger in JSON mode",
+    "Workflows, background jobs, retries and schedules: Conductor through @io-orkes/conductor-javascript 3 (CONDUCTOR_SERVER_URL)",
+    "Tests: Vitest 3 with unplugin-swc, which compiles the decorators and emits their metadata (esbuild, Vitest's default, emits no decorator metadata and Nest's injection would break); lint: ESLint 10 flat config with typescript-eslint 8",
+    "Run: ./start.sh (API on API_PORT, 18190) and ./stop.sh; a multi-stage non-root Dockerfile; docker-compose.yml runs the API with PostgreSQL (host ports API_PORT, DB_PORT=18432)"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "framework",
+      "use": "NestJS 11 on @nestjs/platform-express: modules, controllers, providers",
+      "forbid": [
+        "koa",
+        "@koa/*",
+        "@hapi/hapi",
+        "hono",
+        "restify"
+      ]
+    },
+    {
+      "role": "HTTP middleware",
+      "use": "Nest's own pipes, guards, interceptors and filters, and the platform's built-in body parsing",
+      "forbid": [
+        "body-parser",
+        "morgan",
+        "express-validator",
+        "express-session",
+        "express-rate-limit",
+        "express-async-handler",
+        "express-async-errors",
+        "cors",
+        "cookie-parser"
+      ]
+    },
+    {
+      "role": "validation",
+      "use": "class-validator + class-transformer DTOs and the global ValidationPipe",
+      "forbid": [
+        "joi",
+        "yup",
+        "zod",
+        "nestjs-zod",
+        "ajv",
+        "superstruct"
+      ]
+    },
+    {
+      "role": "OpenAPI document",
+      "use": "@nestjs/swagger, generated from the controllers and DTOs",
+      "forbid": [
+        "swagger-jsdoc",
+        "tsoa"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "Kysely on SQLite (Node's built-in node:sqlite, the default) and on PostgreSQL 16 through `pg` (DATABASE_URL), in src/database",
+      "forbid": [
+        "typeorm",
+        "@nestjs/typeorm",
+        "prisma",
+        "@prisma/client",
+        "@mikro-orm/*",
+        "sequelize",
+        "sequelize-typescript",
+        "@nestjs/sequelize",
+        "mongoose",
+        "@nestjs/mongoose",
+        "mongodb",
+        "mysql",
+        "mysql2",
+        "sqlite3",
+        "better-sqlite3",
+        "knex",
+        "drizzle-orm",
+        "objection"
+      ]
+    },
+    {
+      "role": "migrations",
+      "use": "Kysely's Migrator over numbered files in src/database/migrations",
+      "forbid": [
+        "node-pg-migrate",
+        "db-migrate",
+        "umzug"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, client in src/workflows)",
+      "forbid": [
+        "@nestjs/bull",
+        "@nestjs/bullmq",
+        "@nestjs/schedule",
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*"
+      ]
+    },
+    {
+      "role": "health",
+      "use": "@nestjs/terminus",
+      "forbid": []
+    },
+    {
+      "role": "configuration",
+      "use": "@nestjs/config with the class-validator schema in src/config/env.ts",
+      "forbid": [
+        "dotenv",
+        "convict",
+        "nconf",
+        "config"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "Nest's ConsoleLogger in JSON mode",
+      "forbid": [
+        "winston",
+        "nest-winston",
+        "bunyan",
+        "morgan",
+        "log4js"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest with unplugin-swc, HTTP tests through a listening Nest app and fetch",
+      "forbid": [
+        "jest",
+        "ts-jest",
+        "@types/jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "@nestjs/common",
+    "@nestjs/core",
+    "@nestjs/platform-express",
+    "@nestjs/swagger",
+    "@nestjs/terminus",
+    "@nestjs/config",
+    "class-validator",
+    "class-transformer",
+    "kysely",
+    "pg",
+    "@io-orkes/conductor-javascript",
+    "typescript",
+    "vitest",
+    "unplugin-swc",
+    "@swc/core",
+    "eslint",
+    "typescript-eslint"
+  ],
+  "layout": {
+    "package.json": "the package: exact version pins, Node 22.13+ engines, scripts (dev, build, start, lint, typecheck, test, test:db, migrate, worker, workflows:register)",
+    "tsconfig.json": "strict compiler settings with experimentalDecorators and emitDecoratorMetadata, for the source and the tests",
+    "tsconfig.build.json": "the build: src/ to dist/",
+    "eslint.config.js": "ESLint flat config with typescript-eslint, type-aware",
+    "vitest.config.ts": "the test runner, compiling with unplugin-swc so decorators carry their metadata",
+    "src/main.ts": "the HTTP process: creates the app with the JSON logger, applies pending migrations, listens, closes on SIGTERM",
+    "src/setup.ts": "setupApp(app): the global ValidationPipe, the problem+json filter, the OpenAPI document; used by main and the tests alike",
+    "src/app.module.ts": "the root module: config, database, notes, health, workflows",
+    "src/config/env.ts": "the environment schema (class-validator), checked once at start; the only reader of process.env besides the CLI entries",
+    "src/common/problem.filter.ts": "the global exception filter: every error as application/problem+json",
+    "src/common/domain-error.ts": "DomainError: what a service throws instead of an HTTP exception",
+    "src/database": "the Kysely provider for SQLite or PostgreSQL and the table types (database.ts), the migrator (migrate.ts) and the numbered migrations (migrations/)",
+    "src/notes": "the notes feature: module, controller (HTTP only), service (the rules), NotesStore and its Kysely repository (the only SQL), DTOs",
+    "src/health": "terminus health checks: /healthz and /readyz with a database indicator",
+    "src/workflows": "Conductor: the client provider, the workflow starter, the summarize_note worker, the worker process and the registration of workflows/",
+    "workflows": "Conductor workflow definitions as JSON (version 1, edited in place), task definitions in workflows/tasks",
+    "test/unit": "tests with no database and no network: the service, the HTTP layer through the real Nest app with a memory store, the worker",
+    "test/db": "repository tests on a real database: SQLite by default, PostgreSQL under scripts/with-postgres.sh (scripts/check.sh runs both)",
+    "Dockerfile": "multi-stage image of the service (node:24 alpine), running as the non-root node user",
+    ".env.example": "every environment variable with an example value: API_PORT, DB_PORT, an empty DATABASE_URL (SQLite)",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL on a free port in 18400-18999 (local PostgreSQL, else Docker)",
+    "docker-compose.yml": "the API and its PostgreSQL: `docker compose up` with no edits, host ports from API_PORT and DB_PORT",
+    "start.sh": "installs and builds what is missing, starts the API in the background on SQLite with no setup and prints `READY api <url>` (--help lists the variables)",
+    "stop.sh": "stops what start.sh started"
+  },
+  "rules": [
+    "Resources are plural nouns under /api/v1 and speak JSON. Every request body and query is a class-validator DTO checked by the one global ValidationPipe (whitelist, forbidNonWhitelisted, transform); every controller method declares its responses with @nestjs/swagger decorators, and GET /openapi.json is generated from them, never written by hand.",
+    "Every error is an RFC 9457 problem (`application/problem+json` with type, title, status, detail, instance; `errors` for a validation failure) produced by the global ProblemFilter. A 500 never shows its cause to the caller; it is logged.",
+    "One module per feature. Controllers hold HTTP only; services hold the rules and throw DomainError, never an HttpException; repositories are the only place with SQL. A controller never injects a repository or the Kysely instance.",
+    "Every query goes through Kysely's builder or its `sql` template, so every value is a bound parameter; no SQL is built by joining strings with values, and sql.raw never takes input.",
+    "The schema changes only by adding a numbered migration in src/database/migrations (NNNN_what.ts with up and down) that runs on SQLite and PostgreSQL alike (no gen_random_uuid(), now(), serial or jsonb operators; ids and times made by the app); an applied migration is never edited. The HTTP process applies pending migrations when it starts.",
+    "Data is SQLite at $DATA_DIR/app.db by default (no setup: created and migrated on first start); DATABASE_URL=postgres://... switches to PostgreSQL (docker-compose.yml sets it). Both stay working.",
+    "Configuration comes from @nestjs/config, validated against src/config/env.ts at start (a missing or bad value stops the start); code reads it through ConfigService, never process.env.",
+    "Logs go through Nest's Logger (JSON in main.ts), never console.log; no secret or personal field is logged.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only while the database answers (terminus), else 503 as a problem.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/, its worker in src/workflows, started through WorkflowStarter. Never @nestjs/schedule, a queue module, setInterval or cron.",
+    "No execution deadline in the code: no request, query or test timeout is set (the Conductor client's request timeouts 0, Vitest testTimeout 0).",
+    "Injection works by runtime class references: a class injected by type is imported as a value, never with `import type` (the decorator metadata needs it), and tests compile through unplugin-swc.",
+    "Tests: every service rule and every route has a Vitest test with no database (test/unit, the real Nest app with the store overridden); every repository has a test in test/db that scripts/check.sh runs on SQLite and on PostgreSQL (scripts/with-postgres.sh). Every dependency is pinned to an exact version.",
+    "./start.sh starts the API in the background and prints `READY api <url>`; ./stop.sh stops it. Every port is a variable with a default in 18000-19999 (API_PORT=18190; compose's DB_PORT=18432), listed in .env.example; never 3000, 5432, 8080 or another port a developer's machine already uses."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the API installs, lints, typechecks, its unit tests and its database tests on SQLite and PostgreSQL pass and it builds"
+    }
+  ],
+  "packs": [
+    "node",
+    "docker"
+  ]
+}

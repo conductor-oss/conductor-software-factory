@@ -1,0 +1,51 @@
+{
+  "name": "qa_check",
+  "description": "The harness's live check of one QA finding, the moment a tester lists it (common/qa_live.py), started on the worker domain that holds the run's tree.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "restartable": true,
+  "inputParameters": [
+    "work",
+    "charter",
+    "test",
+    "shared",
+    "sha",
+    "run",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides"
+  ],
+  "inputTemplate": {
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {}
+  },
+  "outputParameters": {
+    "status": "${check.output.status}",
+    "verdict": "${check.output.verdict}"
+  },
+  "tasks": [
+    {
+      "name": "qa_live_check",
+      "taskReferenceName": "check",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "work": "${workflow.input.work}",
+        "charter": "${workflow.input.charter}",
+        "test": "${workflow.input.test}",
+        "shared": "${workflow.input.shared}",
+        "sha": "${workflow.input.sha}",
+        "run": "${workflow.input.run}"
+      }
+    }
+  ]
+}

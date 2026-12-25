@@ -1,0 +1,34 @@
+# The whole app on PostgreSQL: `docker compose up` (no edits). The web app on http://127.0.0.1:${WEB_PORT:-18150},
+# PostgreSQL on host port ${DB_PORT:-18432}. Conductor runs separately: `conductor server start` (the Conductor CLI),
+# or any server named by CONDUCTOR_SERVER_URL; the worker waits for it.
+services:
+  db:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:${DB_PORT:-18432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30
+  web:
+    build: { context: ., target: web }
+    environment:
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app}@db:5432/app
+      ORIGIN: http://127.0.0.1:${WEB_PORT:-18150}
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-http://host.docker.internal:8080/api}
+    ports:
+      - "${WEB_PORT:-18150}:18150"
+    depends_on:
+      db: { condition: service_healthy }
+  worker:
+    build: { context: ., target: worker }
+    environment:
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app}@db:5432/app
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-http://host.docker.internal:8080/api}
+    depends_on:
+      db: { condition: service_healthy }
+      web: { condition: service_started }

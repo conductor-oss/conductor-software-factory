@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olive & Ember — restaurant — Warm</title>
+<meta name="description" content="A restaurant: a full-bleed hero over a transparent header, a story, the menu, a masonry gallery, and hours with a reservation form.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: site-restaurant. A restaurant: a full-bleed hero over a transparent header, a story, the menu, a masonry gallery, and hours with a reservation form. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-site"><header class="ui-site-header ui-site-header--transparent ui-tone-inverse">
+  <div class="ui-container ui-site-header__bar">
+    <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Olive & Ember</a>
+    <nav class="ui-site-nav" aria-label="Main"><a href="#">Menu</a><a href="#">About</a><a href="#">Private dining</a><a href="#">Gift cards</a></nav>
+    <div class="ui-site-header__actions">
+      <a class="ui-button ui-button--ghost ui-button--sm" href="#">Sign in</a>
+      <a class="ui-button ui-button--primary ui-button--sm" href="#">Reserve a table</a>
+      <button class="ui-button ui-button--ghost ui-button--icon ui-menu-toggle" aria-label="Menu" aria-expanded="false" data-menu-toggle>☰</button>
+    </div>
+  </div>
+</header>
+<main>
+<section class="ui-hero ui-hero--bleed ui-tone-inverse"><div class="ui-media " role="img" aria-label="The dining room at dusk"></div><div class="ui-container">
+  <span class="ui-eyebrow">Wood-fired kitchen · Since 2014</span><h1 class="ui-hero__title">Seasonal food, cooked over fire</h1>
+  <p class="ui-lead">Dinner Tuesday to Sunday, lunch at the weekend. Walk-ins at the bar.</p>
+  <div class="ui-actions"><a class="ui-button ui-button--primary ui-button--lg" href="#">Reserve a table</a><a class="ui-button ui-button--ghost ui-button--lg" href="#menu">See the menu</a></div></div></section>
+<section class="ui-section"><div class="ui-container"><div class="ui-split"><div><span class="ui-eyebrow">Our story</span><h2 class="ui-section__title">A kitchen built around one oven</h2>
+<p class="ui-lead">Everything we serve passes through the fire: bread at dawn, fish at noon, slow meats by night. We buy from twelve farms within eighty miles.</p></div><div class="ui-media ui-media--portrait" role="img" aria-label="The wood oven"></div></div></div></section>
+<section class="ui-section ui-tone-alt" id="menu"><div class="ui-container"><div class="ui-section__head ui-section__head--center"><span class="ui-eyebrow">Tonight</span><h2 class="ui-section__title">The menu</h2><p class="ui-lead">Changes with the market. Ask us about allergies.</p></div>
+<div class="ui-menu-list"><div class="ui-menu-item"><b>Burrata</b><em>14</em><span>heirloom tomato, basil oil, sourdough</span></div><div class="ui-menu-item"><b>Grilled octopus</b><em>19</em><span>chickpea, smoked paprika, lemon</span></div><div class="ui-menu-item"><b>Tagliatelle</b><em>22</em><span>brown butter, sage, aged parmesan</span></div><div class="ui-menu-item"><b>Wood-fired bream</b><em>29</em><span>fennel, capers, salsa verde</span></div><div class="ui-menu-item"><b>Short rib</b><em>34</em><span>polenta, gremolata, red wine jus</span></div><div class="ui-menu-item"><b>Charred broccolini</b><em>11</em><span>chili, garlic, anchovy crumb</span></div><div class="ui-menu-item"><b>Olive oil cake</b><em>10</em><span>crème fraîche, blood orange</span></div><div class="ui-menu-item"><b>Affogato</b><em>8</em><span>vanilla gelato, espresso</span></div></div><div class="ui-actions" style="justify-content: center; margin-top: var(--space-10)"><a class="ui-button" href="#">Download the full menu (PDF)</a></div></div></section>
+<section class="ui-section"><div class="ui-container"><div class="ui-gallery ui-gallery--masonry"><div class="ui-media " role="img" aria-label="Dish 1"></div><div class="ui-media " role="img" aria-label="Dish 2"></div><div class="ui-media " role="img" aria-label="Dish 3"></div><div class="ui-media " role="img" aria-label="Dish 4"></div><div class="ui-media " role="img" aria-label="Dish 5"></div><div class="ui-media " role="img" aria-label="Dish 6"></div></div></div></section>
+<section class="ui-section ui-tone-inverse"><div class="ui-container"><div class="ui-contact"><div><span class="ui-eyebrow">Visit</span><h2 class="ui-section__title">Find us</h2>
+<dl><div><dt>Address</dt><dd>48 Harbour Street, Bristol BS1 4QA</dd></div><div><dt>Hours</dt><dd>Tue–Sun 17:30–23:00 · Sat–Sun lunch 12:00–15:00</dd></div><div><dt>Phone</dt><dd>0117 000 0000</dd></div></dl></div>
+<form class="ui-card ui-form" aria-label="Reservation"><h3 class="ui-h3">Reserve a table</h3><div class="ui-form__row"><div class="ui-field"><label class="ui-label" for="d">Date</label><input id="d" class="ui-input" type="date"></div>
+<div class="ui-field"><label class="ui-label" for="g">Guests</label><select id="g" class="ui-select"><option>2 guests</option><option>4 guests</option><option>6 guests</option></select></div></div>
+<div class="ui-field"><label class="ui-label" for="t">Time</label><div class="ui-row" style="flex-wrap: wrap"><button type="button" class="ui-chip">18:00</button><button type="button" class="ui-chip" aria-pressed="true">19:30</button><button type="button" class="ui-chip">21:00</button></div></div>
+<button class="ui-button ui-button--primary">Find a table</button></form></div></div></section>
+</main><footer class="ui-footer">
+  <div class="ui-container">
+    <div class="ui-footer__grid">
+      <div class="ui-footer__brand">
+        <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Olive & Ember</a>
+        <p>Seasonal food, cooked over fire, in Bristol.</p>
+        <form class="ui-newsletter" aria-label="Newsletter"><label class="ui-label" for="nl-foot" hidden>Email</label>
+          <input id="nl-foot" class="ui-input" type="email" placeholder="you@company.com" required>
+          <button class="ui-button">Subscribe</button></form>
+      </div>
+      <div><h4>Visit</h4><ul><li><a href="#">Menu</a></li><li><a href="#">Reservations</a></li><li><a href="#">Private dining</a></li><li><a href="#">Gift cards</a></li></ul></div><div><h4>Contact</h4><ul><li><a href="#">hello@oliveandember.co</a></li><li><a href="#">0117 000 0000</a></li><li><a href="#">48 Harbour Street</a></li></ul></div><div><h4>Follow</h4><ul><li><a href="#">Instagram</a></li><li><a href="#">Newsletter</a></li></ul></div>
+    </div>
+    <div class="ui-footer__legal"><span>© 2026 Olive & Ember, Inc.</span>
+      <div class="ui-social"><a href="#" aria-label="X">X</a><a href="#" aria-label="GitHub">GH</a><a href="#" aria-label="LinkedIn">in</a></div></div>
+  </div>
+</footer></div>
+<script>
+  // The only script a blueprint needs: the mobile menu, the pricing period toggle, reveal on scroll. Every page reads
+  // without it.
+  document.documentElement.classList.add("js");
+  document.querySelectorAll("[data-menu-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const h = b.closest(".ui-site-header"); const open = h.dataset.open !== "true";
+    h.dataset.open = String(open); b.setAttribute("aria-expanded", String(open));
+  }));
+  document.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-period]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    document.querySelectorAll("[data-monthly]").forEach((p) => { p.firstChild.textContent = b.dataset.period === "yearly" ? p.dataset.yearly : p.dataset.monthly; });
+  }));
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add("is-visible"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" }) : null;
+  document.querySelectorAll(".ui-reveal").forEach((el) => io ? io.observe(el) : el.classList.add("is-visible"));
+</script>
+</body>
+</html>

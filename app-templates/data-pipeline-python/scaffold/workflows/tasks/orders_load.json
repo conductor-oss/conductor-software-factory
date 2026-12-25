@@ -1,0 +1,12 @@
+{
+  "name": "orders_load",
+  "description": "Load: the date's revenue and rejected rows published as partitions, write-then-rename, and the run manifest written. Input: runDate, runId, path, rejectedPath, the earlier stages' outputs.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 10,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "pipeline@example.com"
+}

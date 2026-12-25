@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create your workspace — Legible</title>
+<meta name="description" content="A sign-up wizard: a step indicator, a card form with radio cards and a file drop zone, back and continue.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-sign-up. A sign-up wizard: a step indicator, a card form with radio cards and a file drop zone, back and continue. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-auth"><form class="ui-auth__card" aria-label="Sign up">
+<ol class="ui-stepper"><li data-done data-label="Account"></li><li aria-current="step" data-label="Workspace"></li><li data-label="Invite"></li></ol>
+<div><h1>Create your workspace</h1><p class="ui-muted" style="margin: var(--space-1) 0 0">You can change all of this later.</p></div>
+<div class="ui-field"><label class="ui-label" for="ws">Workspace name</label><input id="ws" class="ui-input" value="Acme"></div>
+<div class="ui-field"><label class="ui-label">What will you use it for?</label><div class="ui-radio-cards"><label class="ui-radio-card"><input type="radio" name="u" checked><b>Engineering</b><span>Issues and cycles</span></label><label class="ui-radio-card"><input type="radio" name="u"><b>Product</b><span>Roadmaps and docs</span></label></div></div>
+<div class="ui-dropzone">Drop your logo here, or <a href="#">browse</a><span class="ui-small ui-subtle">PNG or SVG, up to 2 MB</span></div>
+<div class="ui-row" style="justify-content: space-between"><button type="button" class="ui-button ui-button--ghost">Back</button><button class="ui-button ui-button--primary" style="width: auto">Continue</button></div></form></div>
+
+</body>
+</html>

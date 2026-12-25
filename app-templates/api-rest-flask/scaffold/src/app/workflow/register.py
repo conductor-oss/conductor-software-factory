@@ -1,0 +1,21 @@
+"""Registers workflows/*.json and workflows/tasks/*.json on the Conductor server: `app-register-workflows`."""
+
+import json
+import os
+from pathlib import Path
+
+from app.workflow.conductor import ConductorClient
+
+WORKFLOWS = Path(os.environ.get("WORKFLOWS_DIR", "workflows"))
+
+
+def main() -> None:
+    url = os.environ.get("CONDUCTOR_SERVER_URL", "")
+    if not url:
+        raise SystemExit("CONDUCTOR_SERVER_URL is not set: name the Conductor server to register the workflows on")
+    client = ConductorClient(url)
+    tasks = [json.loads(p.read_text()) for p in sorted((WORKFLOWS / "tasks").glob("*.json"))]
+    if tasks:
+        client.register_tasks(tasks)
+    for path in sorted(WORKFLOWS.glob("*.json")):
+        client.register_workflow(json.loads(path.read_text()))

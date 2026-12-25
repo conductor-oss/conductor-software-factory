@@ -1,0 +1,32 @@
+# The API and its PostgreSQL: `docker compose up --build`, then http://127.0.0.1:${API_PORT:-18180}/healthz.
+# Host ports are variables from 18000-19999 (API_PORT, DB_PORT), never PostgreSQL's 5432. Conductor runs separately:
+# `conductor server start` (the Conductor CLI), or any server named by CONDUCTOR_SERVER_URL.
+services:
+  postgres:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:${DB_PORT:-18432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  api:
+    build: .
+    environment:
+      API_PORT: "18180"
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app}@postgres:5432/app
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-http://host.docker.internal:8080/api}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${API_PORT:-18180}:18180"
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  pgdata:

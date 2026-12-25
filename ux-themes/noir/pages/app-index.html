@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects — Noir</title>
+<meta name="description" content="An index page: tabs, a search and filter toolbar, a bulk-action bar on selection, a data table with statuses and numbers, pagination.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-index. An index page: tabs, a search and filter toolbar, a bulk-action bar on selection, a data table with statuses and numbers, pagination. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-app">
+  <header class="ui-topbar"><a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <div class="ui-topbar__actions"><button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+    <button class="ui-button ui-button--ghost ui-button--icon ui-button--sm" aria-label="Notifications">🔔</button><span class="ui-avatar">AK</span></div></header>
+  <nav class="ui-sidebar" aria-label="Main"><span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span><a class="ui-nav__link" href="#">Home</a><a class="ui-nav__link" href="#">Inbox</a><a class="ui-nav__link" href="#" aria-current="page">Projects</a><a class="ui-nav__link" href="#">Customers</a><a class="ui-nav__link" href="#">Reports</a><a class="ui-nav__link" href="#">Settings</a></nav>
+  <main class="ui-main">
+<div class="ui-page-header"><div class="ui-page-header__text"><h1 class="ui-h1">Projects</h1><p>24 projects across 5 teams</p></div><div class="ui-page-header__actions"><button class="ui-button">Export</button><button class="ui-button ui-button--primary">New project</button></div></div>
+<div class="ui-tabs" role="tablist" style="margin-bottom: var(--space-4)"><button class="ui-tabs__tab" role="tab" aria-selected="true">All</button><button class="ui-tabs__tab" role="tab">Mine</button><button class="ui-tabs__tab" role="tab">At risk</button><button class="ui-tabs__tab" role="tab">Archived</button></div>
+<div class="ui-toolbar"><input class="ui-input ui-toolbar__search" type="search" placeholder="Search projects" aria-label="Search projects"><button class="ui-filter" aria-pressed="true">Status: Active ✕</button><button class="ui-filter">+ Owner</button><button class="ui-filter">+ Due date</button>
+<div class="ui-toolbar__end"><button class="ui-button ui-button--ghost ui-button--sm">Sort: Due date</button><button class="ui-button ui-button--ghost ui-button--sm">Columns</button></div></div>
+<div class="ui-bulkbar ui-tone-inverse">2 selected<button class="ui-button ui-button--sm">Change status</button><button class="ui-button ui-button--sm">Assign</button><button class="ui-button ui-button--sm ui-button--danger">Archive</button></div>
+<div class="ui-table-card"><table class="ui-table"><thead><tr><th style="width: 32px"><input type="checkbox" aria-label="Select all"></th><th>Project</th><th>Owner</th><th>Status</th><th>Progress</th><th class="ui-num">Budget</th><th>Due</th></tr></thead><tbody><tr><td><input type="checkbox" aria-label="Select Checkout redesign"></td><td class="ui-table__primary">Checkout redesign</td><td>Ada K.</td><td><span class="ui-status-dot ui-status-dot--success">On track</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 72%"></div></div></td><td class="ui-num">$12,400</td><td>Jun 14</td></tr><tr aria-selected="true"><td><input type="checkbox" aria-label="Select Mobile onboarding" checked></td><td class="ui-table__primary">Mobile onboarding</td><td>Ben O.</td><td><span class="ui-status-dot ui-status-dot--warning">At risk</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 38%"></div></div></td><td class="ui-num">$8,900</td><td>Jun 30</td></tr><tr aria-selected="true"><td><input type="checkbox" aria-label="Select Billing migration" checked></td><td class="ui-table__primary">Billing migration</td><td>Chen L.</td><td><span class="ui-status-dot ui-status-dot--danger">Blocked</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 15%"></div></div></td><td class="ui-num">$21,000</td><td>Jul 2</td></tr><tr><td><input type="checkbox" aria-label="Select Search relevance"></td><td class="ui-table__primary">Search relevance</td><td>Dana M.</td><td><span class="ui-status-dot">Planned</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 0%"></div></div></td><td class="ui-num">$6,500</td><td>Jul 21</td></tr><tr><td><input type="checkbox" aria-label="Select Data export"></td><td class="ui-table__primary">Data export</td><td>Eli R.</td><td><span class="ui-status-dot ui-status-dot--success">On track</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 54%"></div></div></td><td class="ui-num">$4,200</td><td>Jun 18</td></tr><tr><td><input type="checkbox" aria-label="Select SSO for teams"></td><td class="ui-table__primary">SSO for teams</td><td>Fay N.</td><td><span class="ui-status-dot ui-status-dot--primary">In review</span></td><td><div class="ui-progress" style="width: 120px"><div class="ui-progress__bar" style="width: 90%"></div></div></td><td class="ui-num">$9,800</td><td>Jun 9</td></tr></tbody></table>
+<nav class="ui-pagination" aria-label="Pages"><span>1–6 of 24</span><div class="ui-pagination__pages"><a href="#" aria-label="Previous">‹</a><a href="#" aria-current="page">1</a><a href="#">2</a><a href="#">3</a><a href="#">4</a><a href="#" aria-label="Next">›</a></div></nav></div>
+</main>
+</div>
+
+</body>
+</html>

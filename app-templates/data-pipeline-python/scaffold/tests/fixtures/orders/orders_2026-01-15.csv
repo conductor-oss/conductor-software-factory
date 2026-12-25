@@ -1,0 +1,17 @@
+order_id,customer_id,order_date,country,currency,amount_cents,status
+o-1001,c-01,2026-01-15,DE,EUR,2500,paid
+o-1002,c-02,2026-01-15,DE,EUR,1200,paid
+o-1003,c-01,2026-01-15,DE,EUR,800,refunded
+o-1004,c-03,2026-01-15,FR,EUR,4300,paid
+o-1005,c-04,2026-01-15,FR,EUR,1500,cancelled
+o-1006,c-05,2026-01-15,US,USD,9900,paid
+o-1007,c-06,2026-01-15,US,USD,450,paid
+o-1006,c-05,2026-01-15,US,USD,9900,paid
+o-1008,c-05,2026-01-15,US,USD,1250,paid
+o-1009,c-07,2026-01-15,GB,GBP,3000,refunded
+o-1010,c-08,2026-01-15,GB,GBP,6100,paid
+o-1011,c-09,2026-01-15,US,usd,700,paid
+o-1012,c-10,2026-01-15,DE,EUR,-300,paid
+o-1013,c-11,2026-01-14,FR,EUR,1000,paid
+o-1014,,2026-01-15,FR,EUR,2000,paid
+o-1015,c-12,2026-01-15,DE,EUR,2500,paid

@@ -1,0 +1,66 @@
+{
+  "name": "repo_memory_read",
+  "description": "A run's first step on its repository: make a fresh directory a git repository, return the lead's and the round evaluator's digests of what earlier runs learned (from the learning board alone, each for its role), and start the retrospectives earlier runs missed.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "inputSchema": {
+    "name": "repo_memory_read_input",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "repoPath": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repoPath"
+      ]
+    }
+  },
+  "outputSchema": {
+    "name": "repo_memory_read_output",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string",
+          "description": "The lead's learnings."
+        },
+        "evaluatorDigest": {
+          "type": "string",
+          "description": "The round evaluator's learnings."
+        },
+        "learnings": {
+          "type": "integer"
+        },
+        "retrospectivesStarted": {
+          "type": "array"
+        },
+        "initializedRepo": {
+          "type": "boolean",
+          "description": "True when repoPath had no git HEAD and was initialized before planning."
+        }
+      },
+      "required": [
+        "digest",
+        "evaluatorDigest"
+      ]
+    }
+  },
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

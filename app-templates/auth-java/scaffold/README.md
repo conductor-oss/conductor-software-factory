@@ -1,0 +1,39 @@
+# Server auth for Java
+
+Native library for Auth0 / OIDC browser login and application API keys. No Conductor dependency, local passwords or proprietary JWT issuer.
+
+## Install and check
+
+Java 21+ and Maven. Run `mvn install` in this package, then depend on `example.auth:factory-auth:0.1.0` in the server. Run `sh scripts/check.sh` for the package check against real SQLite; no tenant is needed.
+
+## Calling the library
+
+These are separate operations in their respective routes, not a script that creates and immediately revokes a key.
+
+```java
+import example.auth.Login;
+import example.auth.Store;
+
+var store = new Store(databasePath);
+var login = new Login(store, issuer, clientId, clientSecret, redirectUri);
+var start = login.begin(); // redirect to start.url(); set start.binding() in the binding cookie
+var identity = login.finish(bindingCookie, state, code); // identity.issuer() + identity.subject()
+var key = store.issue(owner, "notes:read", expiryUnix);
+var principal = store.authenticate(key, "notes:read"); // Optional.empty() means denied
+var metadata = store.keys(owner);
+var revoked = store.revoke(owner, metadata.getFirst().id());
+```
+
+## Browser routes
+
+Register a **confidential web application** with Auth0 or an OpenID Connect provider supporting discovery, `client_secret_basic`, S256 PKCE and RS256 ID tokens. Register the exact HTTPS callback. Set `OIDC_ISSUER` to the exact issuer from discovery (including Auth0's trailing slash), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` and `AUTH_DB` on the server. Pass these values into the library. Never derive the issuer or callback from the incoming Host header. Do not embed these packages or secrets in a SPA or a mobile client.
+
+1. On `GET /login`, call `begin`. Set **only the binding** in `__Host-oidc-flow` (`Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`, no Domain). Redirect to the returned authorization URL. Do not put the binding in that URL. The library keeps state, nonce and verifier server-side for ten minutes. Starting another flow in the same browser replaces the binding.
+2. On `GET /auth/callback`, require exactly one `state` and one `code`, no provider `error`, and the binding cookie. Call `finish` and clear the binding cookie on success or failure. The attempt is atomically consumed before exchanging the code. Return a generic denial on error; do not log request URLs, codes or provider responses. On success, rotate the application's session, store only `(issuer, subject)` as the account identity, and redirect to a **fixed local path**. Use `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on auth responses.
+3. Protect application pages with that session. Use your framework's CSRF protection for mutations (including logout and key management), a session lifetime, Secure/HttpOnly cookies, and invalidate the local session on logout. Local logout is not tenant-wide SSO logout. Account provisioning, tenant membership and authorisation belong to the application; a valid login grants none of those by itself.
+
+## Service credentials
+
+Use one private SQLite file per app, environment and OIDC client. Use a private data directory (0700) and private backups; do not serve it from a static directory. Use the API-key store **without any identity provider** if only machine access is needed. Issue on an authenticated, authorised management path: derive the owner from the session or trusted operator and allowlist the requested capability. Each key has one scope and an absolute expiry (Unix seconds). Return the random `ak_` credential **once** over TLS; never log it. Only its SHA-256 identifier and metadata are persisted. Listing returns no credentials. To rotate, issue a second key, deploy it, then revoke the first by ID as its owner. Revocation takes effect on the next call.
+
+For an API request, accept one `Authorization: Bearer <key>` header, pass the key and the **route's required scope** to `authenticate`, and deny missing, invalid, expired or wrong-scope keys. Do not fall back to anonymous access on a database error. Never accept credentials in query strings or treat a provider ID token as an API key. Rate-limit login and credential endpoints at the application edge. SQLite is for a single deployment with shared local state, not independent per-replica files.

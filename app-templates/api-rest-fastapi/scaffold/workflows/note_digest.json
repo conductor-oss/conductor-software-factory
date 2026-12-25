@@ -1,0 +1,22 @@
+{
+  "name": "note_digest",
+  "description": "Digests a note: counts its words. Started by POST /api/v1/notes/{id}/digest.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": ["noteId", "body"],
+  "tasks": [
+    {
+      "name": "note_word_count",
+      "taskReferenceName": "count",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "body": "${workflow.input.body}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "noteId": "${workflow.input.noteId}",
+    "words": "${count.output.words}"
+  },
+  "ownerEmail": "app@example.com"
+}

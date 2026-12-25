@@ -1,0 +1,28 @@
+# The pipeline's config, read into the typed models in src/mlpipeline/config.py (an unknown key is refused).
+# A change here is a new experiment: its hash is logged with every MLflow run.
+data:
+  source: tests/fixtures/customers.csv            # the labelled rows: one per customer
+  score_source: tests/fixtures/customers_to_score.csv   # the rows batch prediction scores
+  id_column: customer_id
+  label: churned
+  test_pct: 25                                    # the held-out share, split by a stable hash of the id
+features:
+  numeric: [tenure_months, monthly_spend, support_tickets]
+  categorical:
+    plan: [basic, standard, premium]              # one-hot, in this order; an unknown value is all zeros
+model:
+  estimator: random_forest                        # random_forest | logistic_regression
+  seed: 42
+  params:
+    n_estimators: 200
+    max_depth: 6
+    min_samples_leaf: 2
+gate:
+  primary_metric: roc_auc                         # what "beats the champion" is measured by
+  min_improvement: 0.0                            # by how much it must beat it
+  thresholds:                                     # every one must be met to register
+    roc_auc: 0.80
+    f1: 0.60
+registry:
+  model_name: churn-classifier
+  alias: champion

@@ -1,0 +1,335 @@
+{
+  "name": "swarm_item",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "description": "One item of a round: a loop of build and review. Its implementer builds it, a reviewer on the review ladder judges it, and swarm_item_release decides whether the loop runs again (a rework when the review did not accept it, a rung up when the miss was the agent's; more of a session that did not finish). The round's graph (swarm_dispatch) starts it; what waits on it runs in the graph's next wave. When the round's graph built the item's first attempt already (swarm_item_build, so the items that wait on it start while it is reviewed), its first pass starts at the review with that attempt (`given`).",
+  "inputParameters": [
+    "item",
+    "round",
+    "runId",
+    "workdir",
+    "branch",
+    "description",
+    "repoPath",
+    "ceilingUsd",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "specBrief",
+    "skills",
+    "skillHistory",
+    "given",
+    "givenPrep",
+    "givenWork",
+    "target"
+  ],
+  "inputTemplate": {
+    "branch": "",
+    "description": "",
+    "repoPath": "",
+    "ceilingUsd": 0,
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "specBrief": "",
+    "skills": "",
+    "skillHistory": "",
+    "given": "no",
+    "givenPrep": {},
+    "givenWork": {},
+    "target": ""
+  },
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.workdir}"
+      }
+    },
+    {
+      "name": "init_item",
+      "taskReferenceName": "init_item",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "item": "${workflow.input.item}",
+        "reviewRepair": {"sessionId": ""},
+        "given": "${workflow.input.given}"
+      }
+    },
+    {
+      "name": "attempts",
+      "taskReferenceName": "attempts",
+      "type": "DO_WHILE",
+      "inputParameters": {},
+      "loopCondition": "(function(){ return $.attempts['iteration'] < 8 && $.release['again'] === true; })();",
+      "loopOver": [
+        {
+          "name": "start_switch",
+          "taskReferenceName": "start_switch",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "given",
+          "inputParameters": {
+            "given": "${workflow.variables.given}"
+          },
+          "decisionCases": {
+            "yes": [
+              {
+                "name": "use_given",
+                "taskReferenceName": "use_given",
+                "type": "SET_VARIABLE",
+                "inputParameters": {
+                  "usedGiven": "yes"
+                }
+              }
+            ]
+          },
+          "defaultCase": [
+            {
+              "name": "swarm_item_prep",
+              "taskReferenceName": "prep",
+              "type": "SIMPLE",
+              "inputParameters": {
+                "item": "${workflow.variables.item}",
+                "reviewRepair": "${workflow.variables.reviewRepair}",
+                "round": "${workflow.input.round}",
+                "runId": "${workflow.input.runId}",
+                "workdir": "${workflow.input.workdir}",
+                "branch": "${workflow.input.branch}",
+                "description": "${workflow.input.description}",
+                "repoPath": "${workflow.input.repoPath}",
+                "ceilingUsd": "${workflow.input.ceilingUsd}",
+                "modelResolution": "${model_policy.output}",
+                "specBrief": "${workflow.input.specBrief}",
+                "skillHistory": "${workflow.input.skillHistory}"
+              }
+            },
+            {
+              "name": "coding_agent",
+              "taskReferenceName": "work",
+              "type": "SIMPLE",
+              "optional": true,
+              "inputParameters": {
+                "worktreePath": "${workflow.input.workdir}",
+                "modelRole": "${prep.output.modelRole}",
+                "resumeSessionId": "${workflow.variables.reviewRepair.sessionId}",
+                "skillRole": "code",
+                "templateKey": "${prep.output.templateKey}",
+                "promptContext": "${prep.output.promptContext}",
+                "schema": "${prep.output.workSchema}",
+                "sharedTree": true,
+                "allowedWriteRoots": "${prep.output.writeRoots}",
+                "allowedTools": "${prep.output.allowedTools}",
+                "disallowedTools": "${prep.output.disallowedTools}",
+                "feedbackCorrelationId": "${workflow.input.runId}",
+                "feedbackRunId": "${workflow.input.runId}",
+                "feedbackItem": "${prep.output.itemId}",
+                "modelTier": "${prep.output.rung}",
+                "maxBudgetUsd": "${prep.output.capUsd}",
+                "spendRunId": "${workflow.input.runId}",
+                "spendAuthor": "${prep.output.agentAuthor}",
+                "modelProfile": "${workflow.input.modelProfile}",
+                "modelPolicy": "${workflow.input.modelPolicy}",
+                "modelPolicySource": "${workflow.input.modelPolicySource}",
+                "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                "modelsConfig": "${workflow.input.modelsConfig}",
+                "modelOverrides": "${workflow.input.modelOverrides}",
+                "skills": "${workflow.input.skills}",
+                "modelResolution": "${model_policy.output}",
+                "promptTemplate": "",
+                "promptTemplateSource": "",
+                "writableRoots": "${prep.output.writableRoots}",
+                "allowedDomains": "${prep.output.allowedDomains}",
+                "web": "${prep.output.web}",
+                "learningsGiven": "${prep.output.learningsGiven}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "attempt",
+          "taskReferenceName": "attempt",
+          "type": "INLINE",
+          "inputParameters": {
+            "evaluatorType": "graaljs",
+            "expression": "(function(){ var p = $.given == 'yes' ? $.givenPrep : $.prep; var w = $.given == 'yes' ? $.givenWork : $.work; var o = (p && p.ownChecks && p.ownChecks.tasks) ? p.ownChecks : {tasks: [], inputs: {}}; return {prep: p, work: w, ownChecks: {tasks: o.tasks, inputs: o.inputs || {}}}; })()",
+            "given": "${workflow.variables.given}",
+            "givenPrep": "${workflow.input.givenPrep}",
+            "givenWork": "${workflow.input.givenWork}",
+            "prep": "${prep.output}",
+            "work": "${work.output}"
+          }
+        },
+        {
+          "name": "fork_dynamic",
+          "taskReferenceName": "own_checks",
+          "type": "FORK_JOIN_DYNAMIC",
+          "description": "The checks this item fixes, each a check_run task, before its review (swarm/measure.py own_check_tasks). Empty for an item that names none.",
+          "dynamicForkTasksParam": "dynamicTasks",
+          "dynamicForkTasksInputParamName": "dynamicTasksInput",
+          "inputParameters": {
+            "dynamicTasks": "${attempt.output.result.ownChecks.tasks}",
+            "dynamicTasksInput": "${attempt.output.result.ownChecks.inputs}"
+          }
+        },
+        {
+          "name": "join",
+          "taskReferenceName": "own_checks_join",
+          "type": "JOIN",
+          "joinMode": "SYNC"
+        },
+        {
+          "name": "swarm_item_reviewing",
+          "taskReferenceName": "reviewing",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "runId": "${workflow.input.runId}",
+            "itemId": "${attempt.output.result.prep.itemId}",
+            "round": "${workflow.input.round}",
+            "work": "${attempt.output.result.work}",
+            "item": "${workflow.variables.item}",
+            "workdir": "${workflow.input.workdir}",
+            "ownChecks": "${own_checks_join.output}",
+            "skills": "${workflow.input.skills}"
+          }
+        },
+        {
+          "name": "review_switch",
+          "taskReferenceName": "review_switch",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "review",
+          "inputParameters": {
+            "review": "${reviewing.output.review}"
+          },
+          "decisionCases": {
+            "skip": [
+              {
+                "name": "review_skipped",
+                "taskReferenceName": "review_skipped",
+                "type": "SET_VARIABLE",
+                "inputParameters": {
+                  "reviewSkipped": "${reviewing.output.why}"
+                }
+              }
+            ]
+          },
+          "defaultCase": [
+            {
+              "name": "coding_agent",
+              "taskReferenceName": "review",
+              "type": "SIMPLE",
+              "optional": true,
+              "inputParameters": {
+                "worktreePath": "${workflow.input.workdir}",
+                "modelRole": "review",
+                "templateKey": "${attempt.output.result.prep.reviewTemplateKey}",
+                "promptContext": {
+                  "request": "${workflow.input.description}",
+                  "branch": "${workflow.input.branch}",
+                  "round": "${workflow.input.round}",
+                  "item": "${attempt.output.result.prep.reviewContext.item}",
+                  "report": "${attempt.output.result.work.structured}",
+                  "spec": "${workflow.input.specBrief}",
+                  "reviewFocus": "${attempt.output.result.prep.reviewContext.reviewFocus}",
+                  "precedence": "${attempt.output.result.prep.reviewContext.precedence}",
+                  "learnings": "${attempt.output.result.prep.reviewContext.learnings}",
+                  "checksRan": "${reviewing.output.checksRan}",
+                  "skillHistory": "${attempt.output.result.prep.reviewContext.skillHistory}"
+                },
+                "schema": "${attempt.output.result.prep.reviewSchema}",
+                "sharedTree": true,
+                "allowedWriteRoots": [],
+                "allowedTools": "${attempt.output.result.prep.allowedTools}",
+                "disallowedTools": "${attempt.output.result.prep.disallowedTools}",
+                "feedbackCorrelationId": "${workflow.input.runId}",
+                "feedbackRunId": "${workflow.input.runId}",
+                "feedbackItem": "${attempt.output.result.prep.itemId}",
+                "modelTier": "${attempt.output.result.prep.reviewRung}",
+                "maxBudgetUsd": "${attempt.output.result.prep.capUsd}",
+                "spendRunId": "${workflow.input.runId}",
+                "spendAuthor": "${attempt.output.result.prep.reviewAuthor}",
+                "modelProfile": "${workflow.input.modelProfile}",
+                "modelPolicy": "${workflow.input.modelPolicy}",
+                "modelPolicySource": "${workflow.input.modelPolicySource}",
+                "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                "modelsConfig": "${workflow.input.modelsConfig}",
+                "modelOverrides": "${workflow.input.modelOverrides}",
+                "skills": "${workflow.input.skills}",
+                "modelResolution": "${model_policy.output}",
+                "promptTemplate": "",
+                "promptTemplateSource": "",
+                "web": "${attempt.output.result.prep.web}",
+                "learningsGiven": "${attempt.output.result.prep.reviewLearningsGiven}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "swarm_item_release",
+          "taskReferenceName": "release",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "item": "${workflow.variables.item}",
+            "round": "${workflow.input.round}",
+            "runId": "${workflow.input.runId}",
+            "workdir": "${workflow.input.workdir}",
+            "branch": "${workflow.input.branch}",
+            "description": "${workflow.input.description}",
+            "repoPath": "${workflow.input.repoPath}",
+            "ceilingUsd": "${workflow.input.ceilingUsd}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}",
+            "skills": "${workflow.input.skills}",
+            "work": "${attempt.output.result.work}",
+            "review": "${review.output}",
+            "rung": "${attempt.output.result.prep.rung}",
+            "maxRung": "${attempt.output.result.prep.maxRung}",
+            "reviewRung": "${attempt.output.result.prep.reviewRung}",
+            "specBrief": "${workflow.input.specBrief}",
+            "reviewing": "${reviewing.output.review}",
+            "ownChecks": "${own_checks_join.output}",
+            "target": "${workflow.input.target}"
+          }
+        },
+        {
+          "name": "next_attempt",
+          "taskReferenceName": "next_attempt",
+          "type": "SET_VARIABLE",
+          "inputParameters": {
+            "item": "${release.output.next}",
+            "reviewRepair": "${release.output.reviewRepair}",
+            "given": "no"
+          }
+        }
+      ],
+      "evaluatorType": "graaljs"
+    }
+  ],
+  "outputParameters": {
+    "item": "${attempt.output.result.prep.itemId}",
+    "accepted": "${release.output.accepted}"
+  }
+}

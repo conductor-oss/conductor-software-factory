@@ -1,0 +1,12 @@
+{
+  "name": "ml_prepare",
+  "description": "Data prep: the labelled rows checked, deduplicated and split train/test by a stable hash of the id. Input: runId, config.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 10,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "ml@example.com"
+}
