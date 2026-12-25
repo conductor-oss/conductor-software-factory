@@ -5,9 +5,9 @@
   "description": "An ML training and evaluation pipeline in Python 3.12: data prep in Polars, feature building, training with a fixed and recorded seed, evaluation on a held-out set against explicit metric thresholds, registration in the MLflow model registry only when the model clears the thresholds and beats the champion, a model card per registered model, and batch prediction with the champion. Every stage is a pure function and a Conductor worker; the pipeline is a Conductor workflow whose evaluation gate is a SWITCH.",
   "stack": [
     "Python 3.12, uv, a pyproject.toml with a src layout (hatchling), every dependency pinned exactly",
-    "Data prep and features: Polars 1.30; interchange between stages: Parquet through PyArrow 20",
+    "Data prep and features: Polars 1.30; interchange between stages: Parquet through PyArrow 23",
     "Models: scikit-learn 1.7 by default; PyTorch only as an optional extra (`torch`) that the app opts into",
-    "Experiment tracking and the model registry: MLflow 3.1, its runs and registry in SQLite under DATA_DIR by default, PostgreSQL by DATABASE_URL (psycopg2), or an MLflow server by MLFLOW_TRACKING_URI",
+    "Experiment tracking and the model registry: MLflow 3.19, its runs and registry in SQLite under DATA_DIR by default, PostgreSQL by DATABASE_URL (psycopg2), or an MLflow server by MLFLOW_TRACKING_URI",
     "Configuration: typed pydantic 2 models over configs/*.yaml; settings from the environment through pydantic-settings",
     "Orchestration: a Conductor workflow (workflows/*.json, version 1): one SIMPLE task per stage, the evaluation gate a SWITCH, no JQ, no timeouts; workers with conductor-python 1.3",
     "Tests: pytest 9 on a committed fixture dataset (tests/fixtures); lint and format: ruff 0.15; types: mypy 1.19 strict",

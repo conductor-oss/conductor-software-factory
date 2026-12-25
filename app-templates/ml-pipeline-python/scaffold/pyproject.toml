@@ -5,10 +5,10 @@ description = "An ML pipeline: train, evaluate, gate, register and batch-predict
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "polars==1.30.0",
-    "pyarrow==20.0.0",
+    "pyarrow==23.0.1",
     "numpy==2.3.1",
     "scikit-learn==1.7.0",
-    "mlflow==3.1.0",
+    "mlflow==3.19.0",
     "pydantic==2.11.7",
     "pydantic-settings==2.10.1",
     "pyyaml==6.0.2",
@@ -17,17 +17,16 @@ dependencies = [
     # psycopg 3, its string-typed ids meet integer columns with server-side casts and every query fails). SQLite needs
     # nothing.
     "psycopg2-binary==2.9.10",
-    # MLflow 3.1's database store imports a pool SQLAlchemy 2.1 removed: held to the 2.0 line it was built on.
     "sqlalchemy==2.0.41",
 ]
 
 [project.optional-dependencies]
 # PyTorch is not needed by the default estimator. An app that trains a neural network opts in: `uv sync --extra torch`.
-torch = ["torch==2.7.1"]
+torch = ["torch==2.13.0"]
 
 [dependency-groups]
 dev = [
-    "pytest==9.0.2",
+    "pytest==9.0.3",
     "ruff==0.15.21",
     "mypy==1.19.1",
 ]

@@ -2,7 +2,7 @@
   "name": "app",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": { "node": "^22.22.3 || ^24.15.0 || >=26.0.0" },
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
@@ -17,9 +17,10 @@
   },
   "dependencies": {
     "h3": "1.15.11",
-    "nuxt": "4.1.2",
+    "nuxt": "4.7.1",
     "pg": "8.23.1",
-    "vue": "3.5.30"
+    "vue": "3.5.48",
+    "vue-router": "5.7.7"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "6.10.0",
@@ -30,7 +31,7 @@
     "jsdom": "26.1.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "3.2.7",
-    "vue-tsc": "3.0.1"
+    "vitest": "4.1.12",
+    "vue-tsc": "3.4.4"
   }
 }

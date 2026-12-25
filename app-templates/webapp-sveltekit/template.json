@@ -2,14 +2,14 @@
   "id": "webapp-sveltekit",
   "name": "Web app: SvelteKit + SQLite/PostgreSQL",
   "type": "webapp",
-  "description": "A full-stack web application on SvelteKit 2 and Svelte 5 (runes) in strict TypeScript, served by adapter-node: load functions on the server, form actions with progressive enhancement, +server.ts endpoints for the JSON API, SQLite by default (Node's built-in node:sqlite, no setup) and PostgreSQL through pg when DATABASE_URL names it, with one explicit SQL and numbered migrations for both, and Conductor for every workflow, background job and schedule, wearing the factory-ui UX theme by default.",
+  "description": "A full-stack web application on SvelteKit 3 and Svelte 5 (runes) in strict TypeScript, served by adapter-node: load functions on the server, form actions with progressive enhancement, +server.ts endpoints for the JSON API, SQLite by default (Node's built-in node:sqlite, no setup) and PostgreSQL through pg when DATABASE_URL names it, with one explicit SQL and numbered migrations for both, and Conductor for every workflow, background job and schedule, wearing the factory-ui UX theme by default.",
   "stack": [
-    "TypeScript 5.9, strict, on Node.js 22.13 or later (node:sqlite); npm with exact pins (save-exact) and the lockfile committed",
-    "SvelteKit 2.21 with Svelte 5.30 (runes: $props, $state, $derived; snippets, not slots), Vite 6, served by @sveltejs/adapter-node 5",
-    "Pages read data in load functions (+page.server.ts) and change it in form actions with `use:enhance`; the JSON API is +server.ts endpoints under src/routes/api, both over one service",
+    "TypeScript 6, strict, on Node.js 22.17 or later (node:sqlite); npm with exact pins (save-exact) and the lockfile committed",
+    "SvelteKit 3.7 with Svelte 5.63 (runes: $props, $state, $derived; snippets, not slots), Vite 8, served by @sveltejs/adapter-node 6",
+    "Pages read data in load functions (+page.server.ts) and change it in form actions with `{@attach enhance()}`; the JSON API is +server.ts endpoints under src/routes/api, both over one service",
     "Data: SQLite by default ($DATA_DIR/app.db through Node's built-in node:sqlite, created and migrated on first start), PostgreSQL 16 through `pg` 8 when DATABASE_URL is postgres://...; one db module (src/lib/server/db.ts), explicit parameterised SQL in src/lib/server/store, schema as numbered SQL migrations in migrations/ that run on both",
     "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`); an endpoint or form action starts a workflow, workers in src/workers",
-    "Tests: Vitest 3, Testing Library (Svelte) with jsdom for components, database tests under scripts/with-postgres.sh; svelte-check for types",
+    "Tests: Vitest 4, Testing Library (Svelte) with jsdom for components, database tests under scripts/with-postgres.sh; svelte-check for types",
     "Run: ./start.sh (the dev server on WEB_PORT, default 18150, in the background; READY web <url>) and ./stop.sh; docker compose runs the web server, the worker and PostgreSQL (host port DB_PORT, default 18432)"
   ],
   "ux": {
@@ -19,7 +19,7 @@
   "dependencies": [
     {
       "role": "web framework",
-      "use": "SvelteKit 2 with Svelte 5 runes, adapter-node",
+      "use": "SvelteKit 3 with Svelte 5 runes, adapter-node",
       "forbid": [
         "react",
         "react-dom",
@@ -134,8 +134,7 @@
     "package.json": "exact pins (with .npmrc save-exact) and the scripts: dev, build, start, check, test, test:db, migrate, workflows:register, worker",
     "start.sh": "starts the app in the background (installs what is missing; SQLite in $DATA_DIR by default) and prints `READY web <url>`; --help lists the variables",
     "stop.sh": "stops what start.sh started",
-    "svelte.config.js": "the SvelteKit configuration: adapter-node",
-    "vite.config.ts": "Vite with the SvelteKit plugin, and the unit and component test configuration",
+    "vite.config.ts": "Vite with the SvelteKit plugin and adapter-node, and the unit and component test configuration",
     "tsconfig.json": "strict TypeScript, extending SvelteKit's generated configuration",
     "src/app.html": "the page template: lang, viewport, description",
     "src/hooks.server.ts": "loads .env for local runs; applies the migrations when the server starts (init); logs unexpected errors as JSON and hides their internals",
@@ -174,7 +173,7 @@
   },
   "rules": [
     "Components use Svelte 5 runes ($props, $state, $derived, $effect) and snippets ({@render}); no `export let`, `$:`, slots or svelte/store for component state.",
-    "Data a page shows comes from its load function (+page.server.ts) through the service; a page never fetches the app's own /api. The UI changes data only through form actions that work without JavaScript and are enhanced with `use:enhance`.",
+    "Data a page shows comes from its load function (+page.server.ts) through the service; a page never fetches the app's own /api. The UI changes data only through form actions that work without JavaScript and are enhanced with `{@attach enhance()}`.",
     "The JSON API is +server.ts endpoints under src/routes/api, speaking JSON. An error is `{\"error\": {\"code\", \"message\"}}` (a validation error adds `fields`) with a fitting status: 400 invalid, 404 not found, 500 without internals.",
     "Layers stay apart: endpoints, load functions and actions hold no SQL and no rules; src/lib/domain holds no I/O; src/lib/server/store is the only place with SQL, written out and always with bound parameters ($1, $2), in SQL that runs on both SQLite and PostgreSQL. No ORM or query builder. Database and Conductor code lives under src/lib/server, which the browser bundle can never import.",
     "The schema changes only by adding a numbered migration to migrations/ (NNN_name.sql); an applied migration is never edited. A migration runs on SQLite and PostgreSQL alike: text, integer and real columns, ids and timestamps made by the store, no database-side functions only one of them has (now(), gen_random_uuid(), char_length, serial, jsonb operators, ILIKE).",

@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 // `// @vitest-environment jsdom` line. Database tests (*.db.test.ts) run with vitest.db.config.ts.
 export default defineConfig({
   cacheDir: process.env.FACTORY_VITE_CACHE_ROOT ? `${process.env.FACTORY_VITE_CACHE_ROOT}/${process.pid}` : undefined,
-  esbuild: { jsx: "automatic" },
+  oxc: { jsx: { runtime: "automatic" } },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
     include: ["src/**/*.test.{ts,tsx}"],

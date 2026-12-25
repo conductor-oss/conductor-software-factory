@@ -4,8 +4,8 @@
   "type": "webapp",
   "description": "A web application with a React 19 + Vite + TypeScript front end in web/ wearing the factory-ui UX theme, and a FastAPI API in api/ with Pydantic v2, explicit SQL on SQLite by default or PostgreSQL by DATABASE_URL, numbered SQL migrations that run on both, RFC 9457 problem details, and Conductor for every workflow, background job and schedule. One command starts both (./start.sh); docker compose runs both with PostgreSQL.",
   "stack": [
-    "Front end (web/): React 19 with Vite 7 and TypeScript 5.9 (strict), npm with a lockfile and exact pins; tests with Vitest 3",
-    "API (api/): Python 3.12 or later, uv, FastAPI 0.139 on Starlette 0.52 served by uvicorn 0.41; JSON under /api/v1; Pydantic 2.14 and pydantic-settings 2.14",
+    "Front end (web/): React 19 with Vite 7 and TypeScript 5.9 (strict), npm with a lockfile and exact pins; tests with Vitest 4",
+    "API (api/): Python 3.12 or later, uv, FastAPI 0.139 on Starlette 1.3 served by uvicorn 0.41; JSON under /api/v1; Pydantic 2.14 and pydantic-settings 2.14",
     "Data: SQLite (the standard library's sqlite3, a file under DATA_DIR) by default, PostgreSQL 16 through psycopg 3.3 when DATABASE_URL names one; explicit, parameterised SQL behind api/src/app/db.py; schema as numbered SQL migrations applied when the API starts",
     "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`, optional: the app runs without it), worker on conductor-python 1.3",
     "API checks: pytest 9, ruff 0.15, mypy 1.19 (strict)",

@@ -11,7 +11,7 @@
     "Errors: RFC 9457 problem details (application/problem+json) from one error handler",
     "Logs: pino 10 JSON, as Fastify's logger",
     "Workflows, background jobs, retries and schedules: Conductor through @io-orkes/conductor-javascript 3 (CONDUCTOR_SERVER_URL), workers in src/workers",
-    "Tests: Vitest 3; lint: ESLint 10 flat config with typescript-eslint 8",
+    "Tests: Vitest 4; lint: ESLint 10 flat config with typescript-eslint 8",
     "Run: ./start.sh (API on API_PORT, 18180) and ./stop.sh; a multi-stage non-root Dockerfile; docker-compose.yml runs the API with PostgreSQL (host ports API_PORT, DB_PORT=18432)"
   ],
   "ux": {},

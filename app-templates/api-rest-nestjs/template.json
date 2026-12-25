@@ -14,7 +14,7 @@
     "Config: @nestjs/config 4 with a class-validator schema checked at start",
     "Logs: Nest's ConsoleLogger in JSON mode",
     "Workflows, background jobs, retries and schedules: Conductor through @io-orkes/conductor-javascript 3 (CONDUCTOR_SERVER_URL)",
-    "Tests: Vitest 3 with unplugin-swc, which compiles the decorators and emits their metadata (esbuild, Vitest's default, emits no decorator metadata and Nest's injection would break); lint: ESLint 10 flat config with typescript-eslint 8",
+    "Tests: Vitest 4 with unplugin-swc, which compiles the decorators and emits their metadata for Nest's constructor injection; lint: ESLint 10 flat config with typescript-eslint 8",
     "Run: ./start.sh (API on API_PORT, 18190) and ./stop.sh; a multi-stage non-root Dockerfile; docker-compose.yml runs the API with PostgreSQL (host ports API_PORT, DB_PORT=18432)"
   ],
   "ux": {},

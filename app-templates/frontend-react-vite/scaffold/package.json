@@ -25,10 +25,10 @@
     "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
-    "happy-dom": "20.14.6",
+    "happy-dom": "21.0.4",
     "msw": "2.7.0",
     "typescript": "5.9.3",
     "vite": "7.3.8",
-    "vitest": "3.2.7"
+    "vitest": "4.1.12"
   }
 }

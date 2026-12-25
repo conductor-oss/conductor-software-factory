@@ -80,7 +80,7 @@ auth: ## Show which credential each agent backend runs with (claude.ai / ChatGPT
 
 .PHONY: prove-app-auth
 prove-app-auth: ## Generate and exercise all four native SSO and API-key libraries over local TLS
-	@uv run --isolated --no-project --with 'pyjwt[crypto]>=2.12,<3' --with requests python scripts/prove_app_auth.py
+	@uv run --isolated --no-project --with 'pyjwt[crypto]>=2.15,<3' --with requests python scripts/prove_app_auth.py
 
 console-actor: console-venv ## Register a person who may launch and steer runs in the console; prints their actor token once. EMAIL=you@example.com NAME="Your Name"; PHONE=+14155550100 adds a phone they text from
 	@test -n "$(EMAIL)" || (echo "usage: make console-actor EMAIL=you@example.com NAME=\"Your Name\"" && exit 2)

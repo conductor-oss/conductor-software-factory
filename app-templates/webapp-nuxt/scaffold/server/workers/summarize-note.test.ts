@@ -8,7 +8,7 @@ describe("the summarize_note worker", () => {
     const note = await store.create({ title: "T", body: "The point. The rest." });
     const result = await handle({ inputData: { noteId: note.id } }, store);
     expect(result).toEqual({ status: "COMPLETED", output: { noteId: note.id, summary: "The point." } });
-    expect(store.notes[0].summary).toBe("The point.");
+    expect(store.notes[0]?.summary).toBe("The point.");
   });
 
   it("fails terminally for a note that does not exist, since a retry cannot help", async () => {

@@ -1,12 +1,11 @@
 import swc from "unplugin-swc";
 import { defineConfig } from "vitest/config";
 
-// Nest injects by the constructor parameter types that TypeScript writes as decorator metadata. Vitest's default
-// compiler, esbuild, does not write that metadata, so every injected parameter would be undefined: unplugin-swc
-// compiles the sources instead, with legacy decorators and their metadata, as tsc does for the build.
+// Use one SWC transform so Nest sees the same legacy decorator metadata as in the production build.
 // No test deadline: testTimeout and hookTimeout 0 turn Vitest's 5 s limit off.
 export default defineConfig({
   cacheDir: process.env.FACTORY_VITE_CACHE_ROOT ? `${process.env.FACTORY_VITE_CACHE_ROOT}/${process.pid}` : undefined,
+  oxc: false,
   plugins: [
     swc.vite({
       module: { type: "es6" },

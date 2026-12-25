@@ -1,3 +1,5 @@
+import adapter from "@sveltejs/adapter-node";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vitest/config";
 
@@ -9,7 +11,10 @@ const webPort = Number(process.env.WEB_PORT || 18150);
 
 export default defineConfig(({ mode }) => ({
   cacheDir: process.env.FACTORY_VITE_CACHE_ROOT ? `${process.env.FACTORY_VITE_CACHE_ROOT}/${process.pid}` : undefined,
-  plugins: [sveltekit()],
+  plugins: [sveltekit({
+    adapter: adapter(),
+    preprocess: vitePreprocess(),
+  })],
   server: { port: webPort, strictPort: true, host: "127.0.0.1" },
   preview: { port: webPort, strictPort: true, host: "127.0.0.1" },
   resolve: mode === "test" ? { conditions: ["browser"] } : undefined,

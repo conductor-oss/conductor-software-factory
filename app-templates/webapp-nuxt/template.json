@@ -4,13 +4,13 @@
   "type": "webapp",
   "description": "A full-stack web application on Nuxt 4 and Vue 3 (Composition API, script setup) in strict TypeScript: pages read the JSON API with useFetch, server routes in server/api (Nitro, h3) serve it, explicit SQL and numbered migrations on SQLite by default (node:sqlite, no setup) or PostgreSQL through pg when DATABASE_URL names one, and Conductor for every workflow, background job and schedule, wearing the factory-ui UX theme by default.",
   "stack": [
-    "TypeScript 5.9, strict, on Node.js 22.13 or later (24 in the Docker image); npm with exact pins (save-exact) and the lockfile committed",
-    "Nuxt 4.1 (the app in app/, the server in server/, shared code in shared/) with Vue 3.5: Composition API with <script setup lang=\"ts\"> only",
+    "TypeScript 5.9, strict, on Node.js 22.22.3+, 24.15+ or 26+ (24 in the Docker image); npm with exact pins (save-exact) and the lockfile committed",
+    "Nuxt 4.7 (the app in app/, the server in server/, shared code in shared/) with Vue 3.5: Composition API with <script setup lang=\"ts\"> only",
     "Server: Nitro server routes in server/api and server/routes on h3 1.15, JSON under /api",
     "Data: SQLite by default (Node's built-in `node:sqlite`, the file $DATA_DIR/app.db, no setup) or PostgreSQL 16 through `pg` 8 when DATABASE_URL is set; the same explicit parameterised SQL in server/store and the same numbered SQL migrations in migrations/ on both",
     "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`); a server route starts a workflow, workers in server/workers",
     "UI state: component state and composables; Pinia is allowed for state several pages share, Vuex is not",
-    "Tests: Vitest 3 with @vue/test-utils and jsdom for components, database tests on SQLite and under scripts/with-postgres.sh; `nuxt typecheck` (vue-tsc) for types",
+    "Tests: Vitest 4 with @vue/test-utils and jsdom for components, database tests on SQLite and under scripts/with-postgres.sh; `nuxt typecheck` (vue-tsc) for types",
     "Run: ./start.sh (installs, builds, serves on WEB_PORT=18140) and ./stop.sh; Docker: a multi-stage, non-root Dockerfile (web and worker targets) and docker-compose.yml (the app with PostgreSQL, host ports from variables)"
   ],
   "ux": {

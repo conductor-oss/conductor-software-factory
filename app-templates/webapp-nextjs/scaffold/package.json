@@ -16,7 +16,7 @@
     "worker": "tsx src/workers/summarize-note.ts"
   },
   "dependencies": {
-    "next": "15.5.20",
+    "next": "15.5.31",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -34,6 +34,7 @@
     "jsdom": "26.1.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "3.2.7"
+    "vite": "8.4.6",
+    "vitest": "4.1.12"
   }
 }

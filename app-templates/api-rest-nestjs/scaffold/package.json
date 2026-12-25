@@ -21,22 +21,22 @@
   },
   "dependencies": {
     "@io-orkes/conductor-javascript": "3.0.3",
-    "@nestjs/common": "11.1.6",
+    "@nestjs/common": "11.2.15",
     "@nestjs/config": "4.0.2",
-    "@nestjs/core": "11.1.6",
-    "@nestjs/platform-express": "11.1.6",
+    "@nestjs/core": "11.2.15",
+    "@nestjs/platform-express": "11.2.15",
     "@nestjs/swagger": "11.2.0",
     "@nestjs/terminus": "11.0.0",
     "class-transformer": "0.5.1",
     "class-validator": "0.14.2",
-    "kysely": "0.28.2",
+    "kysely": "0.28.21",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@nestjs/testing": "11.1.6",
+    "@nestjs/testing": "11.2.15",
     "@swc/core": "1.11.24",
     "@types/node": "22.19.19",
     "@types/pg": "8.23.1",
@@ -44,6 +44,7 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.61.1",
     "unplugin-swc": "1.5.1",
-    "vitest": "3.2.7"
+    "vite": "8.4.6",
+    "vitest": "4.1.12"
   }
 }
