@@ -76,7 +76,14 @@ board-postgres: venv ## Copy the whole run board (facts, artifacts, budget, lear
 	@cd $(ROOT)/workers && $(WORKER_PY) -m common.blackboard to-postgres "$(DSN)"
 
 auth: ## Show which credential each agent backend runs with (claude.ai / ChatGPT / Google login, or an API key)
-	@python3 scripts/backend_auth.py
+	@source scripts/conductor_env.sh && load_harness_environment "$$PWD/.env" && \
+	  uv run --no-project --python $(PY_VERSION) python scripts/backend_auth.py
+
+.PHONY: smoke
+smoke: ## Verify Conductor and the local worker without a model call
+	@test -x "$(WORKER_PY)" || { echo "Start ./run.sh first in another terminal."; exit 1; }
+	@source scripts/conductor_env.sh && load_harness_environment "$$PWD/.env" && \
+	  PYTHONPATH=workers "$(WORKER_PY)" scripts/smoke.py
 
 .PHONY: prove-app-auth
 prove-app-auth: ## Generate and exercise all four native SSO and API-key libraries over local TLS

@@ -1,18 +1,16 @@
 # Quickstart
 
-## Prerequisites
+## Get the code
 
-- Git, Make, uv (provisions Python 3.13), jq, curl, and Node.js with npm.
-- Install the CLI with `npm install -g @conductor-oss/conductor-cli`. A local server needs Java 21+.
-- A reachable Conductor server, or permission for `./run.sh` to start one locally.
-- At least one agent backend:
-  - Claude: `claude auth login` or `ANTHROPIC_API_KEY`
-  - Codex: `codex login` or `OPENAI_API_KEY`
-  - Antigravity: `GEMINI_API_KEY`, or `gcloud auth application-default login` with `GOOGLE_CLOUD_PROJECT`
-    (Vertex AI), or `GOOGLE_API_KEY` (Vertex AI express); `ANTIGRAVITY_AUTH` picks one (docs/model-profiles.md)
-- An authenticated `gh` CLI to work from GitHub links or review pull requests.
+Use a trusted macOS or Linux machine with Bash, Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/),
+Node.js with npm and Java 21 or newer. The launcher provisions Python 3.13.
+The first check needs no API key, GitHub account, Docker or PostgreSQL.
 
-`make auth` shows which credential each backend will use.
+```bash
+npm install -g @conductor-oss/conductor-cli
+git clone https://github.com/conductor-oss/conductor-software-factory.git
+cd conductor-software-factory
+```
 
 ## Start the stack
 
@@ -29,7 +27,7 @@ From the repository root:
 ```
 
 Open **http://localhost:8750**. That one command starts the console **and** workers;
-there is no second terminal to start. It installs dependencies, checks the factory database and
+keep that terminal open. It installs dependencies, checks the factory database and
 registers definitions with the configured Conductor API (starts local OSS Conductor if needed).
 Use `PORT` to change the console port. Ctrl-C stops this console and fleet; restart the command after
 source changes. The Conductor server stays running.
@@ -41,20 +39,52 @@ The dashboard opens as the local administrator. Only run the console on a truste
 Keep it on loopback. Scripts posting console actions must send the matching Origin header.
 [Agent calls](A2A.md) require a bearer key.
 
+## Check the stack without model credentials
+
+Wait for the launcher to print the worker name. Open another terminal in the repository
+and run `make smoke` with the same environment. It starts a one-task Conductor execution,
+routes it to this worker and prints the execution ID. Look for `COMPLETED` and the resolved
+profile. Open the execution in [Conductor](http://localhost:8080) to see the task.
+The check creates execution history without starting a coding session or opening a PR.
+
+## Connect a provider
+
+Select a provider for the first build. Sign-in commands require the corresponding provider CLI.
+
+| Provider | Credentials | Model profile in the console |
+| --- | --- | --- |
+| Claude | `claude auth login` or `ANTHROPIC_API_KEY` | `anthropic-standard` |
+| Codex | `codex login` or `OPENAI_API_KEY` | `openai-standard` |
+| Antigravity | `GEMINI_API_KEY`, Vertex AI application default credentials with `GOOGLE_CLOUD_PROJECT`, or `GOOGLE_API_KEY` for express mode | `google-standard` |
+
+Stop the launcher with Ctrl-C before changing credentials. Use the worker's shell or
+`~/.csf/.env`, a private file of trusted Bash assignments. Run `make auth` from the repository
+root and restart `./run.sh`. Look for a login or key on the selected row. Other providers
+can say `NOT CONFIGURED`. This checks local configuration only. In key mode the Codex
+backend can register your key in the Codex CLI login store. For GitHub links or reviews
+also sign in with `gh auth login`.
+
 ## Run a request
 
-In the console press **New run**, give the absolute path of a repository (an empty directory works:
-the first step makes it a git repository) and say what should exist when the run is done, or paste a
-GitHub issue, pull request or repository link. Then watch it on the run page.
+For the first build, follow the [local word-count demo](https://github.com/conductor-oss/conductor-software-factory#4-try-a-small-build).
+Choose **New run → Advanced settings → Model profile** to match the provider above.
+Use **Version control → Publish → none** and check **Spend ceiling $** before starting. Submitting a GitHub
+link instead of a local path can publish a pull request automatically.
+
+### Advanced command-line launch
+
+The direct API uses the bundled `standard` policy, which mixes Claude and Codex.
+It does not inherit the console's [single-provider starter profiles](model-profiles.md#the-consoles-starter-profiles).
+Use the console for a single-provider first run. The example below starts a billable build.
 
 From the command line against a local, unauthenticated Conductor, use the worker domain printed at startup. The console sets `taskToDomain` for you; a bare CLI start does not.
 
 ```bash
 export CONDUCTOR_SERVER_URL=http://localhost:8080/api
 WORKER=my-laptop  # replace with the printed domain
-mkdir -p "$PWD/my-first-project"
-jq -n --arg worker "$WORKER" --arg repo "$PWD/my-first-project" \
-  '{name:"swarm",taskToDomain:{"*":$worker},input:{repoPath:$repo,description:"Build a Python word-count CLI with tests"}}' | \
+DEMO=$(mktemp -d "$HOME/csf-demo.XXXXXX")
+jq -n --arg worker "$WORKER" --arg repo "$DEMO" \
+  '{name:"swarm",taskToDomain:{"*":$worker},input:{repoPath:$repo,publish:"none",description:"Build a Python word-count CLI with tests"}}' | \
   curl -fsS "$CONDUCTOR_SERVER_URL/workflow" -H 'Content-Type: application/json' -d @-
 ```
 
@@ -88,7 +118,19 @@ jq -n --arg worker "$WORKER" --arg repo "owner/name" --argjson number 7 \
 This sets `approve: true` to hold the draft for a person. On shared workers,
 `make pr-review REPO=owner/name PR=7` starts a review that can post directly to GitHub.
 
-## When a check stops
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Console unavailable | Wait for the Worker line. Check the startup output for a port conflict. Set `PORT=8751 ./run.sh` to change only the console port. |
+| No recent poll or task stays queued | Match the worker printed at startup. If you set `WORKER_DOMAIN` or `CONDUCTOR_SERVER_URL`, use the same values in both terminals. |
+| No credentials detected | Run `make auth` on the worker host. Verify `CSF_HOME`, the selected provider and sign-in. Restart the launcher after changing settings. |
+| Provider rejects a model | Check the selected profile and all its roles in **Settings → Models** against the models available to your account. |
+| The team is waiting | Inspect [permission requests](PERMISSIONS.md), including budget or round extensions. |
+| Demo directory looks empty | Review the verdict and branch on the result card. Changes remain in the run checkout until you merge. |
+| Ready to stop | Wait for active work to finish. Ctrl-C stops the launcher. Use `make server-stop` only for a local server you can safely stop. |
+
+### When a check stops
 
 A workflow can wait for a worker or permission. Look at the current task in Conductor and the
 worker log at `~/.csf/logs/workers.log`. The factory stops a stalled check after 300 seconds

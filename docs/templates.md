@@ -47,10 +47,15 @@ Templates use `{{placeholder}}` values from the step's context, such as `{{diff}
 `{{guidance}}` for a review. Context that a placeholder does not consume is appended to the prompt, so
 a concise style-only template still receives the task details.
 
+The CLI examples here use shared queues. For a default local worker, pass the same inputs
+using the [domain-aware request](quickstart.md#review-a-pull-request). Keep `approve: true`
+to review the draft before anything is posted.
+
 ```bash
 conductor workflow start --workflow pr_review -i '{
   "repo":"acme/service",
   "prNumber":42,
+  "approve":true,
   "reviewPromptTemplate":"Review for authorization and secret-handling mistakes.\n\n{{diff}}",
   "reviewPromptTemplateSource":"cli:security-review"
 }'

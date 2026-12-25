@@ -1,6 +1,6 @@
 """Which credential each agent backend runs with: a subscription login or an API key (pure).
 
-Every backend CLI accepts both: Claude Code signs in to claude.ai (``claude login``) or takes
+Every backend CLI accepts both: Claude Code signs in to claude.ai (``claude auth login``) or takes
 ``ANTHROPIC_API_KEY``; Codex signs in with a ChatGPT account (``codex login``, ``~/.codex/auth.json``)
 or takes ``OPENAI_API_KEY``; Antigravity (Google's agent SDK) takes a Gemini API key, Vertex AI Application
 Default Credentials or a Vertex express key (``antigravity_auth``). Each CLI prefers the key when its
@@ -25,7 +25,7 @@ KEY_VARS = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY", "antigravi
 MODE_VARS = {"claude": "CLAUDE_AUTH", "codex": "CODEX_AUTH", "antigravity": "ANTIGRAVITY_AUTH"}
 MODES = ("auto", "login", "key")
 LOGIN_HOWTO = {
-    "claude": "run `claude login` (claude.ai account) on the worker host",
+    "claude": "run `claude auth login` (claude.ai account) on the worker host",
     "codex": "run `codex login` (ChatGPT account) on the worker host",
     "antigravity": "run `gcloud auth application-default login` and set GOOGLE_CLOUD_PROJECT",
 }
