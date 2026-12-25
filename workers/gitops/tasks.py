@@ -224,6 +224,12 @@ def pr_create(task):
     """Open a PR from the change branch. Input: repoPath, title, body?, base?, head?,
     draft?, fill?. Returns number + url."""
     i = task.input_data or {}
+    # A pre-upgrade retrospective may already have passed its proposal switch.
+    if (getattr(task, "workflow_type", "") == "run_retrospective"
+            or getattr(task, "reference_task_name", "") == "proposal_pr"
+            or (str(i.get("head") or "").startswith("learning/")
+                and str(i.get("title") or "").startswith("Evaluate learning "))):
+        return ok(task, {"publicationState": "skipped", "reason": "Retrospectives never publish lessons"})
     description = pr_description.format_summary(
         i["repoPath"],
         i.get("summary") or i.get("summaryFallback") or i.get("body") or i.get("title") or "",

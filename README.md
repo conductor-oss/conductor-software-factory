@@ -119,7 +119,7 @@ default to posting the review unless you pass `approve: true`.
 3. **Verify.** The [measurement workflow](docs/MEASUREMENT.md) checks the committed tree and
    records results per task. The team repairs failures or reports what remains unresolved.
 4. **Deliver and learn.** The result includes the verdict, branch, commit, and spend.
-   A retrospective records lessons for future work. [Publishing lessons to Git](docs/workflows.md#optional-draft-proposals-for-process-lessons) is opt-in. [See how learning is evaluated](docs/LEARNING_EFFECTIVENESS.md).
+   A retrospective records lessons for future work. Retrospectives [keep lessons in the learning store](docs/workflows.md#where-the-learnings-are-kept) and never open pull requests. [See how learning is evaluated](docs/LEARNING_EFFECTIVENESS.md).
 
 You can steer a run with a message, stop it, or answer a [permission request](docs/PERMISSIONS.md).
 Check [workflow inputs](docs/workflow-inputs.md) for the full set of controls.

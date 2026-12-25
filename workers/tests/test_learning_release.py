@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from common import prompt_proposal, retrospective as retro
+from common import retrospective as retro
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks" / "learnings"))
@@ -30,8 +30,10 @@ def test_an_unrelated_task_receives_no_advice_for_any_role(tmp_path):
 
 def test_a_rule_proposed_for_a_global_prompt_has_a_paired_behavior_eval_for_that_prompt():
     covered = {(case.prompt, case.lesson) for case in FAMILIES.values() if case.scope == "process"}
-    for path in (ROOT / prompt_proposal.PROMPTS).glob("*.md"):
-        for heading in (prompt_proposal.HEAD, prompt_proposal.LEGACY_HEAD):
+    for path in (ROOT / "workers/defaults/prompts").glob("*.md"):
+        for heading in (
+                "PROVEN IN EARLIER RUNS (rules agents applied in several runs, reviewed by a person; follow them):",
+                "LESSONS FROM EARLIER RUNS (apply when their conditions hold):"):
             _, seen, rules = path.read_text().partition(heading)
             if seen:
                 for line in rules.splitlines():

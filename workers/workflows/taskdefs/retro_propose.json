@@ -1,6 +1,6 @@
 {
   "name": "retro_propose",
-  "description": "Propose the learning agents listed as applied in two or more runs, and never proposed, as a change to the factory's role prompts that carried it: push a learning/<id> branch of the factory for pr_create to open as a draft.",
+  "description": "Complete a retired retrospective step without publishing or modifying lessons. Only older executions schedule this task.",
   "retryCount": 40,
   "retryLogic": "EXPONENTIAL_BACKOFF",
   "retryDelaySeconds": 5,

@@ -15,6 +15,9 @@ metadata before publishing. Preserve license notices and contributor attribution
 Labels such as `R001` in source comments are anonymous references to examples. They cannot
 be used to look up Conductor executions.
 
+Keep retrospective lessons in the configured learning store. Never automate changes to
+shared prompts, Git pushes or pull requests from retrospective evidence.
+
 ## Start here
 
 1. Read the requested behavior and the relevant [documentation](README.md). Check the working

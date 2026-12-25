@@ -452,9 +452,8 @@ def asking_applied(schema: dict | None) -> dict:
 
 def note_use(run: str, *, role: str, agent: str, given: list, structured, prompt: str = "", backend=None) -> dict:
     """Keep on the run's board what one agent session of ``role`` was handed and which of those it listed as
-    applied, and the factory prompt that carried them (``prompt``, its template key: the prompt a proven learning
-    is proposed for). "Applied" is only what the agent listed: an id it was not given, or anything not an id, is
-    dropped; an answer without the list applied none."""
+    applied, and the factory prompt that carried them (``prompt``, its template key). Count only IDs the agent
+    received and explicitly listed as applied. An answer without the list applied none."""
     from common import blackboard as bb
     given = list(dict.fromkeys(str(x) for x in _listed(given)))
     listed = _mapping(structured).get(APPLIED_FIELD)
@@ -542,14 +541,10 @@ def given_by(declared) -> tuple[str, list[str]]:
     return (role, list(dict.fromkeys(ids))) if role in ROLES and ids else ("", [])
 
 
-# ─────────────────────────────── proven learnings ─────────────────────────────
-# On the learnings board: that a run's agents applied a learning (copied from the run's board by its
-# retrospective, ``note_applied``), and that a learning was proposed as a change to a role prompt.
-APPLIED_KIND, PROPOSED_KIND = "learning_applied", "learning_proposed"
+# Keep role and prompt usage on the learning board for local evaluation.
+APPLIED_KIND = "learning_applied"
 # On the run's own board: each copy its retrospective made, so a retried retrospective copies nothing twice.
 COPIED_KIND = "learning_applied_copied"
-# A learning agents listed as applied in this many distinct runs is proposed for the prompts that carried it.
-PROVEN_RUNS = 2
 
 
 def note_applied(run: str, *, run_backend=None, backend=None) -> list[str]:
@@ -579,47 +574,6 @@ def note_applied(run: str, *, run_backend=None, backend=None) -> list[str]:
 
 def _use_keys(applied: dict) -> list[tuple]:
     return [(str(u.get("role") or ""), str(u.get("prompt") or "")) for u in map(_mapping, _listed(applied.get("uses")))]
-
-
-def proven(*, backend=None) -> list[dict]:
-    """The live learnings agents listed as applied in at least ``PROVEN_RUNS`` distinct runs and never proposed,
-    the most runs first. Each carries the ``runs`` that applied it, the ``uses`` (role and prompt of each agent
-    that did) and those ``prompts``. One pass over the facts: each learning's runs and uses are sets."""
-    # A global role prompt has no repository, language, host or domain filter.
-    live = {f["id"]: f for f in everything(backend=backend) if f.get("scope") == "process"}
-    proposed = {str(_mapping(f.get("data")).get("id")) for f in _facts(PROPOSED_KIND, backend)}
-    runs: dict[str, set] = {}
-    uses: dict[str, dict[tuple, None]] = {}
-    for f in _facts(APPLIED_KIND, backend):
-        d = _mapping(f.get("data"))
-        lid = str(d.get("id"))
-        runs.setdefault(lid, set()).add(str(d.get("run")))
-        uses.setdefault(lid, {}).update(dict.fromkeys(_use_keys(d)))
-    out = [live[lid] | {"runs": sorted(r), "uses": [{"role": ro, "prompt": p} for ro, p in uses[lid]],
-                        "prompts": sorted({p for _, p in uses[lid] if p})}
-           for lid, r in runs.items() if lid in live and lid not in proposed and len(r) >= PROVEN_RUNS]
-    return sorted(out, key=lambda x: (-len(x["runs"]), float(x.get("ts") or 0)))
-
-
-def mark_proposed(learning: dict, *, run: str, branch: str, backend=None) -> None:
-    """Note that ``learning`` was proposed (by ``run``'s retrospective, on ``branch``), or needs no proposal
-    (``branch`` "": every prompt it would change already carries it): either way it is never proposed again."""
-    _post(f"retrospective:{run}", PROPOSED_KIND, {"id": learning.get("id"), "text": learning.get("text"),
-                                                  "roles": _listed(learning.get("roles")),
-                                                  "runs": _listed(learning.get("runs")), "uses": _listed(learning.get("uses")),
-                                                  "run": run, "branch": branch}, backend)
-
-
-def is_proposed(lid: str, *, backend=None) -> bool:
-    """Whether any retrospective has marked learning ``lid`` proposed."""
-    return any(str(_mapping(f.get("data")).get("id")) == str(lid) for f in _facts(PROPOSED_KIND, backend))
-
-
-def proposed_by(run: str, *, backend=None) -> dict | None:
-    """The learning ``run``'s retrospective proposed on a branch, as it was proposed (None when it proposed none)."""
-    mine = [d for d in (_mapping(f.get("data")) for f in _facts(PROPOSED_KIND, backend))
-            if d.get("run") == run and d.get("branch")]
-    return mine[-1] if mine else None
 
 
 # ─────────────────────────────── evidence ─────────────────────────────────────

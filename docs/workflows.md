@@ -252,26 +252,12 @@ history; a learning nothing replaced stays on its list as it is. A list is sent 
 and again only after it has grown by half its limit, so retrospectives that finish together do not
 each pay to merge it. A retrospective may also replace a learning its run's evidence corrects.
 
-### Optional draft proposals for process lessons
-
-The default keeps retrospective lessons in the configured learning store. To allow publishing,
-set `FACTORY_PROMPTS_REPO` to the absolute path of a trusted factory checkout. Review its
-Git origin and author identity first. Anyone with access to that remote can read the lesson
-text and commit metadata, even in a draft. Leave the variable unset or set it to `off`
-to disable publishing.
-
-Each retrospective records which prompts and roles applied a lesson. Two or more distinct
-runs citing the same process lesson make it eligible for evaluation. With publishing enabled,
-`retro_propose` prepares a separate worktree from the remote default branch and updates only
-the relevant role prompts. It pushes a `learning/<id>` branch. `pr_create` opens a draft
-pull request with the lesson and prompt names. Run identifiers stay on the learning board.
-
-Only one learning proposal can be open at a time. A retry reuses the branch and checks for an
-existing pull request. Once a pull request exists, `retro_proposed` records it. The workflow
-returns the lesson ID in `proposed` and the URL in `proposal`. Releasing a prompt change
-requires a [paired evaluation](LEARNING_EFFECTIVENESS.md) and human review.
-
 ### Where the learnings are kept
+
+Retrospectives record which roles and prompts used a lesson. They never edit the factory's
+prompts, push branches or open pull requests, even if an older installation still sets
+`FACTORY_PROMPTS_REPO`. Changes to shared prompts require a separate human decision and
+[paired evaluation](LEARNING_EFFECTIVENESS.md).
 
 By default learnings share the factory board store, SQLite locally or PostgreSQL for distributed workers. With `FACTORY_STORAGE=files` they are files on the machine that runs the workers: one
 JSON file per fact under the blackboard's folder, in `facts/_swarm_learnings/`. Nothing is edited in

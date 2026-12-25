@@ -247,8 +247,6 @@ def retro_record(task):
         written = retrospective.record(_list(body.get("learnings")), repo=repo, languages=langs, host_name=host_name,
                                        run=run, merge_only=merge_only, domain=domain, refused=refused)
         if run and not merge_only:
-            # What this run's agents applied, onto the learnings board, where runs that applied a learning are
-            # counted (``retro_propose``).
             retrospective.note_applied(run)
             bb.post_fact(run, "retrospective", retrospective.RETRO_KIND,
                          {"summary": str(body.get("summary") or "")[:2000], "learnings": written, "refused": refused})
@@ -277,83 +275,13 @@ def retro_record(task):
         return fail(task, "retro_record", e)
 
 
+# Already-running workflows retain their original task graph. Drain their legacy steps
+# without touching Git or enabling the downstream PR switch.
 @worker_task(task_definition_name="retro_propose")
 def retro_propose(task):
-    """Propose the learning agents applied in the most runs (at least two) and never proposed as a change to the role
-    prompts that carried it: push its branch of the factory (common/prompt_proposal.py) and hand ``pr_create`` what
-    it opens as a draft if the worker has an explicit proposal checkout. The description names one learning
-    and its prompts. Run identifiers remain on the board. The next retrospective can propose another lesson after the pull request is merged or closed
-    (``prompt_proposal.open_proposal``). A learning that cannot be proposed does not
-    hold up the ones after it: one whose prompts already say it is marked proposed, one whose prompts are not on the
-    default branch yet is passed over this time. A step retried after it proposed answers the same again."""
-    i = task.input_data or {}
-    try:
-        from common import prompt_proposal
-        run, repo = str(i.get("runId") or ""), prompt_proposal.factory()
-        if not run or not repo:
-            return ok(task, {"propose": "no", "reason": "no run" if not run else f"{prompt_proposal.REPO_ENV}=off"})
-        again = retrospective.proposed_by(run)
-        if not again:
-            # One learning pull request at a time (prompt_proposal.open_proposal): the next proven learning waits on
-            # the board, the most-cited first, until a person merges or closes the open one.
-            waiting, unknown = prompt_proposal.open_proposal(repo)
-            if waiting or unknown:
-                return ok(task, {"propose": "no", "reason": unknown or f"a learning's pull request is still open: {waiting}; "
-                                 "the next is proposed when a person merges or closes it"})
-        passed: list[str] = []
-        base = ""
-        for learning in [again] if again else retrospective.proven():
-            # Fetched once, and only for a learning a prompt of its roles carried: one that cannot be proposed is
-            # passed over before any git command, at every retrospective until a run adds the use.
-            if prompt_proposal.keys(learning) and not base:
-                base = prompt_proposal.prepare(repo)
-            made = prompt_proposal.propose(learning, factory=repo, base=base)
-            if made.get("skip"):
-                passed.append(f"{learning.get('id')}: {made['skip']}")
-                if made["skip"] == prompt_proposal.CARRIED and not again:
-                    retrospective.mark_proposed(learning, run=run, branch="")
-                continue
-            # Marked proposed only once its pull request exists (``retro_proposed``, after ``pr_create``).
-            return ok(task, {"propose": "yes", "learning": learning.get("id"), "runs": learning.get("runs"),
-                             # what retro_proposed marks, so it need not read every proven learning again
-                             "proposal": {k: learning.get(k) for k in ("id", "text", "roles", "runs", "uses")},
-                             "repoPath": repo, "head": made["branch"], "base": made["base"], "files": made["files"],
-                             "title": made["title"], "summary": made["summary"], "draft": True, "passed": passed},
-                      [f"[retro_propose] {learning.get('id')} applied in runs {learning.get('runs')}: pushed "
-                       f"{made['branch']} changing {made['files']}" + (f"; passed over {passed}" if passed else "")])
-        return ok(task, {"propose": "no", "passed": passed,
-                         "reason": "no learning applied in two runs and not yet proposed" if not passed
-                         else "none of the candidate learnings could be proposed: " + "; ".join(passed)})
-    except Exception as e:  # noqa: BLE001
-        return fail(task, "retro_propose", e)
+    return ok(task, {"propose": "no", "reason": "Retrospectives never publish lessons"})
 
 
 @worker_task(task_definition_name="retro_proposed")
 def retro_proposed(task):
-    """Mark the learning ``retro_propose`` pushed as proposed, once ``pr_create`` opened or found its pull request
-    (``url``). Marked at the push, a pull request that failed to open (``pr_create`` is optional) left the branch on the
-    origin with no pull request and the learning never proposed again (2026-12-08 review). Unmarked, the next
-    retrospective proposes it again: ``propose`` answers with the branch already on the origin, and ``pr_create`` opens
-    its pull request then, or finds the one already open."""
-    i = task.input_data or {}
-    try:
-        proposal = i.get("proposal") if isinstance(i.get("proposal"), dict) else {}
-        run, lid = str(i.get("runId") or ""), str(proposal.get("id") or "")
-        url, head = str(i.get("url") or "").strip(), str(i.get("head") or "")
-        if not url:
-            return ok(task, {"marked": False, "reason": "no pull request: the next retrospective proposes it again"})
-        missing = [name for name, value in (("runId", run), ("proposal", lid)) if not value]
-        if missing:
-            return ok(task, {"marked": False, "url": url,
-                             "reason": f"the pull request is open, but {' and '.join(missing)} did not arrive"})
-        # Marked once, by whichever retrospective got there first: a retried step, or two retrospectives proposing the
-        # same learning at once (the second's pr_create finds the first's pull request).
-        if retrospective.is_proposed(lid):
-            return ok(task, {"marked": True, "learning": lid, "url": url})
-        # ``proposal`` is the learning as retro_propose proposed it, so this step does not read every proven learning
-        # a second time (2026-12-08 review).
-        retrospective.mark_proposed(proposal, run=run, branch=head)
-        return ok(task, {"marked": True, "learning": lid, "url": url},
-                  [f"[retro_proposed] {lid} proposed in {url}"])
-    except Exception as e:  # noqa: BLE001
-        return fail(task, "retro_proposed", e)
+    return ok(task, {})

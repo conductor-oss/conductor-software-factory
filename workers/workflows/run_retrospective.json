@@ -1,6 +1,6 @@
 {
   "name": "run_retrospective",
-  "description": "The retrospective of a finished swarm run, however it ended: gather what actually happened (every item's attempts and their causes, the checks that failed, waits, smoke breaks, verification rulings, permission requests, the architect's decisions, people's steering, engine failures), have a read-only agent distil durable learnings scoped to the repository, this machine, the language or the process, and record them in the shared store every later run's agents read. When that leaves one of the run's lists of learnings past its limit, a second agent whose only job is those lists merges learnings that say the same thing and moves a project's own to that project's list, and only a learning a recorded one carries forward is withdrawn. A learning agents listed as applied in two or more runs, and never proposed, is written into the role prompts that carried it on a branch of the factory, opened as a draft pull request a person reviews and merges. Started by the run's last step, as its failure workflow, by the console when a person stops it, and by the next run's catch-up; one per run.",
+  "description": "The retrospective of a finished swarm run, however it ended: gather what actually happened (every item's attempts and their causes, the checks that failed, waits, smoke breaks, verification rulings, permission requests, the architect's decisions, people's steering, engine failures), have a read-only agent distil durable learnings scoped to the repository, this machine, the language or the process, and record them in the shared store every later run's agents read. When that leaves one of the run's lists of learnings past its limit, a second agent whose only job is those lists merges learnings that say the same thing and moves a project's own to that project's list, and only a learning a recorded one carries forward is withdrawn. Lessons stay in the configured learning store. Retrospectives never publish branches or pull requests. Started by the run's last step, as its failure workflow, by the console when a person stops it, and by the next run's catch-up; one per run.",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",
@@ -203,56 +203,6 @@
               ]
             },
             "defaultCase": []
-          },
-          {
-            "name": "retro_propose",
-            "taskReferenceName": "propose",
-            "type": "SIMPLE",
-            "optional": true,
-            "inputParameters": {
-              "runId": "${evidence.output.runId}"
-            }
-          },
-          {
-            "name": "propose_gate",
-            "taskReferenceName": "propose_gate",
-            "type": "SWITCH",
-            "evaluatorType": "value-param",
-            "expression": "propose",
-            "inputParameters": {
-              "propose": "${propose.output.propose}"
-            },
-            "decisionCases": {
-              "yes": [
-                {
-                  "name": "pr_create",
-                  "taskReferenceName": "proposal_pr",
-                  "type": "SIMPLE",
-                  "optional": true,
-                  "inputParameters": {
-                    "repoPath": "${propose.output.repoPath}",
-                    "title": "${propose.output.title}",
-                    "summary": "${propose.output.summary}",
-                    "head": "${propose.output.head}",
-                    "base": "${propose.output.base}",
-                    "draft": "${propose.output.draft}"
-                  }
-                },
-                {
-                  "name": "retro_proposed",
-                  "taskReferenceName": "proposed",
-                  "type": "SIMPLE",
-                  "optional": true,
-                  "inputParameters": {
-                    "runId": "${evidence.output.runId}",
-                    "proposal": "${propose.output.proposal}",
-                    "head": "${propose.output.head}",
-                    "url": "${proposal_pr.output.url}"
-                  }
-                }
-              ]
-            },
-            "defaultCase": []
           }
         ]
       },
@@ -269,9 +219,7 @@
     "learnings": "${workflow.variables.retroLearnings}",
     "refused": "${workflow.variables.retroRefused}",
     "merged": "${merge_record.output.merged}",
-    "lists": "${merge_record.output.lists}",
-    "proposed": "${propose.output.learning}",
-    "proposal": "${proposal_pr.output.url}"
+    "lists": "${merge_record.output.lists}"
   },
   "variables": {
     "retroSummary": "",

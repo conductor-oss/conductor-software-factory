@@ -1,6 +1,6 @@
 {
   "name": "retro_proposed",
-  "description": "Mark a proposed learning as proposed once pr_create opened or found its pull request, so a pull request that failed to open is proposed again by the next retrospective.",
+  "description": "Complete a retired retrospective step without publishing or modifying lessons. Only older executions schedule this task.",
   "retryCount": 40,
   "retryLogic": "EXPONENTIAL_BACKOFF",
   "retryDelaySeconds": 5,

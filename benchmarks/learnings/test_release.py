@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from playwright.sync_api import sync_playwright
 
-from common import prompt_proposal, retrospective
+from common import retrospective
 from cases import FAMILIES, ZONES, board, brief, handout, qualifies, release_accepts
 
 POLICY = json.loads((Path(__file__).resolve().parents[2] / "workers/defaults/models.defaults.json").read_text())
@@ -204,7 +204,7 @@ def test_release_qualifies_learnings_on_delivered_behavior(tmp_path, family, pyt
     report = dict(profile=PROFILE, model=role_settings("code"), rows=rows, scores=scores, qualified=qualified)
     (tmp_path / "results.json").write_text(json.dumps(report, indent=2))
     print(f"{family}: {scores}, qualified={qualified}", flush=True)
-    prompt_root = Path(prompt_proposal.ROOT) / prompt_proposal.PROMPTS
+    prompt_root = Path(__file__).resolve().parents[2] / "workers/defaults/prompts"
     promoted = any(case.lesson in path.read_text() for path in prompt_root.glob("*.md"))
     assert release_accepts(case, scores, promoted=promoted, require_lift=pytestconfig.getoption("--require-lift")), report
 
