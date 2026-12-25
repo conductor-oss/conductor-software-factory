@@ -7,7 +7,7 @@ coding agents to plan the change, build it on a branch, and check the result.
 of each execution, schedules tasks on workers, and records the result of each step. Use the
 factory console to steer the team and Conductor to inspect a task or retry a failed step.
 
-**[Start your first build](quickstart.md)** · [Explore the workflows](workflows.md) · [Star the factory on GitHub](https://github.com/conductor-oss/conductor-software-factory)
+**[Verify the stack without an API key](quickstart.md#check-the-stack-without-model-credentials)** · [Start your first build](quickstart.md#run-a-request) · [Explore the workflows](workflows.md) · [Star the factory on GitHub](https://github.com/conductor-oss/conductor-software-factory)
 
 ## Choose a workflow
 

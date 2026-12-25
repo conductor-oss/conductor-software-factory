@@ -9,7 +9,7 @@
     "Routing: React Router 7 in data mode (createBrowserRouter, route objects in src/router.tsx)",
     "Server state: TanStack Query 5; UI state: React state and context",
     "The API: api/openapi.yaml (OpenAPI 3.1) is the contract; src/api/types.ts and src/api/client.ts are written against it; its base URL is VITE_API_BASE_URL",
-    "Tests: Vitest 3 with Testing Library and happy-dom, the API mocked by MSW 2 (no network)",
+    "Tests: Vitest 4 with Testing Library and happy-dom, the API mocked by MSW 2 (no network)",
     "Served as static files: nginx (unprivileged, port 18160) in the Docker image, or any static host",
     "Run: ./start.sh (Vite's dev server on WEB_PORT, default 18160) and ./stop.sh; no database"
   ],

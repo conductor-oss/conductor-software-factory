@@ -1,9 +1,9 @@
 <!-- The create form's fields, its error summary and its submit button. The page owns the <form method="POST">,
-     so the form works before JavaScript loads; with JavaScript, use:enhance submits it in place and `submitting`
+     so the form works before JavaScript loads; with JavaScript, {@attach enhance()} submits it in place and `submitting`
      shows the pending state. The browser's checks are a convenience: the form action validates every submission. -->
 <script lang="ts">
-  import { BODY_MAX, TITLE_MAX, type FieldErrors } from "$lib/domain/notes";
-  import { Button, TextArea, TextField } from "$lib/ui";
+  import { BODY_MAX, TITLE_MAX, type FieldErrors } from "#lib/domain/notes";
+  import { Button, TextArea, TextField } from "#lib/ui";
 
   type Props = { errors?: FieldErrors; values?: { title: string; body: string }; submitting?: boolean };
   let { errors = {}, values, submitting = false }: Props = $props();

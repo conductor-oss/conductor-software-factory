@@ -1,5 +1,5 @@
 import { fail, redirect } from "@sveltejs/kit";
-import { notes } from "$lib/server";
+import { notes } from "#lib/server";
 import type { Actions } from "./$types";
 
 // The create form's action: the same service as POST /api/notes, so a rule is enforced once. A refused note

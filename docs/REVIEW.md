@@ -6,9 +6,11 @@ want looked at. A reviewer agent reads the changes and the code around them, the
 - **LGTM:** nothing the author must change;
 - **or the changes the author must make,** each anchored to a line of the pull request.
 
-**Nothing is posted on GitHub until a person decides on the review's page.**
+**The console holds the draft for your decision.** If you start `pr_review` directly,
+[pass `approve: true`](quickstart.md#review-a-pull-request) to get the same behavior.
+Omitting it can post a review to GitHub automatically.
 
-It reads code and runs nothing. To test a pull request, start a QA run on its link (docs/QA.md).
+It reads code and runs nothing. To test a pull request, start a QA run on its link. See [QA](QA.md).
 
 ## Starting a review
 

@@ -7,7 +7,7 @@
     "Python 3.12, uv, a pyproject.toml with a src layout (hatchling), every dependency pinned exactly",
     "Dataframes: Polars 1.30; SQL and analytics: DuckDB 1.3 over Parquet",
     "Data contracts: Pandera 0.36 with the polars backend (src/<pkg>/contracts.py), checked at every stage boundary",
-    "Interchange and storage: Parquet through PyArrow 20, date partitions `<table>/date=YYYY-MM-DD/`, published by write-then-rename",
+    "Interchange and storage: Parquet through PyArrow 23, date partitions `<table>/date=YYYY-MM-DD/`, published by write-then-rename",
     "Orchestration: a Conductor workflow (workflows/*.json, version 1), one SIMPLE task per stage, retries in workflows/tasks/*.json, no timeouts; Python workers with conductor-python 1.3",
     "Local development: `python -m <pkg>.run --date YYYY-MM-DD` runs the same stage chain without a server",
     "Tests: pytest 9 on a committed fixture dataset (tests/fixtures) with a golden output; lint and format: ruff 0.15; types: mypy 1.19 strict",

@@ -59,7 +59,7 @@ describe("the notes API", () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ workflowId: "wf-1" });
     expect(startWorkflow).toHaveBeenCalledWith("note_summary", { noteId: note.id }, note.id);
-    expect(store.notes[0].workflowId).toBe("wf-1");
+    expect(store.notes[0]?.workflowId).toBe("wf-1");
   });
 
   it("answers 500 without internals when the store fails", async () => {

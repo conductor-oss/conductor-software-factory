@@ -17,7 +17,7 @@ apps all look alike, run on the stacks it supports and use the services it appro
 | Web app: React + Python | `webapp-react-fastapi` | React 19 + Vite + TypeScript in `web/`, FastAPI in `api/` with Pydantic v2, explicit SQL on SQLite (default) or PostgreSQL through psycopg 3, numbered SQL migrations on both, problem+json, ruff + mypy strict, Conductor |
 | Web app: React + Go | `webapp-react-go` | React 19 + Vite + TypeScript in `web/`, a Go 1.25 standard-library API in `api/` (OpenAPI first, problem+json, slog), SQLite by default or PostgreSQL through database/sql with embedded numbered migrations, Conductor over REST |
 | Web app: Next.js | `webapp-nextjs` | Next.js 15 App Router, React 19 Server Components and Server Actions, SQLite by default or PostgreSQL through `pg`, numbered SQL migrations on both, Conductor |
-| Web app: SvelteKit | `webapp-sveltekit` | SvelteKit 2 with Svelte 5 runes, adapter-node, form actions with progressive enhancement, SQLite by default or `pg`, Conductor |
+| Web app: SvelteKit | `webapp-sveltekit` | SvelteKit 3 with Svelte 5 runes, adapter-node, form actions with progressive enhancement, SQLite by default or `pg`, Conductor |
 | Web app: Nuxt | `webapp-nuxt` | Nuxt 4, Vue 3 composition API, server routes on h3 with SQLite by default or `pg`, Pinia allowed for shared state, Conductor |
 | Web app: Django | `webapp-django` | Django 5.2 server-rendered with templates and CSRF, SQLite by default or PostgreSQL through psycopg 3, Django migrations, whitenoise, gunicorn, Conductor |
 | Front end only | `frontend-react-vite` | React 19 + Vite, React Router data router, TanStack Query, a typed client against `api/openapi.yaml`, MSW in tests |

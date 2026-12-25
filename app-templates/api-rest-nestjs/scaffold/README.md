@@ -55,9 +55,9 @@ In the image (`docker build -t api .`) the same commands are `node dist/database
 ## How the decorators compile
 
 Nest injects by the constructor parameter types TypeScript writes as decorator metadata (`experimentalDecorators`
-and `emitDecoratorMetadata` in `tsconfig.json`). The build is `tsc`, which writes it. Vitest's default compiler,
-esbuild, does not, so `vitest.config.ts` compiles through `unplugin-swc` (SWC with legacy decorators and decorator
-metadata). For the same reason a class that is injected is imported as a value, never with `import type`.
+and `emitDecoratorMetadata` in `tsconfig.json`). The production build uses `tsc`. For the same metadata,
+`vitest.config.ts` disables Vite's default transform and uses `unplugin-swc` with legacy decorators
+and decorator metadata. For the same reason a class that is injected is imported as a value, never with `import type`.
 
 ## Test it
 

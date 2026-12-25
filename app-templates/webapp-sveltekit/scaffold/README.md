@@ -1,7 +1,7 @@
 # App
 
-A web application on SvelteKit 2 and Svelte 5 (runes) with adapter-node: load functions read the data on the
-server, form actions handle the forms (they work before JavaScript loads, and `use:enhance` improves them),
+A web application on SvelteKit 3 and Svelte 5 (runes) with adapter-node: load functions read the data on the
+server, form actions handle the forms (they work before JavaScript loads, and `{@attach enhance()}` improves them),
 `+server.ts` endpoints under `src/routes/api` serve the JSON API, SQLite holds the data (PostgreSQL when
 `DATABASE_URL` names one) and Conductor runs every workflow. It starts with one resource, **notes** (create, list, read, summarise), carried through every layer:
 

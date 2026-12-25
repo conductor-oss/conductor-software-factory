@@ -1,13 +1,13 @@
 <!-- The app shell: top bar, side nav, content. Light and dark come from the theme's tokens (the system setting, or
      data-theme="dark" on <html>). While a navigation loads, the content shows the theme's skeletons. -->
 <script lang="ts">
-  import "$lib/styles/tokens.css";
-  import "$lib/styles/components.css";
-  import "$lib/styles/app.css";
+  import "#lib/styles/tokens.css";
+  import "#lib/styles/components.css";
+  import "#lib/styles/app.css";
   import type { Snippet } from "svelte";
   import { navigating, page } from "$app/state";
-  import { isCurrent } from "$lib/notes/nav";
-  import { Skeleton, TopBar } from "$lib/ui";
+  import { isCurrent } from "#lib/notes/nav";
+  import { Skeleton, TopBar } from "#lib/ui";
 
   let { children }: { children: Snippet } = $props();
 </script>

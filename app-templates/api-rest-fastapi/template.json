@@ -5,7 +5,7 @@
   "description": "A REST service in Python 3.12 with FastAPI and Pydantic v2, explicit SQL on SQLite by default (no setup) or PostgreSQL through psycopg 3 when DATABASE_URL names one, numbered SQL migrations that run on both, RFC 9457 problem details, structured JSON logs, Conductor for every workflow, background job and schedule, and one-command start (./start.sh) on a port variable.",
   "stack": [
     "Python 3.12 or later, uv, a pyproject.toml with a src layout and exact pins (no lockfile)",
-    "HTTP: FastAPI 0.139 on Starlette 0.52, served by uvicorn 0.41; JSON under /api/v1",
+    "HTTP: FastAPI 0.139 on Starlette 1.3, served by uvicorn 0.41; JSON under /api/v1",
     "Models and settings: Pydantic 2.14 and pydantic-settings 2.14, every setting from the environment",
     "Data: SQLite (the standard library's sqlite3, a file under DATA_DIR) by default, PostgreSQL 16 through psycopg 3.3 when DATABASE_URL names one; explicit, parameterised SQL behind src/app/db.py; schema as numbered SQL migrations applied when the service starts (or by `app-migrate`)",
     "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`, optional: the API runs without it), worker on conductor-python 1.3",

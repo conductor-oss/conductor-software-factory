@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Empty } from "$lib/ui";
+  import { Badge, Empty } from "#lib/ui";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();

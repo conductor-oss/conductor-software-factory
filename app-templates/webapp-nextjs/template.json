@@ -9,7 +9,7 @@
     "Mutations: Server Actions for the UI (src/app/**/actions.ts); route handlers under src/app/api for the JSON API, both over one service",
     "Data: SQLite by default (Node's built-in `node:sqlite`, the file $DATA_DIR/app.db, no setup) or PostgreSQL 16 through `pg` 8 when DATABASE_URL is set; the same explicit parameterised SQL in src/server/store and the same numbered SQL migrations in migrations/ on both",
     "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`); a route handler or Server Action starts a workflow, workers in src/workers",
-    "Tests: Vitest 3 with Testing Library (React) and jsdom for components; database tests under scripts/with-postgres.sh; one Playwright 1.60 end-to-end smoke (run against a live app, not by the check)",
+    "Tests: Vitest 4 with Testing Library (React) and jsdom for components; database tests under scripts/with-postgres.sh; one Playwright 1.60 end-to-end smoke (run against a live app, not by the check)",
     "Run: ./start.sh (installs, builds, serves on WEB_PORT=18130) and ./stop.sh; Docker: a multi-stage, non-root Dockerfile (web and worker targets) and docker-compose.yml (the app with PostgreSQL, host ports from variables)"
   ],
   "ux": {

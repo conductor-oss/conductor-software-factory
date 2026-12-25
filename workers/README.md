@@ -6,6 +6,10 @@ the workflows are described in the [repository README](../README.md) and [`../do
 
 ## Running the workers
 
+For a first installation use the [quickstart](../docs/quickstart.md) and run `make smoke`
+after the worker starts. The commands below are alternatives for an existing Conductor
+server. Run them from the factory root.
+
 ```bash
 make workers          # supervised: restarts on a crash, reloads when workers/** changes
 # or directly:

@@ -16,6 +16,7 @@ import mlflow.sklearn
 from mlflow.exceptions import MlflowException
 from mlflow.models import infer_signature
 from mlflow.tracking import MlflowClient
+from sklearn.ensemble import RandomForestClassifier
 
 from mlpipeline.config import Settings
 
@@ -44,7 +45,11 @@ def log_training(
         mlflow.log_params(dict(params))
         mlflow.set_tags(dict(tags))
         info = mlflow.sklearn.log_model(
-            model, name="model", signature=infer_signature(sample, model.predict_proba(sample)[:, 1])
+            model,
+            name="model",
+            signature=infer_signature(sample, model.predict_proba(sample)[:, 1]),
+            # Only our locally fitted forest needs skops to serialize native tree nodes.
+            skops_trusted_types=["sklearn.tree._tree.Tree"] if isinstance(model, RandomForestClassifier) else [],
         )
         return run.info.run_id, str(info.model_uri)
 

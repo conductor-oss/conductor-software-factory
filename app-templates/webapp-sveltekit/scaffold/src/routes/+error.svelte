@@ -1,7 +1,7 @@
 <!-- The 404 page (an unknown path, or error(404) from a load), and the error state of every other failure. -->
 <script lang="ts">
   import { page } from "$app/state";
-  import { Empty } from "$lib/ui";
+  import { Empty } from "#lib/ui";
 
   const missing = $derived(page.status === 404);
 </script>

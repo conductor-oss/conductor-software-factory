@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
-  import { Badge, Button, Card } from "$lib/ui";
+  import { Badge, Button, Card } from "#lib/ui";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -15,7 +15,7 @@
     <p class="ui-small"><a href="/notes">Notes</a></p>
     <h1 class="ui-h1">{note.title}</h1>
   </div>
-  {#if data.summariesEnabled}<form method="POST" action="?/summarize" use:enhance>
+  {#if data.summariesEnabled}<form method="POST" action="?/summarize" {@attach enhance()}>
     <Button type="submit" variant="secondary" disabled={running}>{running ? "Summarising…" : "Summarise"}</Button>
   </form>{/if}
 </header>

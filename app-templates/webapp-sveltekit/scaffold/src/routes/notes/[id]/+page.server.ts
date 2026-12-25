@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { notes } from "$lib/server";
+import { notes } from "#lib/server";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params }) => {

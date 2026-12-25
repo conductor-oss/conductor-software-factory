@@ -37,7 +37,7 @@ def enable_auth(work, template):
     replace('config/urls.py', 'urlpatterns = [', 'urlpatterns = [\n    path("auth/welcome", TemplateView.as_view(template_name="sign_in.html")),\n    path("auth/", include("factory_auth.django_urls")),')
     replace('config/settings/base.py', '    "django.middleware.common.CommonMiddleware",',
             '    "factory_auth.access.RequireLogin",\n    "django.middleware.common.CommonMiddleware",')
-    replace('pyproject.toml', 'dependencies = [', 'dependencies = [\n    "PyJWT[crypto]>=2.12,<3",\n    "oauthlib>=3.3.1,<4",')
+    replace('pyproject.toml', 'dependencies = [', 'dependencies = [\n    "PyJWT[crypto]>=2.15,<3",\n    "oauthlib>=3.3.1,<4",')
     replace('start.sh', '\nlaunch_env\n', '\nlaunch_env\nexport DEX_PORT="${DEX_PORT:-18956}"\n. scripts/dex.sh\nauth_start\n')
     replace('start.sh', 'launch_running web || launch_port', '.venv/bin/python manage.py collectstatic --noinput --verbosity 0\n\nlaunch_running web || launch_port')
     replace('pyproject.toml', 'extend-exclude = [', 'extend-exclude = ["factory_auth", ')

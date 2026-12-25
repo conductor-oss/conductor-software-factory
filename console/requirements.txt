@@ -2,4 +2,4 @@ anthropic>=0.116
 psycopg[binary]>=3.2  # board/console read the Postgres blackboard when SWARM_BLACKBOARD_PG_DSN is set (H6)
 pyyaml>=6.0  # the launch form lists the installed skills: workers/common/skills.py reads each SKILL.md front matter
 Pillow>=11.3
-certifi>=2024.2.2  # TLS roots for GitHub attachments
+certifi>=2026.10.18  # TLS roots for GitHub attachments

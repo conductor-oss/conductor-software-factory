@@ -20,6 +20,8 @@ shared prompts, Git pushes or pull requests from retrospective evidence.
 
 ## Start here
 
+For setup and first use, follow the [quickstart](docs/quickstart.md). To operate the factory from an assistant, see [SKILL.md](SKILL.md). The steps below apply to changes to the factory itself.
+
 1. Read the requested behavior and the relevant [documentation](README.md). Check the working
    tree for existing edits. Preserve unrelated work.
 2. For a defect, start with the failing execution and its board. Identify the producer, the value
@@ -58,6 +60,8 @@ Run from the repository root. Follow the [quick start](docs/quickstart.md) for p
 
 | Command | Purpose |
 | --- | --- |
+| `make auth` | Check local credential selection from the worker shell and private settings. |
+| `make smoke` | After startup, verify a real worker task without a model call. This verifies routing only. |
 | `./run.sh` | Prepare the local stack and start the console and workers. Open the local administrator console at `http://localhost:8750`. Keep it on loopback. |
 | `make workers` or `make console` | Start one service separately. Avoid duplicate workers on the same domain. |
 | `make register` | Register changed workflows and task definitions. Confirm `CONDUCTOR_SERVER_URL` points to the intended server first. |
