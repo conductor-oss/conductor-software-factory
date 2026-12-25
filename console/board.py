@@ -25,6 +25,8 @@ if str(_WORKERS) not in sys.path:
 
 from common import actors, budget_gate, file_ownership, team_board  # noqa: E402
 
+from common import csf_home
+
 
 def current_author() -> str:
     """Who is steering from this process (H16): the registered actor for ``SWARM_ACTOR_TOKEN``, stamped as
@@ -35,7 +37,7 @@ def current_author() -> str:
 
 
 def _default_blackboard_dir() -> str:
-    return os.environ.get("SWARM_BLACKBOARD_DIR") or str(_WORKERS / "state" / "blackboard")
+    return os.environ.get("SWARM_BLACKBOARD_DIR") or str(csf_home.state() / "blackboard")
 
 
 def _use_board_dir(blackboard_dir: str | None) -> None:

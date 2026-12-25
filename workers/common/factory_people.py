@@ -6,8 +6,8 @@ import json
 from common import factory_db
 
 
-def initialize():
-    _initialize(factory_db.dsn() or factory_db.sqlite_path())
+def initialize(dsn=None):
+    _initialize(dsn or factory_db.dsn() or factory_db.sqlite_path())
 
 
 @lru_cache(maxsize=8)

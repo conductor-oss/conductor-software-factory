@@ -26,7 +26,7 @@ The harness keeps one list instead:
   ``required``: that agent is told to apply it as a step and to report what it found (``skillFindings``), and a
   result without those findings is not accepted (``unapplied``). ``CONDUCTOR_SKILLS_<ROLE>`` is a role's default
   on this worker;
-* it copies them into a folder named by their content (``~/.cache/conductor-harness/skills/<digest>``),
+* it copies them into a folder named by their content (``~/.csf/cache/skills/<digest>``),
   so an agent never writes into the user's own skills and a changed skill is a new folder;
 * it lists them in the prompt the same way for every backend (name, description, the SKILL.md path),
   and each backend is given read access to that folder and has its own listing turned off.
@@ -43,6 +43,8 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
+from common import csf_home
+
 log = logging.getLogger(__name__)
 
 USER_ROOTS = ("~/.agents/skills", "~/.claude/skills", "~/.codex/skills", "~/.gemini/skills")
@@ -57,12 +59,12 @@ LINK = re.compile(r"^https://github\.com/(?P<slug>[\w.-]+/[\w.-]+?)(?:\.git)?"
 
 
 def home() -> str:
-    return os.environ.get("CONDUCTOR_SKILLS_HOME") or os.path.expanduser("~/.cache/conductor-harness/skills")
+    return os.environ.get("CONDUCTOR_SKILLS_HOME") or csf_home.cache("skills")
 
 
 def installed_home() -> str:
     """Where skills fetched from a link are kept: the harness's own folder, one sub-folder per skill."""
-    return os.path.join(os.path.expanduser(os.environ.get("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")), "skills")
+    return os.path.join(csf_home.home(), "skills")
 
 
 @dataclass(frozen=True)

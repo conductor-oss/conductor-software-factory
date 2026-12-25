@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 import subprocess
 
+from common import csf_home
+
 MAX_BYTES = 512 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ARTIFACT_PREFIXES = ("design/", "docs/", ".cc/design.md", ".cc/checks", "adr/", "doc/")
@@ -275,7 +277,7 @@ def read(loc: dict, path: str) -> dict:
 
 
 # Where a file of a run is opened from when no checkout on this machine holds the run's version of it: a read-only copy.
-OPENED_DIR = os.path.join(os.path.expanduser("~"), ".conductor-harness", "opened")
+OPENED_DIR = str(csf_home.home() / "opened")
 
 
 def _ref_bytes(loc: dict, path: str) -> bytes | None:

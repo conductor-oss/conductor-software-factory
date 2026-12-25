@@ -12,6 +12,7 @@ __pycache__/
 node_modules/
 
 # Run output and state
+.csf/
 reports/*
 !reports/.gitkeep
 state/

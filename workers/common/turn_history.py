@@ -11,7 +11,7 @@ import re
 import sqlite3
 from uuid import UUID, uuid4
 
-from common import factory_db
+from common import csf_home, factory_db
 
 URI = "urn:conductor:a2a:turn-history:v1"
 PAGE = 100
@@ -37,7 +37,7 @@ def _db():
                 db.execute(DDL)
             yield db, "%s"
     else:
-        path = Path(os.getenv("SWARM_BLACKBOARD_DIR") or Path.home()/".conductor-harness") / "turn-history.sqlite3"
+        path = Path(os.getenv("SWARM_BLACKBOARD_DIR") or csf_home.home()) / "turn-history.sqlite3"
         path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(path)
         try:

@@ -48,7 +48,12 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HOME = os.environ.get("CONDUCTOR_DEVICE_HOME") or os.path.expanduser("~/.cache/conductor-harness/devices")
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from common import csf_home
+
+HOME = os.environ.get("CONDUCTOR_DEVICE_HOME") or csf_home.cache("devices")
 STATE = os.path.join(HOME, "server.json")
 CLIENT_REL = os.path.join(".cc-cache", "bin", "device")
 DEPS_REL = os.path.join(".cc-cache", "bin", "deps")  # the same client, named for what it does there
@@ -764,5 +769,4 @@ def serve(token: str, sig: str = "") -> None:
 
 
 if __name__ == "__main__" and len(sys.argv) in (3, 4) and sys.argv[1] == "serve":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     serve(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "")

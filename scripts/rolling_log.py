@@ -1,7 +1,7 @@
 """Write stdin to a log file that rolls over at a size limit, keeping a few old files.
 
 The worker fleet's output (the supervisor, every poller, every agent CLI they start) went wherever the operator
-redirected it, and grew without bound: `~/.conductor-harness/verification-workers.log` reached 118 MB, and a fleet
+redirected it, and grew without bound: `~/.csf/logs/verification-workers.log` reached 118 MB, and a fleet
 running for days writes gigabytes. `workers/run_workers.sh` pipes its whole output through this, so the log is
 `WORKER_LOG_FILE` and never more than `WORKER_LOG_MAX_MB` (1024) plus `WORKER_LOG_KEEP` (3) older files beside it:
 `workers.log.1` is the newest of those, the oldest is deleted at the next roll.

@@ -6,7 +6,7 @@ to ``{name, email, authority}``. The console authenticates every steering write 
 author as ``human:<email>``; workers derive a directive's authority from its author, so a directive that
 merely *claims* ``authority: human`` without a registered human author ranks as an agent's.
 
-Registry: ``$SWARM_ACTORS_FILE`` (default ``~/.conductor-code/actors.json``)::
+Registry: ``$SWARM_ACTORS_FILE`` (default ``~/.csf/actors.json``)::
 
     {"tokens": {"<secret token>": {"name": "Alex", "email": "operator@example.org", "authority": "human",
                                    "phones": ["+14155550100"]}}}
@@ -23,15 +23,14 @@ import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from common import factory_db, factory_people
+from common import csf_home, factory_db, factory_people
 
-DEFAULT_PATH = os.path.join("~", ".conductor-code", "actors.json")
 _ACTIVE_TOKENS = """FROM factory_actor_tokens t WHERE coalesce(t.actor->>'authority','human') <> 'human'
     OR EXISTS (SELECT 1 FROM factory_people p WHERE p.author='human:' || (t.actor->>'email') AND p.enabled=1)"""
 
 
 def _path() -> str:
-    return os.path.expanduser(os.environ.get("SWARM_ACTORS_FILE") or DEFAULT_PATH)
+    return os.path.expanduser(os.environ.get("SWARM_ACTORS_FILE") or str(csf_home.home() / "actors.json"))
 
 
 def load() -> dict:

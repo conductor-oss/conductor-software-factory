@@ -381,7 +381,7 @@ Set on the worker process (not per task):
 | `CONDUCTOR_SKILLS` | Default `skills` for all tasks: `all` (unset), `none`, or names and GitHub links (comma-separated). |
 | `CONDUCTOR_SKILLS_<ROLE>` | A role's default skills when a run does not name that role (`CONDUCTOR_SKILLS_REVIEW`, ...): names, or JSON entries such as `[{"name": "conductor-dev:team-review", "required": true}]` (§15). |
 | `CONDUCTOR_SKILL_DIRS` | Extra skill folders (path-separated), read after the repository's and before the user's. |
-| `CONDUCTOR_SKILLS_HOME` | Where the copied skill folders live (default `~/.cache/conductor-harness/skills`). |
+| `CONDUCTOR_SKILLS_HOME` | Where the copied skill folders live (default `~/.csf/cache/skills`). |
 | `CODING_AGENT_SESSION_STORE_DIR` | Shared dir enabling cross-host resume (above). Unset ⇒ host-local sessions only. |
 | `ANTHROPIC_API_KEY` | Required — the SDK subprocess reads it from the environment. |
 
@@ -521,9 +521,9 @@ plus an `agent` field recording which ran.
   - **Off**: `run_workflow` (it ran Python with `run_command` denied), sub-agents (they would spend
     outside the harness's accounting), `schedule`, image generation, `ask_question` (nobody answers), and
     the web tools unless the task allows the web.
-  - **Settings**: `app_data_dir` is `~/.conductor-harness/antigravity/app`, so the person's own
+  - **Settings**: `app_data_dir` is `~/.csf/antigravity/app`, so the person's own
     Antigravity settings, skills and memories are never loaded; conversations are saved under
-    `~/.conductor-harness/antigravity/conversations`.
+    `~/.csf/antigravity/conversations`.
   - **Auth**: `ANTIGRAVITY_AUTH` = `key` (`GEMINI_API_KEY`, also read from `~/.gemini/.env`), `adc`
     (Vertex AI with `gcloud auth application-default login` or a service-account file in
     `GOOGLE_APPLICATION_CREDENTIALS`, plus `GOOGLE_CLOUD_PROJECT` — else gcloud's active project — and
@@ -675,7 +675,7 @@ layered sources, resolved in `coding_agent` (`common/templating.py`, choke point
    in the workflow JSON remains only as a safety net if a default file is ever missing.)
 
 Every override has a paired `*PromptTemplateSource` workflow input naming where the text came from
-(for example `user:~/.conductor-harness/templates/security.md`, `input:inline`, or
+(for example `user:~/.csf/templates/security.md`, `input:inline`, or
 `repo:<path>`). The worker does not trust that label to resolve content. It records the actual result
 as `output.promptTemplate` with `requestedSource`, `resolvedSource`, `templateKey`, and `sha256`.
 Typical resolved sources are `input:inline`, `repo:@.github/review.md`, `repo:.conductor/pr_review.md`,
@@ -758,7 +758,7 @@ each host. The worker keeps one list instead (`common/skills.py`):
 - **Where it looks**, the first skill of a name winning: the repository's `.agents/skills`,
   `.claude/skills`, `.codex/skills`, `.gemini/skills` (only when the session loads project settings:
   an untrusted repository's skills are as repo-controlled as its settings), then `CONDUCTOR_SKILL_DIRS`,
-  then the skills the harness installed from a link (`~/.conductor-harness/skills`), then
+  then the skills the harness installed from a link (`~/.csf/skills`), then
   `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`. A skill is a
   direct sub-folder holding `SKILL.md`; dot-folders (Codex's `.system`) are not read, since those skills
   drive one tool's own runtime (Codex's in-app browser, say).
@@ -843,7 +843,7 @@ each host. The worker keeps one list instead (`common/skills.py`):
   other: a decline closes it, and the lead decides, never the implementer.
 - **Installing from a link**: an entry that is a GitHub repository link (`https://github.com/owner/name`,
   optionally `/tree/<branch>/<folder>`) is fetched, and every skill it holds (each folder with a
-  `SKILL.md`) is installed in the harness's own folder, `~/.conductor-harness/skills/<name>`; the link
+  `SKILL.md`) is installed in the harness's own folder, `~/.csf/skills/<name>`; the link
   then stands for those names. The user's own skill folders are never written. The link is fetched each
   time a run names it, which is how an installed skill is brought up to date; a skill whose content has
   not changed is left as it is. Symbolic links in the fetched repository are not copied (one could
@@ -852,7 +852,7 @@ each host. The worker keeps one list instead (`common/skills.py`):
   what it installed in `skillsInstalled` (link, names, commit). Whoever may start a run may name a
   link, as they may already name the repository whose code the agents run.
 - **How**: the chosen skills are copied into a folder named by their content
-  (`~/.cache/conductor-harness/skills/<digest>`; `node_modules`, `.git` and virtualenvs left out, any
+  (`~/.csf/cache/skills/<digest>`; `node_modules`, `.git` and virtualenvs left out, any
   skill over 20 MB skipped and reported), so an agent never writes into the user's own skills and a
   changed skill is a new folder; a copy whose content no longer matches its name is rebuilt. The
   prompt lists each skill's name, description and `SKILL.md` path, for every backend the same way, and

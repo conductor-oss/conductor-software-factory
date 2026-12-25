@@ -78,7 +78,7 @@ re-issued the same work.
 2. **`swarm_permissions`** runs after the round's decision and settles each request, in order, by:
    1. **The run's own history:** a request decided earlier on the run is never asked again.
    2. **The repository's standing grants:** an approver chose "always allow in this repository" on an
-      earlier run. These are kept under `~/.conductor-harness/permissions/`.
+      earlier run. These are kept under `~/.csf/permissions/`.
    3. **The policy:**
       - **Allowed:** the repository's own files.
       - **Never:**

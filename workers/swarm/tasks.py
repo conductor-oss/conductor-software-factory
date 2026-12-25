@@ -98,7 +98,7 @@ AUTHOR_MIN_USD = 1.5
 ROUND_REVIEW_REPO = "*any repository*"
 # The architect's plan: the items, and the acceptance checks it decided on, each written afterwards by
 # its own author session (planning took 17+ minutes when one session also wrote every check).
-from common import stacks as _stacks_mod
+from common import csf_home, stacks as _stacks_mod
 
 _STACKS_FIELD = {"type": "array", "items": {"type": "string", "enum": _stacks_mod.ids()}}
 # The kind of product a run builds, in one word ("crm", "redis", "todo"): what its retrospective files the lessons of
@@ -2759,7 +2759,7 @@ LAST_MEASUREMENT = os.path.join(".cc-cache", "last-measurement.json")  # = measu
 
 
 def _measurements_dir() -> str:
-    return os.path.expanduser(os.environ.get("SWARM_MEASUREMENTS_DIR") or "~/.conductor-harness/measurements")
+    return os.path.expanduser(os.environ.get("SWARM_MEASUREMENTS_DIR") or str(csf_home.home() / "measurements"))
 
 
 def _measured_tree(tree: str) -> list[dict]:

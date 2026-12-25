@@ -24,6 +24,8 @@ import time
 
 from . import blackboard as bb
 
+from common import csf_home
+
 REQUEST_KIND, DECISION_KIND = "permission_request", "permission_decision"
 _DECIDING = threading.Lock()
 # `deploy`: a release asks to create or change things in the operator's cloud (common/deploy.py); only the harness
@@ -68,7 +70,7 @@ def request_id(kind: str, target: str) -> str:
 
 # ── standing grants, per repository ───────────────────────────────────────────────────────────────────────
 def _standing_path(repo_key: str) -> str:
-    home = os.path.expanduser(os.environ.get("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness"))
+    home = csf_home.home()
     name = "".join(c if c.isalnum() or c in "-_." else "_" for c in repo_key) or "repository"
     return os.path.join(home, "permissions", f"{name}.json")
 

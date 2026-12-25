@@ -1,8 +1,22 @@
 #!/usr/bin/env bash
 # Shared Conductor environment loading for every shell CLI entrypoint.
 
+prepare_csf_home() {
+  local script selected
+  script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prepare_home.py" || return
+  local interpreter=(python3)
+  if ! command -v python3 >/dev/null; then
+    interpreter=(uv run --no-project --python 3.13 python)
+  fi
+  selected=$("${interpreter[@]}" -I "${2:-$script}" "$1" "${3:-private}") || return
+  export CSF_HOME="$selected"
+}
+
 load_harness_environment() {
-  local env_file="$1"
+  if [[ -z ${CSF_HOME:-} || ${CODING_HARNESS_ENV_LOADED:-} != 1 ]]; then
+    prepare_csf_home "$(dirname "$1")" "${2:-}" || return
+  fi
+  local selected_home="$CSF_HOME" env_file="$CSF_HOME/.env"
   local had_server_url="${CONDUCTOR_SERVER_URL+x}"
   local had_auth_key="${CONDUCTOR_AUTH_KEY+x}"
   local had_auth_secret="${CONDUCTOR_AUTH_SECRET+x}"
@@ -23,6 +37,8 @@ load_harness_environment() {
     . "$env_file"
     set +a
   fi
+  # The location is selected before .env is read and must stay fixed across worker reloads.
+  export CSF_HOME="$selected_home"
   [ -z "$had_server_url" ] || export CONDUCTOR_SERVER_URL="$original_server_url"
   [ -z "$had_auth_key" ] || export CONDUCTOR_AUTH_KEY="$original_auth_key"
   [ -z "$had_auth_secret" ] || export CONDUCTOR_AUTH_SECRET="$original_auth_secret"

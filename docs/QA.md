@@ -237,7 +237,7 @@ started, and the proxy refuses any upstream that is not on this machine.
 | Chaos | the kit's process control and fault proxy; local only |
 | Performance | k6, else autocannon; wrk when a plan names it and it is installed |
 
-The harness installs what is missing into its own cache (`~/.cache/conductor-harness/`), never system-wide:
+The harness installs what is missing into its own cache (`~/.csf/cache/`), never system-wide:
 axe-core, pixelmatch, pngjs, fast-check and autocannon next to its Playwright, and, on a host with no k6,
 the k6 release binary for the platform (a pinned version, unpacked only when the archive's checksum is the
 one the release publishes). wrk needs a system build: when a plan names it and the host has none, an

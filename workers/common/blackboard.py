@@ -35,7 +35,7 @@ import uuid
 from collections import OrderedDict
 from functools import lru_cache
 
-from common import factory_db
+from common import csf_home, factory_db
 
 __all__ = [
     "configure",
@@ -81,7 +81,7 @@ def _default_dir() -> str:
         return dd()
     if isinstance(dd, str) and dd:
         return dd
-    return os.path.join(os.environ.get("STATE_DIR", "./state"), "blackboard")
+    return str(csf_home.state() / "blackboard")
 
 
 # ─────────────────────────── storage backends ───────────────────────────────

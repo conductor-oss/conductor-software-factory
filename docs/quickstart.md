@@ -15,7 +15,8 @@
 
 ## Start the stack
 
-The factory creates `~/.conductor-harness/factory.sqlite3` automatically. A single-machine
+The factory creates `~/.csf/factory.sqlite3` automatically. Use `~/.csf/.env` for optional
+settings or [set a different home](workers.md#factory-home) before launching. A single-machine
 install needs neither PostgreSQL nor Docker. If you already use the local PostgreSQL database
 `software_factory`, set `FACTORY_STORAGE=postgres` in `.env` to keep using it.
 See [storage options](workers.md#shared-postgres) for an existing DSN or distributed workers.

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import catalog
 from console import a2a_inputs
-from common import actors, factory_db, turn_history
+from common import actors, csf_home, factory_db, turn_history
 
 AGENTS = {"build": "swarm", "qa": "qa", "product": "product",
           "deploy": "deploy", "chores": "chore", "review": "pr_review"}
@@ -31,7 +31,7 @@ def _message_lock(key):
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
             yield
     else:
-        folder = Path(os.environ.get("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")).expanduser() / "a2a-locks"
+        folder = csf_home.home() / "a2a-locks"
         folder.mkdir(parents=True, exist_ok=True)
         with (folder / key[-2:]).open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

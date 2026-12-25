@@ -24,10 +24,12 @@ import shutil
 import tempfile
 from collections import deque
 
+from common import csf_home
+
 SPEC_DIR = os.path.join(".cc", "spec")
 LEGACY_SPEC_DIR = os.path.join("design", "spec")  # where runs before 2026-11-14 wrote it
 OUT_DIR = os.path.join(".cc", "conformance")
-TLA_HOME = os.environ.get("CONDUCTOR_TLA_HOME") or os.path.expanduser("~/.cache/conductor-harness/tla")
+TLA_HOME = os.environ.get("CONDUCTOR_TLA_HOME") or csf_home.cache("tla")
 TLA_JAR = os.path.join(TLA_HOME, "tla2tools.jar")
 TLA_URL = "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
 MAX_TRANSITIONS = 20000  # beyond this the bounds are too big to replay: the architect is asked to shrink them

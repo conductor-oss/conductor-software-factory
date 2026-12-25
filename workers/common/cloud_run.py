@@ -28,6 +28,8 @@ import time
 from . import check_execution
 from .exec import run as _exec_run
 
+from common import csf_home
+
 _CLASSES = (
     ("auth", r"reauthenticat|gcloud auth login|invalid_grant|problem refreshing your current auth tokens|"
              r"do not currently have an active account|Reauthentication required"),
@@ -66,7 +68,7 @@ def gcloud_path() -> str:
 
 
 def _home() -> str:
-    return os.path.join(os.path.expanduser(os.environ.get("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")), "deploy")
+    return os.path.join(csf_home.home(), "deploy")
 
 
 class Cloud:

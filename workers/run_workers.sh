@@ -59,7 +59,7 @@ DELAY=5
 # The fleet writes its own log, rolled at WORKER_LOG_MAX_MB (1 GB) with WORKER_LOG_KEEP older files, instead of
 # whatever the operator redirected it to growing without bound (one such file reached 118 MB in a few days).
 # WORKER_LOG_FILE=- keeps the old behaviour: output only on the terminal.
-WORKER_LOG_FILE="${WORKER_LOG_FILE:-$HOME/.conductor-harness/workers.log}"
+WORKER_LOG_FILE="${WORKER_LOG_FILE:-$CSF_HOME/logs/workers.log}"
 if [[ "$WORKER_LOG_FILE" != "-" ]]; then
   # The log writer echoes to a terminal only. Off a terminal it must not keep this script's own stdout: a successor
   # generation's stdout is its predecessor's log pipe, and a writer holding it kept that predecessor's writer from

@@ -39,6 +39,8 @@ from typing import Any
 from . import backend_auth, check_execution, local_model
 from .cost import price_usage
 
+from common import csf_home
+
 THINKING = {"minimal": "MINIMAL", "low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "EXTRA_HIGH",
             "max": "EXTRA_HIGH"}
 # A file tool's path argument, by tool (measured: create_file and edit_file both use TargetFile).
@@ -47,7 +49,7 @@ QUOTA_TEXT = "usage limit: the Antigravity quota is exhausted (QUOTA_EXHAUSTED);
 
 
 def home() -> str:
-    base = os.environ.get("CONDUCTOR_HARNESS_HOME") or os.path.expanduser("~/.conductor-harness")
+    base = str(csf_home.home())
     return os.path.join(base, "antigravity")
 
 

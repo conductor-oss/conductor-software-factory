@@ -19,6 +19,8 @@ import threading
 from . import browser_service
 from .exec import run
 
+from common import csf_home
+
 log = logging.getLogger("coding-harness.qa-tools")
 
 KIT = os.path.join(browser_service.HOME, "qa_kit.mjs")
@@ -30,7 +32,7 @@ NPM = {"functional": ("fast-check",), "chaos": ("fast-check",), "a11y": ("axe-co
 NEEDS_NODE = ("browser", "visual", "a11y", "chaos", "performance")
 # k6 for a host that has none: the release archive for this platform, checked against the checksum the
 # release publishes, unpacked into the harness's own cache. Never installed system-wide.
-TOOLS = os.path.expanduser("~/.cache/conductor-harness/tools")
+TOOLS = csf_home.cache("tools")
 K6_VERSION = "v2.4.0"
 K6_ARCHIVES = {
     ("Darwin", "arm64"): ("macos-arm64.zip", "5715745adf4e5ebc92965b26b7785e54e685a370466448cb587b383330a24f20"),

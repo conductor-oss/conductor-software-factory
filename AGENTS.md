@@ -52,7 +52,7 @@ Run from the repository root. Follow the [quick start](docs/quickstart.md) for p
 The console reads the page and environment at startup. Restart it after changing either when
 safe. Supervised workers with reload enabled hand off on changes to `workers/**` or
 `console/*.py`. They reread the environment while keeping the original server and credentials.
-Editing `.env` alone requires a safe fleet restart. See [Workers](docs/workers.md).
+Editing `$CSF_HOME/.env` (default `~/.csf/.env`) alone requires a safe fleet restart. See [Workers](docs/workers.md).
 
 ## Workflow contracts
 
@@ -158,6 +158,7 @@ and isolated environments. Use the project's pinned TypeScript compiler through 
 
 ### Storage
 
+- Resolve factory paths with `common.csf_home`. Keep configuration, logs, state and caches outside the checkout.
 - Default to local SQLite. Honor explicit `FACTORY_STORAGE` and select PostgreSQL automatically
   when a factory DSN is configured and storage is unset. For PostgreSQL resolve `FACTORY_PG_DSN`, then
   `SWARM_BLACKBOARD_PG_DSN`, then `postgresql://localhost/software_factory`. Report outages

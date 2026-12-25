@@ -8,7 +8,7 @@ review, judging, and summarizing can use different backends.
 ## Quick start
 
 The console creates one editable policy in the factory database on first use.
-Files mode uses `$CONDUCTOR_HARNESS_HOME/model-profiles/models.json`. Edit the policy under
+Files mode uses `$CSF_HOME/model-profiles/models.json`. Edit the policy under
 **Settings → Models**; a save is validated by the workers' own rules before it is written. **New profile** there
 makes a profile as a copy of one that exists (a name of letters, digits, dots, dashes and underscores): change its
 roles, then save.

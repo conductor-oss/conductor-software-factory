@@ -42,7 +42,7 @@ except Exception:  # noqa: BLE001 - allow running as a plain script
 
 
 def _bb_dir(blackboard_dir: str | None) -> str:
-    return blackboard_dir or os.environ.get("SWARM_BLACKBOARD_DIR") or str(_WORKERS / "state" / "blackboard")
+    return blackboard_dir or board_mod._default_blackboard_dir()
 
 
 # ─────────────────────────────── data (read) ──────────────────────────────────
@@ -3451,7 +3451,7 @@ def ship_run(run: str, how: str, *, author: str, set_aside: bool = False, into: 
 
 
 # ─────────────────────────────── settings: model policy and built-in prompts ────
-# The user's model policy (~/.conductor-harness/model-profiles/models.json) chooses the agent and model
+# The user's model policy (in the factory database or the offline models.json) chooses the agent and model
 # for every role of every run the console starts; the built-in prompts are listed read-only.
 def _module(name: str):
     """A module of the console package (they use package-relative imports, so never import them bare)."""

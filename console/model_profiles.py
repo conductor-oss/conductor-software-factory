@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from common import factory_db
+from common import csf_home, factory_db
 
 
 class ProfileError(ValueError):
@@ -38,7 +38,7 @@ def _hash(value: Any) -> str:
 
 
 def profile_root() -> Path:
-    return Path(os.environ.get("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")).expanduser() / "model-profiles"
+    return csf_home.home() / "model-profiles"
 
 
 def bootstrap_profiles(root: Path | None = None) -> Path:

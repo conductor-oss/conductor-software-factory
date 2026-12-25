@@ -20,9 +20,11 @@ import os
 import tempfile
 import time
 
+from common import csf_home
+
 
 def home() -> str:
-    return os.path.expanduser(os.environ.get("SWARM_MEMO_DIR") or "~/.conductor-harness/memo")
+    return os.path.expanduser(os.environ.get("SWARM_MEMO_DIR") or str(csf_home.home() / "memo"))
 
 
 def key(*parts) -> str:

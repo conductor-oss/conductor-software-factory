@@ -46,7 +46,12 @@ cd conductor-software-factory
 registers the workflows, and starts **both** the console and your hostname-pinned workers.
 Leave that terminal running. Ctrl-C stops the console and workers it launched. Conductor stays running.
 
-**Factory storage defaults to SQLite** at `~/.conductor-harness/factory.sqlite3`. Python includes SQLite.
+**Your factory home is `~/.csf/`.** The launcher creates it on first use. To configure the factory,
+edit `~/.csf/.env` using [the example](.env.example). Export `CSF_HOME` before launch to
+choose another absolute directory. See [home and migration](docs/workers.md#factory-home)
+for existing installations.
+
+**Factory storage defaults to SQLite** at `~/.csf/factory.sqlite3`. Python includes SQLite.
 For multiple machines, use [shared PostgreSQL](docs/workers.md#shared-postgres).
 
 **Upgrading from the previous local PostgreSQL default?** Set `FACTORY_STORAGE=postgres` in
@@ -143,8 +148,8 @@ hear when a run ends. [docs/WHATSAPP.md](docs/WHATSAPP.md) has the setup.
 | Models | bundled `standard` profile | **Settings → Models** in the console picks the backend and model per role. |
 
 Every input and default is in [`docs/workflow-inputs.md`](docs/workflow-inputs.md). Environment
-settings (server URL, credentials, worker tuning) are documented in [`.env.example`](.env.example);
-copy it to `.env`, which `./run.sh` loads.
+settings (server URL, credentials, worker tuning) are documented in [`.env.example`](.env.example).
+Add the settings you need to `~/.csf/.env`, which `./run.sh` loads.
 
 ## How it works
 
@@ -173,7 +178,7 @@ until it finishes, someone stops it, or it reaches its spend ceiling.
 | Symptom | Fix |
 |---|---|
 | A run sits at its first step | The workers aren't running: start `./run.sh` (or `make workers`). |
-| Where the workers' log is | `~/.conductor-harness/workers.log` (`WORKER_LOG_FILE`). It rolls over at 1 GB (`WORKER_LOG_MAX_MB`), keeping three older files, `workers.log.1` the newest (`WORKER_LOG_KEEP`). |
+| Where the workers' log is | `~/.csf/logs/workers.log` (`WORKER_LOG_FILE`). It rolls over at 1 GB (`WORKER_LOG_MAX_MB`), keeping three older files, `workers.log.1` the newest (`WORKER_LOG_KEEP`). |
 | "workflow not found" | Register the definitions: `make register`. |
 | An agent step fails on credentials or a model | `make auth` shows each backend's credential; check **Settings → Models** names a model your account can use. |
 | Conductor reports `SQLITE_BUSY` on a wide run | Set `CONDUCTOR_BACKEND=postgres` in `.env` and rerun `./run.sh` (needs Docker). |

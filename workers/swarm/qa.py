@@ -34,6 +34,8 @@ from common import check_execution, git, qa, qa_live
 from common.results import fail, ok
 from swarm import qa_runs, qa_scope
 
+from common import csf_home
+
 PLAN_KIND, MEASURE_KIND, DECIDE_KIND = "qa_plan", "qa_measure", "qa_round"
 STALL_AFTER_S = 300
 RUNNER_REL = os.path.join(".cc-cache", "bin", "qa-run")
@@ -46,7 +48,7 @@ BASE_FILE = os.path.join(".cc-cache", "qa-base.json")
 IMPORT_FILE = os.path.join(".cc-cache", "qa-import.json")
 PENDING_EVIDENCE = os.path.join(".cc-cache", "qa-evidence")
 PENDING_BASELINES = os.path.join(".cc-cache", "qa-baselines-new")
-LOAD_LOCK = os.path.expanduser("~/.cache/conductor-harness/qa/load.lock")
+LOAD_LOCK = csf_home.cache("qa/load.lock")
 MAX_BASELINE_BYTES = 20 * 1024 * 1024
 FINISH_KIND = "qa_finish"  # a person asked the run to finish with the round it is in (console: Finish after this round)
 TARGET_RUNS = 1  # a deployed target is read once, like every test (RUNS_PER_NEW_TEST)
@@ -317,7 +319,7 @@ def build_base(work: str, commit: str, prepare: list[str], env: dict) -> str:
     return problem
 
 
-SNAPSHOTS = os.path.join(os.path.expanduser("~"), ".cache", "conductor-harness", "qa", "snapshots")
+SNAPSHOTS = csf_home.cache("qa/snapshots")
 READY_MARK = ".qa-snapshot-ready"
 SNAPSHOT_DAYS = 7
 

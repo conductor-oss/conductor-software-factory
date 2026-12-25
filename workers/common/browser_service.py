@@ -7,7 +7,7 @@ mismatch goes away when the browser is a service: Playwright's browser server ru
 sandbox allows loopback, and the scenario connects instead of launching. Every session and every check
 run gets ``PLAYWRIGHT_MODULE`` (the Playwright library to import) and ``PLAYWRIGHT_WS_ENDPOINT`` (the
 server) in its environment, so the implementer runs the scenario itself like any other command.
-Installed once per host under ``~/.cache/conductor-harness/playwright``; one server process per host,
+Installed once per host under ``~/.csf/cache/playwright``; one server process per host,
 started by whichever worker first needs it and reused while it lives.
 """
 from __future__ import annotations
@@ -23,7 +23,9 @@ from urllib.parse import urlparse
 from . import check_execution
 from .exec import run
 
-HOME = os.environ.get("CONDUCTOR_PLAYWRIGHT_HOME") or os.path.expanduser("~/.cache/conductor-harness/playwright")
+from common import csf_home
+
+HOME = os.environ.get("CONDUCTOR_PLAYWRIGHT_HOME") or csf_home.cache("playwright")
 MODULE = os.path.join(HOME, "node_modules", "playwright")
 STATE = os.path.join(HOME, "server.json")
 # The scenario helper (browser_scenario.mjs) lives beside Playwright so the sandbox can read it: it owns

@@ -20,7 +20,7 @@ a payload limit, a retrospective) stays on the earlier run's machine.
 
 ## Settings
 
-Set these in `.env` on each machine (`.env.example` lists them):
+Set these in `~/.csf/.env` on each machine (`.env.example` lists them):
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Set these in `.env` on each machine (`.env.example` lists them):
 | `WORKER_DOMAINS` | `on` | Controls this process only. |
 | `WORKER_DRAIN_SHARED` | `off` | Legacy opt-in for a mixed fleet via `make workers`. |
 | `FACTORY_STORAGE` | `sqlite` unless a PostgreSQL DSN is configured | Use `postgres` across machines or `files` for offline evaluation. |
-| `CONDUCTOR_HARNESS_HOME` | `~/.conductor-harness` | Absolute path shared by local workers and console. Holds `factory.sqlite3`. |
+| `CSF_HOME` | `~/.csf` | Absolute path shared by local workers and console. Holds `factory.sqlite3`. |
 | `FACTORY_PG_DSN` | unset | Shared factory database, including boards. `SWARM_BLACKBOARD_PG_DSN` is a legacy alias. |
 | `SWARM_LEARNINGS_PG_DSN` | the run board's store | Optional separate database for learnings. |
 
@@ -61,7 +61,7 @@ launcher atomically so parallel sessions always see a complete file.
 
 A build uses the profile of the OS account running the selected worker. On a personal worker such as `workstation`, configure Gradle and Maven as you would when building from that account's terminal.
 
-- **Gradle** reads `gradle.properties` and initialization scripts from `$GRADLE_USER_HOME` (default `~/.gradle`). For a GitHub Packages build using `project.findProperty("gpr.user")` and `project.findProperty("gpr.key")`, those exact property names belong in that file. The factory links this configuration into a private Gradle home under `~/.cache/conductor-harness/gradle-homes/`. Downloaded dependencies and build caches stay in the run's `.cc-cache/gradle/`.
+- **Gradle** reads `gradle.properties` and initialization scripts from `$GRADLE_USER_HOME` (default `~/.gradle`). For a GitHub Packages build using `project.findProperty("gpr.user")` and `project.findProperty("gpr.key")`, those exact property names belong in that file. The factory links this configuration into a private Gradle home under `~/.csf/cache/gradle-homes/`. Downloaded dependencies and build caches stay in the run's `.cc-cache/gradle/`.
 - **Maven** reads the account's `~/.m2/settings.xml`, including server credentials and mirrors. Match the server ID to the repository ID in the POM. If the settings reference environment variables, such as `${env.GITHUB_TOKEN}`, set them in the worker's launch environment. The per-run local repository is `.cc-cache/m2/`.
 - Workers using shared queues use per-run JVM tool homes.
 
@@ -123,10 +123,35 @@ When the run's worker is offline, the console answers at once ("The worker beta 
 When the console is on the run's own machine (its `WORKER_DOMAIN` is the run's domain), it calls the functions
 directly, as it always has. **Open** (open a file in a local app) is shown only there.
 
+## Factory home
+
+The console and workers on one machine should use the same home. The default is `~/.csf`.
+Export `CSF_HOME` in the calling shell or service before launching. An exported
+`CONDUCTOR_HARNESS_HOME` remains a legacy alias when `CSF_HOME` is unset.
+Use an absolute path owned by the service account with mode `0700`.
+
+| Path under the home | Contents |
+| --- | --- |
+| `.env` | Optional trusted shell settings. Use mode `0600` and keep secrets out of Git. |
+| `factory.sqlite3` | SQLite database, including the run boards and model policy |
+| `logs/` | Rolling worker logs |
+| `state/` | File-backed state, including the offline board |
+| `skills/`, `memo/`, `deploy/` | Installed skills, local memory and deployment data |
+| `cache/` | Rebuildable tools, browsers, device services and QA files |
+
+**Upgrade while workers and consoles are stopped.** On the first default launch from your
+existing checkout, the launcher copies missing files from the checkout's `.env` and
+`workers/state/`, the former `~/.conductor-harness/` data directories and local actor registry.
+It takes a SQLite backup including committed WAL data. It skips symlinks, leaves source files
+intact and records completion in `.migrated-v1`. Review the new `.env` for old absolute paths.
+Future launches read the home copy. A separate custom home starts independently.
+Rebuildable caches are created on demand. Provider credentials, the Conductor CLI and
+project-specific files stay in their own locations.
+
 ## Shared Postgres
 
 On one machine, SQLite keeps boards, artifacts, learnings, identities, API key digests, model settings,
-usage and A2A turns in `$CONDUCTOR_HARNESS_HOME/factory.sqlite3`. Keep that directory on local disk.
+usage and A2A turns in `$CSF_HOME/factory.sqlite3`. Keep that directory on local disk.
 
 For multiple machines, set `FACTORY_PG_DSN` to the same PostgreSQL database everywhere.
 An explicit `FACTORY_STORAGE` takes precedence. With `FACTORY_STORAGE=postgres` and no DSN,

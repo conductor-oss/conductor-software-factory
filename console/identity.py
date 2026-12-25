@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import actors, factory_db
+from common import actors, csf_home, factory_db
 
 
 def digest(value):
@@ -74,7 +74,7 @@ class LocalOperator(ApiKeys):
         elif factory_db.backend() == "sqlite":
             self.store = SimpleNamespace(filename=factory_db.sqlite_path())
         else:
-            folder = Path(os.getenv("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")).expanduser()
+            folder = csf_home.home()
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             path = folder / "a2a.db"
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))

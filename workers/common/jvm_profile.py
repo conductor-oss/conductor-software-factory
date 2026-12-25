@@ -5,6 +5,8 @@ from pathlib import Path
 
 from . import worker_domain
 
+from common import csf_home
+
 
 def uses_host_profile() -> bool:
     from common.worker_policy import policy
@@ -24,7 +26,7 @@ def gradle_home(tree: str) -> str:
     # Put its native configuration links outside the checkout; docker build contexts and archives
     # of the project must never contain links to the worker account's credentials.
     key = hashlib.sha256(os.fsencode(str(cache)) + b"\0" + os.fsencode(str(profile))).hexdigest()
-    home = Path.home() / ".cache" / "conductor-harness" / "gradle-homes" / key
+    home = csf_home.home() / "cache" / "gradle-homes" / key
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     for name in (*configs, "caches", "daemon", "native", "wrapper", "jdks", "workers", ".tmp",

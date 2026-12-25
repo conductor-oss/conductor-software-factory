@@ -2,7 +2,8 @@
 import os
 import sqlite3
 from contextlib import closing, contextmanager
-from pathlib import Path
+
+from common import csf_home
 
 
 def _configured_dsn():
@@ -24,10 +25,7 @@ def dsn():
 
 
 def sqlite_path():
-    home = Path(os.getenv("CONDUCTOR_HARNESS_HOME") or "~/.conductor-harness").expanduser()
-    if not home.is_absolute():
-        raise ValueError("Use an absolute CONDUCTOR_HARNESS_HOME so workers and console share storage")
-    return home / "factory.sqlite3"
+    return csf_home.home() / "factory.sqlite3"
 
 
 @contextmanager
