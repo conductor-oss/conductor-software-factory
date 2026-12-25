@@ -31,7 +31,7 @@ Open the web URL. There is nothing to set up: with no `DATABASE_URL` the API kee
 `.run/web.log`. The ports are `API_PORT` (18100) and `WEB_PORT` (18120); set them in the environment or in `.env`
 (`cp .env.example .env`). The web server forwards `/api` to the API, so the page calls it on its own origin.
 
-**PostgreSQL:** set `DATABASE_URL=postgres://user:pass@host:port/db?sslmode=disable` and run `./start.sh`; the same
+**PostgreSQL:** set `DATABASE_URL=postgres://user@host:port/db?sslmode=disable` and run `./start.sh`; the same
 migrations apply. `docker compose up --build` runs the whole app (web on nginx, the API, PostgreSQL 16) on the host
 ports `WEB_PORT`, `API_PORT` and `DB_PORT` (18432; never 5432).
 
@@ -60,3 +60,10 @@ file in `api/internal/store/migrations`: `0002_name.sql` when the SQL is the sam
 
     docker build -t app-api api    # the API: distroless, non-root; SQLite in /data unless DATABASE_URL is set
     docker build -t app-web web    # the front end: the static build on nginx-unprivileged, non-root
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

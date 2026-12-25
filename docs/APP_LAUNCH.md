@@ -24,7 +24,7 @@ remove its scripts and container files. Build acceptance checks cover the reques
   developer's machine already uses: 3000, 3001, 4200, 5000, 5001, 5173, 5432, 6379, 7001, 8000, 8080, 8085, 8888,
   9000, 9090 and the rest of `BUSY_PORTS` (Grafana, Postgres, Tomcat, Prometheus, Redis, Kafka, dev servers).
   Inside a container a part may listen on its usual port; what compose maps on the host is a variable from the band
-  (`"${DB_PORT:-18432}:5432"`).
+  (`"127.0.0.1:${DB_PORT:-18432}:5432"`). Only the local host needs access to a scaffold database.
 - **Docker.** A multi-stage, non-root `Dockerfile` per part that runs (one at the root for an app of one part).
   With more than one part, a `docker-compose.yml` runs every part with its database: `docker compose up` works with
   no edits.

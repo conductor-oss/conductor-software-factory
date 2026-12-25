@@ -70,10 +70,10 @@ def is_local(endpoint) -> bool:
 
 def url(host: str | None = None) -> str:
     """The server's address, without a trailing ``/v1``: each SDK adds the path its wire format has. ``host`` is what
-    the tier names (docs/model-profiles.md, "Local models"): a name or address (``spark``), with a port when it is not
+    the tier names (docs/model-profiles.md, "Local models"): a name or address (``model-box``), with a port when it is not
     Ollama's (``gpu-box:8000``), or a whole URL, taken as written (``https://models.internal``). None is this
     machine. The address was one setting of the whole fleet's, read from its environment, until 2026-12-12: a profile
-    made for the host ``spark`` asked this machine's server for a model only ``spark`` had, and pointing the fleet
+    made for the host ``model-box`` asked this machine's server for a model only ``model-box`` had, and pointing the fleet
     there took an ``.env`` and a restart."""
     given = str(host or "").strip().rstrip("/")
     if given.endswith("/v1"):
@@ -94,7 +94,7 @@ def host_problem(host) -> str:
     if host in (None, ""):
         return ""
     wrong = (f"{host!r} is not a local model server's address: give a host name or address, with a port when it is "
-             f"not Ollama's {DEFAULT_PORT} (spark, gpu-box:8000), or an http(s) URL")
+             f"not Ollama's {DEFAULT_PORT} (model-box, gpu-box:8000), or an http(s) URL")
     if not isinstance(host, str) or not host.strip() or any(c.isspace() for c in host.strip()):
         return wrong
     try:

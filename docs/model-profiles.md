@@ -127,8 +127,8 @@ the server's `host` when it is not this machine:
   "profiles": {
     "local": {
       "roles": {
-        "plan":   {"tiers": [{"agent": "claude", "model": "qwen3.8:27b", "endpoint": "local", "host": "spark", "effort": "high"}]},
-        "code":   {"tiers": [{"agent": "claude", "model": "qwen3.8:27b", "endpoint": "local", "host": "spark"},
+        "plan":   {"tiers": [{"agent": "claude", "model": "qwen3.8:27b", "endpoint": "local", "host": "model-box", "effort": "high"}]},
+        "code":   {"tiers": [{"agent": "claude", "model": "qwen3.8:27b", "endpoint": "local", "host": "model-box"},
                              {"agent": "claude", "model": "claude-sonnet-5"}]},
         "review": {"tiers": [{"agent": "codex", "model": "qwen3.8:27b-mlx", "endpoint": "local"}]}
       }
@@ -140,15 +140,15 @@ the server's `host` when it is not this machine:
 In the console it is the **Served by** choice on each tier under **Settings → Models**; a tier served by a local
 server has a **Server host** line under it.
 
-**The host is the tier's.** `host` says which server: a name or address (`spark`, `192.168.1.20`), with a port
+**The host is the tier's.** `host` says which server: a name or address (`model-box`, `192.168.1.20`), with a port
 when it is not Ollama's 11434 (`gpu-box:8000` for vLLM), or a whole URL (`https://models.internal`). No `host` is
-this machine, `localhost`, on Ollama's port. In the example, `plan` and `code` run on the host `spark` and `review`
+this machine, `localhost`, on Ollama's port. In the example, `plan` and `code` run on the host `model-box` and `review`
 on the worker's own machine. The run carries the host with its policy, so every worker of a fleet sends a tier's
 sessions to the same server, and a change takes effect on the next run with no restart. Only the run's own policy
 names a host: a `host` in a repository's `.conductor-code/models.json` is refused, because that file is written by
 whoever writes the repository and would send a run's prompts, its code and the local server's key where it says.
-The address was one setting of the fleet's environment until 2026-12-12: a profile made for `spark` asked this
-machine's server for a model only `spark` had.
+The address was one setting of the fleet's environment until 2026-12-12: a profile made for `model-box` asked this
+machine's server for a model only `model-box` had.
 
 **The agent is the same SDK either way.** `agent` still names what drives the session: the Claude Agent SDK, the
 Codex SDK or the Antigravity SDK, with the same sandbox, tools, write boundary, turn limit, skills, resume and result

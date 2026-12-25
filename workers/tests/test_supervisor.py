@@ -19,7 +19,7 @@ def test_settings_are_checked_and_each_save_is_what_the_next_check_reads(board):
     assert sv.config()["enabled"] is False and sv.config()["model"] == "claude-opus-5-5"
     assert sv.save({"enabled": True, "everyMinutes": "1", "model": "claude-sonnet-5-5", "persona": "Chase timelines."}, by="human:a@b")["ok"]
     out = sv.save_preferences({"imessage": "+1 415 555 0101\nana@example.com",
-                   "slack": [{"name": "#builds", "url": "https://hooks.slack.com/services/T0/B0/xyz"}]}, by="human:a@b")
+                   "slack": [{"name": "#builds", "url": "https://hooks.slack.com/services/example/xyz"}]}, by="human:a@b")
     assert out["ok"]
     cfg = sv.config()
     assert (cfg["everyMinutes"], cfg["model"], cfg["persona"]) == (1, "claude-sonnet-5-5", "Chase timelines.")
@@ -27,7 +27,7 @@ def test_settings_are_checked_and_each_save_is_what_the_next_check_reads(board):
     cfg = sv.preferences("human:a@b")
     assert cfg["imessage"] == ["+1 415 555 0101", "ana@example.com"]
     # The page never sees a saved webhook URL; a row sent back without one keeps it.
-    assert sv.public(cfg)["slack"] == [{"name": "#builds", "hint": "…B0/xyz"}]
+    assert sv.public(cfg)["slack"] == [{"name": "#builds", "hint": "…le/xyz"}]
     assert sv.save_preferences({"slack": [{"name": "#builds", "url": ""}]}, by="human:a@b")["ok"]
     assert sv.preferences("human:a@b")["slack"][0]["url"].endswith("/xyz")
     assert sv.preferences("human:another")["slack"] == []

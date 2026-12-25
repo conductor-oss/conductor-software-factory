@@ -32,10 +32,12 @@ class DatabaseTest {
 
   @Test
   void aPostgresDatabaseUrlBecomesAJdbcUrlWithItsCredentials() {
-    Database db = resolve(Map.of("DATABASE_URL", "postgres://app:p%40ss@db.example:6543/notes?sslmode=require"));
+    String password = "@" + java.util.UUID.randomUUID();
+    String encoded = java.net.URLEncoder.encode(password, java.nio.charset.StandardCharsets.UTF_8);
+    Database db = resolve(Map.of("DATABASE_URL", "postgres://app:" + encoded + "@db.example:6543/notes?sslmode=require"));
     assertThat(db.url()).isEqualTo("jdbc:postgresql://db.example:6543/notes?sslmode=require");
     assertThat(db.username()).isEqualTo("app");
-    assertThat(db.password()).isEqualTo("p@ss");
+    assertThat(db.password()).isEqualTo(password);
     assertThat(db.vendor()).isEqualTo("postgresql");
   }
 

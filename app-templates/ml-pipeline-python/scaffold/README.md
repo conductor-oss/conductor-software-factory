@@ -56,7 +56,7 @@ workers (`.run/workers.log`); unset, it says so and runs locally only.
 
 ### PostgreSQL
 
-Set `DATABASE_URL=postgres://user:password@host:port/db` and MLflow keeps its runs and registry there (through
+Set `DATABASE_URL=postgres://user@host:port/db` and MLflow keeps its runs and registry there (through
 psycopg2; MLflow creates its tables on first use). `scripts/with-postgres.sh <command>` runs a command against a
 throwaway PostgreSQL in Docker (`postgres:16.11`) on a free host port, never 5432. `MLFLOW_TRACKING_URI` names an
 MLflow server instead and wins over both.

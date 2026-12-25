@@ -33,7 +33,7 @@ No setup: with no `DATABASE_URL` the data is SQLite at `$DATA_DIR/app.db` (`.run
 on the first start (the HTTP process applies `src/database/migrations` before it listens). The API listens on
 `API_PORT` (18190); `./start.sh` reads `.env` when there is one (`cp .env.example .env`). Logs are in `.run/api.log`.
 
-PostgreSQL instead: `DATABASE_URL=postgres://app:app@127.0.0.1:18432/app ./start.sh`, or everything in Docker:
+PostgreSQL instead: `DATABASE_URL=postgres://app:${POSTGRES_PASSWORD}@127.0.0.1:18432/app ./start.sh`, or everything in Docker:
 
 ```sh
 docker compose up --build       # the API on API_PORT (18190) and PostgreSQL on DB_PORT (18432), no edits
@@ -90,3 +90,10 @@ Every setting is an environment variable, validated at start against `src/config
   `test/unit` and `test/db`.
 - Anything long-running, retried or scheduled: a workflow in `workflows/`, its task definitions in
   `workflows/tasks/`, its worker in `src/workflows/` (added to `workers`), started through `WorkflowStarter`.
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

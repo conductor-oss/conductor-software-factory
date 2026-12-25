@@ -13,7 +13,7 @@ import java.util.function.UnaryOperator;
  * Which database the service uses, from the environment:
  *
  * <ul>
- *   <li>{@code DATABASE_URL} when set: {@code postgres://user:password@host:5432/db} (what docker compose and most
+ *   <li>{@code DATABASE_URL} when set: {@code postgres://user@host:5432/db} (what docker compose and most
  *       hosts give), or a {@code jdbc:} URL;
  *   <li>else {@code SPRING_DATASOURCE_URL}, a {@code jdbc:} URL, with {@code DATABASE_USER} and
  *       {@code DATABASE_PASSWORD};
@@ -45,7 +45,7 @@ public record Database(String url, String username, String password) {
         return postgres(databaseUrl, user, password);
       }
       throw new IllegalArgumentException(
-          "DATABASE_URL must be a postgres://user:password@host:port/db URL or a jdbc: URL");
+          "DATABASE_URL must be a postgres://user@host:port/db URL or a jdbc: URL");
     }
     String jdbcUrl = blankToNull(env.apply("SPRING_DATASOURCE_URL"));
     if (jdbcUrl != null) {

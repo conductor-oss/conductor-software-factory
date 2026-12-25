@@ -18,7 +18,7 @@ def env(name: str, default: str | None = None) -> str:
 
 def database(url: str, data_dir: Path) -> dict[str, object]:
     """Django's database settings. DATABASE_URL empty: SQLite in data_dir/app.db (created by `migrate` on first
-    start, no setup). sqlite:///<path>: that SQLite file. postgres://user:password@host:port/name: PostgreSQL."""
+    start, no setup). sqlite:///<path>: that SQLite file. postgres://user@host:port/name: PostgreSQL."""
     if not url:
         return {"ENGINE": "django.db.backends.sqlite3", "NAME": data_dir / "app.db"}
     parts = urlsplit(url)

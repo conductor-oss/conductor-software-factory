@@ -26,7 +26,7 @@ There is nothing to set up: with no `DATABASE_URL` the data is SQLite at `$DATA_
 created and migrated on first start. The log is `.run/api.log`. Set the ports in the environment or in `.env`
 (`cp .env.example .env`).
 
-**PostgreSQL:** set `DATABASE_URL=postgres://user:pass@host:port/db?sslmode=disable` and run `./start.sh`; the same
+**PostgreSQL:** set `DATABASE_URL=postgres://user@host:port/db?sslmode=disable` and run `./start.sh`; the same
 migrations apply. `docker compose up --build` runs the service with PostgreSQL 16 on the host ports `GRPC_PORT`,
 `HTTP_PORT` and `DB_PORT` (18432; never 5432).
 
@@ -46,3 +46,10 @@ Every setting is an environment variable, listed in `.env.example`. A migration 
 ## Build an image
 
     docker build -t app .   # non-root, distroless; SQLite in /data unless DATABASE_URL is set
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

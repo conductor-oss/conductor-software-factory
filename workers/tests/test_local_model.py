@@ -87,7 +87,7 @@ def test_a_tasks_own_model_is_a_providers_and_is_never_asked_of_the_local_server
     inputs = {"modelPolicy": policy(local_tier("codex"), role="judge"), "modelProfile": "p"}
     tier, _ = select_role_tier({**inputs, "model": "claude-opus-5-5"}, role="judge")
     assert (tier["agent"], tier["model"], tier.get("endpoint")) == ("claude", "claude-opus-5-5", None)
-    hosted = {"modelPolicy": policy(local_tier("codex", host="spark"), role="judge"), "modelProfile": "p"}
+    hosted = {"modelPolicy": policy(local_tier("codex", host="model-box"), role="judge"), "modelProfile": "p"}
     tier, _ = select_role_tier({**hosted, "model": "claude-opus-5-5"}, role="judge")
     assert "host" not in tier and "endpoint" not in tier                              # a provider's model has no host
     tier, _ = select_role_tier({**inputs, "model": "qwen3.8:27b"}, role="judge")      # the tier's own model: local
@@ -97,17 +97,17 @@ def test_a_tasks_own_model_is_a_providers_and_is_never_asked_of_the_local_server
 
 
 def test_a_local_tier_names_its_servers_host_and_keeps_it_when_the_run_resolves_it():
-    tier, resolved = select_role_tier({"modelPolicy": policy(local_tier(host="spark"), local_tier()),
+    tier, resolved = select_role_tier({"modelPolicy": policy(local_tier(host="model-box"), local_tier()),
                                        "modelProfile": "p"}, role="code")
-    assert (tier["endpoint"], tier["host"]) == ("local", "spark")
-    assert [t.get("host") for t in resolved["roles"]["code"]["tiers"]] == ["spark", None]   # each tier its own server
+    assert (tier["endpoint"], tier["host"]) == ("local", "model-box")
+    assert [t.get("host") for t in resolved["roles"]["code"]["tiers"]] == ["model-box", None]   # each tier its own server
     validate_policy(policy(local_tier(host="gpu-box:8000"), local_tier(host="https://models.internal")))
 
 
 def test_a_host_is_refused_on_a_tier_a_provider_serves_and_when_it_is_no_address():
     with pytest.raises(ModelPolicyError, match='only a tier with "endpoint": "local"'):
-        validate_policy(policy({"agent": "claude", "model": "claude-sonnet-5-5", "host": "spark"}))
-    for wrong in ("two words", "user:secret@spark", "spark/v2", "ftp://spark", "spark:port", 7):
+        validate_policy(policy({"agent": "claude", "model": "claude-sonnet-5-5", "host": "model-box"}))
+    for wrong in ("two words", "user:secret@model-box", "model-box/v2", "ftp://model-box", "model-box:port", 7):
         with pytest.raises(ModelPolicyError, match="not a local model server's address"):
             validate_policy(policy(local_tier(host=wrong)))
 
@@ -124,9 +124,9 @@ def test_a_repositorys_own_policy_may_choose_a_local_model_and_never_its_host(tm
     resolved = resolve_model_policy({"modelProfile": "p"}, worktree=str(tmp_path))
     assert resolved["roles"]["code"]["tiers"][0]["endpoint"] == "local"
     # the run's own policy (Settings → Models, snapshotted into the run) names the host
-    resolved = resolve_model_policy({"modelProfile": "p", "modelPolicy": policy(local_tier(host="spark"))},
+    resolved = resolve_model_policy({"modelProfile": "p", "modelPolicy": policy(local_tier(host="model-box"))},
                                     worktree=str(tmp_path))
-    assert resolved["roles"]["code"]["tiers"][0]["host"] == "spark"
+    assert resolved["roles"]["code"]["tiers"][0]["host"] == "model-box"
 
 
 def test_the_endpoint_is_the_exact_word_every_reader_compares():
@@ -154,11 +154,11 @@ def test_a_cloud_model_that_takes_over_from_a_local_one_is_not_sent_to_the_local
 
 def test_a_session_that_moves_to_another_tier_goes_to_that_tiers_server():
     from coding_agent import tasks
-    on_spark, here = local_tier(host="spark"), local_tier(model="qwen3.8:27b-mlx")
-    resolution = {"roles": {"code": {"tiers": [on_spark, here, {"agent": "claude", "model": "claude-sonnet-5-5"}]}}}
-    others = tasks._other_models(resolution, "code", on_spark)
+    on_remote, here = local_tier(host="model-box"), local_tier(model="qwen3.8:27b-mlx")
+    resolution = {"roles": {"code": {"tiers": [on_remote, here, {"agent": "claude", "model": "claude-sonnet-5-5"}]}}}
+    others = tasks._other_models(resolution, "code", on_remote)
     assert [(t["model"], t.get("endpoint"), t.get("host")) for t in others] == [
-        ("qwen3.8:27b-mlx", "local", None), ("claude-sonnet-5-5", None, None)]     # spark's host went with spark's tier
+        ("qwen3.8:27b-mlx", "local", None), ("claude-sonnet-5-5", None, None)]     # model-box's host went with model-box's tier
 
 
 def test_a_sub_agent_skill_keeps_a_local_tier_on_its_model_under_claude():
@@ -166,7 +166,7 @@ def test_a_sub_agent_skill_keeps_a_local_tier_on_its_model_under_claude():
     resolution = {"roles": {"review": {"tiers": [{"agent": "claude", "model": "claude-opus-5-5"}]}}}
     moved = tasks.claude_tier(resolution, "review", local_tier("codex"))
     assert (moved["agent"], moved["model"], moved["endpoint"]) == ("claude", "qwen3.8:27b", "local")
-    assert tasks.claude_tier(resolution, "review", local_tier("codex", host="spark"))["host"] == "spark"
+    assert tasks.claude_tier(resolution, "review", local_tier("codex", host="model-box"))["host"] == "model-box"
     cloud = tasks.claude_tier(resolution, "review", {"agent": "codex", "model": "gpt-5.6-terra"})
     assert (cloud["agent"], cloud["model"], cloud.get("endpoint")) == ("claude", "claude-opus-5-5", None)
 
@@ -175,7 +175,7 @@ def test_a_sub_agent_skill_keeps_a_local_tier_on_its_model_under_claude():
 
 def test_a_tier_with_no_host_runs_on_this_machine_and_a_host_is_a_name_a_port_or_a_url():
     assert local_model.url() == local_model.url("") == "http://127.0.0.1:11434"
-    assert local_model.url("spark") == "http://spark:11434"                  # a bare name: Ollama's port
+    assert local_model.url("model-box") == "http://model-box:11434"                  # a bare name: Ollama's port
     assert local_model.url("192.168.1.20") == "http://192.168.1.20:11434"
     assert local_model.url("gpu-box:8000") == "http://gpu-box:8000"          # another server's port (vLLM's)
     assert local_model.url("https://models.internal") == "https://models.internal"   # a URL is taken as written
@@ -184,24 +184,24 @@ def test_a_tier_with_no_host_runs_on_this_machine_and_a_host_is_a_name_a_port_or
 
 
 def test_each_sdk_is_sent_to_the_host_its_tier_names(monkeypatch):
-    """A profile made for the host `spark` asked this machine's server for a model only `spark` had: the address was
+    """A profile made for the host `model-box` asked this machine's server for a model only `model-box` had: the address was
     one setting of the fleet's environment, and no tier could name another (2026-12-12)."""
     asked = []
     monkeypatch.setattr(local_model, "_get", lambda path, body=None, host=None: asked.append((host, path)))
-    assert local_model.claude_env("m", "spark")["ANTHROPIC_BASE_URL"] == "http://spark:11434"
-    assert local_model.codex_config("m", "spark")["model_providers"]["local"]["base_url"] == "http://spark:11434/v1"
-    assert 'model_providers.local.base_url="http://spark:11434/v1"' in local_model.codex_cli_args("m", "spark")
-    assert local_model.antigravity_source("spark") == "http://spark:11434"
-    assert "no local model server answers at http://spark:11434" in local_model.unavailable("m", "spark")
-    assert asked and {host for host, _ in asked} == {"spark"}     # the window and the model list: that server's
+    assert local_model.claude_env("m", "model-box")["ANTHROPIC_BASE_URL"] == "http://model-box:11434"
+    assert local_model.codex_config("m", "model-box")["model_providers"]["local"]["base_url"] == "http://model-box:11434/v1"
+    assert 'model_providers.local.base_url="http://model-box:11434/v1"' in local_model.codex_cli_args("m", "model-box")
+    assert local_model.antigravity_source("model-box") == "http://model-box:11434"
+    assert "no local model server answers at http://model-box:11434" in local_model.unavailable("m", "model-box")
+    assert asked and {host for host, _ in asked} == {"model-box"}     # the window and the model list: that server's
     assert local_model.claude_env("m")["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:11434"     # no host: this machine
 
 
 def test_two_servers_windows_for_one_model_are_kept_apart(monkeypatch):
-    windows = {None: 8192, "spark": 131072}
+    windows = {None: 8192, "model-box": 131072}
     monkeypatch.setattr(local_model, "_get", lambda path, body=None, host=None:
                         {"models": [{"name": "m", "context_length": windows[host]}]} if path == "/api/ps" else None)
-    assert (local_model.context_tokens("m"), local_model.context_tokens("m", "spark")) == (8192, 131072)
+    assert (local_model.context_tokens("m"), local_model.context_tokens("m", "model-box")) == (8192, 131072)
     assert local_model.context_tokens("m") == 8192     # the second server's answer did not replace the first's
 
 
@@ -328,8 +328,8 @@ def test_no_session_starts_at_a_server_that_does_not_answer(tmp_path, monkeypatc
     assert res["status"] == "local_model_unavailable" and "no local model server answers" in res["error"] and not started
     assert res["endpoint"] == "local"
     res = run(coding_agent._run_session("go", worktree=str(tmp_path), model="m", backend="claude", endpoint="local",
-                                        host="spark", include_file_tree=False, include_repo_guide=False, skills="none"))
-    assert "no local model server answers at http://spark:11434" in res["error"] and not started   # asked of its host
+                                        host="model-box", include_file_tree=False, include_repo_guide=False, skills="none"))
+    assert "no local model server answers at http://model-box:11434" in res["error"] and not started   # asked of its host
 
 
 # --- the answer a schema asks for -----------------------------------------------------------------------------------

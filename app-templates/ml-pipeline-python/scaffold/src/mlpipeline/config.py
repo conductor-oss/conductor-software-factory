@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     # other files under it, predictions are published there, and so are the SQLite store and the model artefacts.
     data_dir: Path = Path(".run/data")
     # The store for MLflow's runs and registry: empty means SQLite in DATA_DIR (mlflow.db), no setup at all.
-    # postgres://user:pass@host:port/db: PostgreSQL (through psycopg2). MLFLOW_TRACKING_URI, when set, wins
+    # postgres://user@host:port/db: PostgreSQL (through psycopg2). MLFLOW_TRACKING_URI, when set, wins
     # (an MLflow server, http://...).
     database_url: str = ""
     mlflow_tracking_uri: str = ""

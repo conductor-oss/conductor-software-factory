@@ -26,7 +26,7 @@ Set them in the environment or in `.env` (`cp .env.example .env`): `WEB_PORT=182
 
 ### PostgreSQL
 
-Set `DATABASE_URL=postgres://user:password@host:port/db` and start again: the same migrations run on PostgreSQL. A
+Set `DATABASE_URL=postgres://user@host:port/db` and start again: the same migrations run on PostgreSQL. A
 throwaway one around a command: `sh scripts/with-postgres.sh ./start.sh` (Docker, or a local `initdb`, on a free port).
 
 ### Workflows (Conductor)
@@ -69,3 +69,10 @@ The API: ruff, mypy (strict), every test on SQLite, the repository tests again o
 Every setting is an environment variable, listed with an example in `.env.example`: `WEB_PORT`, `API_PORT`,
 `DB_PORT`, `HOST`, `DATABASE_URL`, `DATA_DIR`, `CONDUCTOR_SERVER_URL` (and `CONDUCTOR_AUTH_KEY` /
 `CONDUCTOR_AUTH_SECRET`), `LOG_LEVEL`.
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

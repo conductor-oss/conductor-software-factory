@@ -4,6 +4,7 @@ GitHub is faked at the `common.github` boundary; git runs for real against local
 from __future__ import annotations
 
 import os
+import secrets
 
 import pytest
 
@@ -297,7 +298,7 @@ def test_intake_fails_terminally_on_a_link_it_cannot_work_from_without_reaching_
 
 @pytest.mark.parametrize("origin, slug", [
     ("https://gitlab.com/acme/app.git", None),
-    ("https://user:s3cret@gitlab.com/acme/app.git", None),
+    (f"https://user:{secrets.token_hex(12)}@gitlab.com/acme/app.git", None),
     ("git@github.com:acme/app.git", "acme/app"),
     ("https://github.com/acme/app.git", "acme/app"),
     ("https://github.com/acme/app", "acme/app"),

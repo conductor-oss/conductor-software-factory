@@ -33,14 +33,14 @@ def test_a_tier_served_anywhere_else_is_refused_with_the_field_named(tmp_path):
 
 def test_a_local_tiers_host_is_saved_and_read_back_and_one_that_is_no_address_is_refused(tmp_path):
     saved = model_profiles.save_user_policy(policy({"agent": "claude", "model": "qwen3.8:27b", "endpoint": "local",
-                                                    "host": "spark"}), root=tmp_path)
-    assert saved["data"]["profiles"]["local"]["roles"]["code"]["tiers"][0]["host"] == "spark"
-    assert model_profiles.load_profiles(tmp_path)[0].data["profiles"]["local"]["roles"]["code"]["tiers"][0]["host"] == "spark"
+                                                    "host": "model-box"}), root=tmp_path)
+    assert saved["data"]["profiles"]["local"]["roles"]["code"]["tiers"][0]["host"] == "model-box"
+    assert model_profiles.load_profiles(tmp_path)[0].data["profiles"]["local"]["roles"]["code"]["tiers"][0]["host"] == "model-box"
     with pytest.raises(model_profiles.ProfileError, match="not a local model server's address"):
         model_profiles.save_user_policy(policy({"agent": "claude", "model": "m", "endpoint": "local",
-                                                "host": "spark and saturn"}), root=tmp_path)
+                                                "host": "model-box and another-host"}), root=tmp_path)
     with pytest.raises(model_profiles.ProfileError, match='only a tier with "endpoint": "local"'):
-        model_profiles.save_user_policy(policy({"agent": "claude", "model": "claude-sonnet-5", "host": "spark"}),
+        model_profiles.save_user_policy(policy({"agent": "claude", "model": "claude-sonnet-5", "host": "model-box"}),
                                         root=tmp_path)
 
 

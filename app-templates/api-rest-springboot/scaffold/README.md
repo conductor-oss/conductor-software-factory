@@ -28,7 +28,7 @@ migrated on first start. The log is `.run/api.log`. `./start.sh --help` lists ev
 |---|---|---|
 | `API_PORT` | 18180 | the HTTP port |
 | `DATA_DIR` | `.run/data` | where the SQLite database lives |
-| `DATABASE_URL` | empty (SQLite) | `postgres://user:password@host:port/db` to use PostgreSQL |
+| `DATABASE_URL` | empty (SQLite) | `postgres://user@host:port/db` to use PostgreSQL |
 | `DB_PORT` | 18432 | PostgreSQL's host port under docker compose |
 | `CONDUCTOR_SERVER_URL` | empty | the Conductor API, e.g. `http://localhost:8080/api` for `conductor server start` |
 
@@ -46,7 +46,7 @@ workers do not poll, so `wordCount` stays null. With a Conductor server:
 
 ### PostgreSQL
 
-    DATABASE_URL=postgres://app:app@127.0.0.1:18432/app ./start.sh     # any PostgreSQL 16
+    DATABASE_URL=postgres://app:${POSTGRES_PASSWORD}@127.0.0.1:18432/app ./start.sh     # any PostgreSQL 16
     docker compose up --build           # the service and PostgreSQL 16, on API_PORT and DB_PORT
 
 Flyway applies `db/migration/postgresql` there and `db/migration/sqlite` on SQLite: the same versions, each in its
@@ -70,3 +70,10 @@ Every setting is an environment variable, listed with an example in `.env.exampl
 ## Build an image
 
     docker build -t app .
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

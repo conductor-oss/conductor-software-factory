@@ -29,7 +29,7 @@ or `.env`, defaults in `.env.example`):
 | Variable | Default | What |
 |---|---|---|
 | `WEB_PORT` | 18130 | the app's port |
-| `DATABASE_URL` | empty (SQLite) | `postgres://user:pass@host:port/db` to use PostgreSQL instead |
+| `DATABASE_URL` | empty (SQLite) | `postgres://user@host:port/db` to use PostgreSQL instead |
 | `DATA_DIR` | `.run/data` | where the SQLite file is kept |
 | `DB_PORT` | 18432 | docker compose's host port for its PostgreSQL |
 | `CONDUCTOR_SERVER_URL` | `http://localhost:8080/api` | the Conductor server |
@@ -38,7 +38,7 @@ On PostgreSQL:
 
     docker compose up --build          # the app on http://127.0.0.1:18130 with PostgreSQL (host port 18432)
     # or, against a PostgreSQL of your own:
-    DATABASE_URL=postgres://app:app@127.0.0.1:18432/app ./start.sh
+    DATABASE_URL=postgres://app:${POSTGRES_PASSWORD}@127.0.0.1:18432/app ./start.sh
 
 Workflows: `conductor server start` (a local Conductor server, or set `CONDUCTOR_SERVER_URL`), then
 `npm run workflows:register` (registers workflows/*.json) and `npm run worker` (the summarize_note worker; in
@@ -73,3 +73,10 @@ the migrate, register and worker scripts read it too (a variable already set in 
     docker build --target worker -t app-worker . # the Conductor worker
 
 The server applies the migrations not applied yet when it starts (`npm run migrate` does it by hand).
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

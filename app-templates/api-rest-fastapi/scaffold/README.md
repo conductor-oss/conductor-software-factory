@@ -21,7 +21,7 @@ The API listens on `API_PORT` (default 18100). Set it in the environment or in `
 
 ### PostgreSQL
 
-Set `DATABASE_URL=postgres://user:password@host:port/db` and start again: the same migrations run on PostgreSQL.
+Set `DATABASE_URL=postgres://user@host:port/db` and start again: the same migrations run on PostgreSQL.
 A throwaway one for a command: `sh scripts/with-postgres.sh .venv/bin/app` (Docker, or a local `initdb`, on a free port).
 
 ### Workflows (Conductor)
@@ -58,4 +58,4 @@ that needs them), `LOG_LEVEL`.
 
     docker build -t app .
     docker run -p 18100:18100 -v app-data:/data app                                # SQLite in the volume
-    docker run -p 18100:18100 -e DATABASE_URL=postgres://user:pw@host:5432/db app  # PostgreSQL
+    docker run -p 18100:18100 -e DATABASE_URL=postgres://user@host:5432/db app  # PostgreSQL

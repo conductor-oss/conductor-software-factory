@@ -25,7 +25,7 @@ services:
       POSTGRES_PASSWORD: conductor
       POSTGRES_DB: postgres
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata-conductor:/var/lib/postgresql/data
     healthcheck:
@@ -41,7 +41,7 @@ services:
       # disabled, and the datasource pointed at the "postgresdb" service above.
       CONFIG_PROP: config-postgres.properties
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgresdb:
         condition: service_healthy

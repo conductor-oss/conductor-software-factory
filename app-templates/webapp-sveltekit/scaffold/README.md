@@ -39,7 +39,7 @@ Workflows: run a Conductor server (`conductor server start`, or set `CONDUCTOR_S
     docker compose up --build          # the web app, the worker and PostgreSQL 16: http://127.0.0.1:18150/
 
 Compose maps PostgreSQL to host port `DB_PORT` (default 18432) and the app to `WEB_PORT`. To run `./start.sh`
-against a PostgreSQL of your own, set `DATABASE_URL=postgres://user:password@host:port/db`; the migrations run when
+against a PostgreSQL of your own, set `DATABASE_URL=postgres://user@host:port/db`; the migrations run when
 the app starts (or by hand: `npm run migrate`).
 
 ## API
@@ -71,3 +71,10 @@ the app's public URL: adapter-node checks form posts against it.
     docker build --target worker -t app-worker . # the Conductor worker
 
 Both run as a non-root user. The web server applies the migrations not applied yet when it starts (`DATABASE_URL`).
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.

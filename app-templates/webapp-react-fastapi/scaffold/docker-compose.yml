@@ -6,10 +6,10 @@ services:
     image: postgres:16.11
     environment:
       POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
       POSTGRES_DB: app
     ports:
-      - "${DB_PORT:-18432}:5432"
+      - "127.0.0.1:${DB_PORT:-18432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
   api:
     build: ./api
     environment:
-      DATABASE_URL: postgres://app:app@db:5432/app
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app}@db:5432/app
       CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:

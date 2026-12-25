@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import socket
 import stat
@@ -90,15 +91,15 @@ def test_explicit_conductor_environment_overrides_dotenv_defaults(tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text(
         "CONDUCTOR_SERVER_URL=http://dotenv.example/api\n"
-        "CONDUCTOR_AUTH_KEY=dotenv-key\n"
-        "CONDUCTOR_AUTH_SECRET=dotenv-secret\n",
+        f"CONDUCTOR_AUTH_KEY={secrets.token_hex(12)}\n"
+        f"CONDUCTOR_AUTH_SECRET={secrets.token_hex(24)}\n",
         encoding="utf-8",
     )
     env = os.environ.copy()
     env.update({
         "CONDUCTOR_SERVER_URL": "https://enterprise.example/api",
-        "CONDUCTOR_AUTH_KEY": "process-key",
-        "CONDUCTOR_AUTH_SECRET": "process-secret",
+        "CONDUCTOR_AUTH_KEY": secrets.token_hex(24),
+        "CONDUCTOR_AUTH_SECRET": secrets.token_hex(24),
     })
 
     result = _load_environment(env, env_file)
@@ -154,8 +155,8 @@ def test_unreachable_authenticated_server_never_starts_local_oss(tmp_path):
     )
     env.update({
         "CONDUCTOR_SERVER_URL": "http://localhost:8080/api",
-        "CONDUCTOR_AUTH_KEY": "test-key",
-        "CONDUCTOR_AUTH_SECRET": "test-secret",
+        "CONDUCTOR_AUTH_KEY": secrets.token_hex(24),
+        "CONDUCTOR_AUTH_SECRET": secrets.token_hex(24),
     })
 
     result = _register(env)
@@ -195,8 +196,8 @@ def test_cli_receives_server_and_key_secret_environment(tmp_path):
     )
     env.update({
         "CONDUCTOR_SERVER_URL": "https://enterprise.example/api",
-        "CONDUCTOR_AUTH_KEY": "test-key",
-        "CONDUCTOR_AUTH_SECRET": "test-secret",
+        "CONDUCTOR_AUTH_KEY": secrets.token_hex(24),
+        "CONDUCTOR_AUTH_SECRET": secrets.token_hex(24),
     })
 
     result = _register(env)

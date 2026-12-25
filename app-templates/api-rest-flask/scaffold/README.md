@@ -18,10 +18,10 @@ The API answers on `http://127.0.0.1:18110` (`API_PORT`). Its data is a SQLite f
 
 ### PostgreSQL
 
-Set `DATABASE_URL=postgres://user:password@host:port/db` (in `.env` or the environment) and start again: the same
-migrations run on PostgreSQL. A throwaway one for a try: `docker run -d --name app-pg -e POSTGRES_USER=app
--e POSTGRES_PASSWORD=app -e POSTGRES_DB=app -p 18432:5432 postgres:16.11`, then
-`DATABASE_URL=postgres://app:app@127.0.0.1:18432/app ./start.sh`.
+Set `DATABASE_URL=postgres://user@host:port/db` (in `.env` or the environment) and start again: the same
+migrations run on PostgreSQL. For a disposable database, run `export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`, then `docker run -d --name app-pg -e POSTGRES_USER=app
+-e POSTGRES_PASSWORD -e POSTGRES_DB=app -p 127.0.0.1:18432:5432 postgres:16.11`, then
+`DATABASE_URL=postgres://app:${POSTGRES_PASSWORD}@127.0.0.1:18432/app ./start.sh`.
 
 ### Workflows (Conductor)
 

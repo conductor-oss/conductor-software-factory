@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import secrets
+
 import pytest
 
 from common.conductor_config import configuration_from_env
 
 
 def test_configuration_uses_key_and_secret_environment(monkeypatch):
+    key, secret = secrets.token_hex(12), secrets.token_hex(24)
     monkeypatch.setenv("CONDUCTOR_SERVER_URL", "https://conductor.example/api")
-    monkeypatch.setenv("CONDUCTOR_AUTH_KEY", "test-key")
-    monkeypatch.setenv("CONDUCTOR_AUTH_SECRET", "test-secret")
+    monkeypatch.setenv("CONDUCTOR_AUTH_KEY", key)
+    monkeypatch.setenv("CONDUCTOR_AUTH_SECRET", secret)
     config = configuration_from_env()
     assert config.host == "https://conductor.example/api"
-    assert config.authentication_settings.key_id == "test-key"
-    assert config.authentication_settings.key_secret == "test-secret"
+    assert config.authentication_settings.key_id == key
+    assert config.authentication_settings.key_secret == secret
 
 
 def test_configuration_allows_unauthenticated_server(monkeypatch):

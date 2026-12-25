@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Empty: SQLite in DATA_DIR (no setup). postgres://user:pass@host:port/db: PostgreSQL.
+    # Empty: SQLite in DATA_DIR (no setup). postgres://user@host:port/db: PostgreSQL.
     database_url: str = ""
     data_dir: str = ".run/data"
     # Empty: no Conductor server; the API runs and a digest answers 503 until one is named.

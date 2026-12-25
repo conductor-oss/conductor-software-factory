@@ -3,6 +3,7 @@ preferred, and in login mode the key is withheld from the backend's process); An
 Vertex AI Application Default Credentials or a Vertex express key, as ANTIGRAVITY_AUTH decides."""
 import json
 import os
+import secrets
 
 import common  # noqa: F401 -- sys.path shim
 from common import backend_auth as ba
@@ -16,7 +17,7 @@ def _home(tmp_path, *, claude=False, codex_login=False, codex_key=False, gemini_
     if codex_login or codex_key:
         (h / ".codex").mkdir(exist_ok=True)
         (h / ".codex" / "auth.json").write_text(json.dumps(
-            {**({"tokens": {"access_token": "t"}} if codex_login else {}), **({"OPENAI_API_KEY": "sk"} if codex_key else {})}))
+            {**({"tokens": {"access_token": "t"}} if codex_login else {}), **({"OPENAI_API_KEY": secrets.token_hex(24)} if codex_key else {})}))
     if adc:
         (h / ".config" / "gcloud").mkdir(parents=True, exist_ok=True)
         (h / ".config" / "gcloud" / "application_default_credentials.json").write_text("{}")
@@ -28,7 +29,7 @@ def _home(tmp_path, *, claude=False, codex_login=False, codex_key=False, gemini_
 
 def test_auto_prefers_the_login_and_withholds_the_key(tmp_path):
     home = _home(tmp_path, claude=True, codex_login=True)
-    env = {"ANTHROPIC_API_KEY": "sk-a", "OPENAI_API_KEY": "sk-o"}
+    env = {"ANTHROPIC_API_KEY": secrets.token_hex(24), "OPENAI_API_KEY": secrets.token_hex(24)}
     for b in ("claude", "codex"):
         d = ba.decide(b, env, home=home)
         assert d["mode"] == "login" and d["login"] and d["key"] and "withheld" in d["detail"], b
@@ -38,7 +39,7 @@ def test_auto_prefers_the_login_and_withholds_the_key(tmp_path):
 
 def test_key_is_used_when_no_login_exists_or_when_asked(tmp_path):
     home = _home(tmp_path, codex_key=True, gemini_env_key=True)
-    env = {"ANTHROPIC_API_KEY": "sk-a"}
+    env = {"ANTHROPIC_API_KEY": secrets.token_hex(24)}
     assert ba.decide("claude", env, home=home) | {} == {**ba.decide("claude", env, home=home)}
     assert ba.decide("claude", env, home=home)["mode"] == "key" and ba.decide("claude", env, home=home)["source"] == "ANTHROPIC_API_KEY"
     assert ba.decide("codex", env, home=home)["mode"] == "key" and "auth.json" in ba.decide("codex", env, home=home)["source"]
@@ -46,7 +47,7 @@ def test_key_is_used_when_no_login_exists_or_when_asked(tmp_path):
     assert ba.antigravity_key(env, home=home) == "abc"  # for the SDK's endpoint only
     # Asked for the key while a login exists: the key, and the detail says how to switch.
     home2 = _home(tmp_path / "b", claude=True)
-    d = ba.decide("claude", {"ANTHROPIC_API_KEY": "sk", "CLAUDE_AUTH": "key"}, home=home2)
+    d = ba.decide("claude", {"ANTHROPIC_API_KEY": secrets.token_hex(24), "CLAUDE_AUTH": "key"}, home=home2)
     assert d["mode"] == "key" and "CLAUDE_AUTH=login" in d["detail"]
 
 
@@ -54,7 +55,7 @@ def test_nothing_configured_or_a_mode_without_its_credential_is_named(tmp_path):
     home = _home(tmp_path)
     d = ba.decide("codex", {}, home=home)
     assert d["mode"] == "none" and "codex login" in d["detail"] and "OPENAI_API_KEY" in d["detail"]
-    d = ba.decide("claude", {"ANTHROPIC_API_KEY": "sk", "CLAUDE_AUTH": "login"}, home=home)
+    d = ba.decide("claude", {"ANTHROPIC_API_KEY": secrets.token_hex(24), "CLAUDE_AUTH": "login"}, home=home)
     assert d["mode"] == "none" and "CLAUDE_AUTH=login but no login" in d["detail"]
     d = ba.decide("antigravity", {}, home=home)
     assert d["mode"] == "none" and "GEMINI_API_KEY" in d["detail"] and "gcloud auth application-default login" in d["detail"]
@@ -76,7 +77,7 @@ def test_drivers_pass_the_decided_environment():
     agent = open(os.path.join(src, "coding_agent.py")).read()
     assert codex.count('backend_auth.extra("codex", extra_env)') == 2  # the SDK client and the CLI fallback
     assert 'backend_auth.extra("antigravity")' in antigravity
-    assert ba.extra("codex", {"GOCACHE": "/c"}, {"OPENAI_API_KEY": "sk", "CODEX_AUTH": "key"}) == {"GOCACHE": "/c"}
+    assert ba.extra("codex", {"GOCACHE": "/c"}, {"OPENAI_API_KEY": secrets.token_hex(24), "CODEX_AUTH": "key"}) == {"GOCACHE": "/c"}
     assert 'backend_auth.overrides("claude")' in agent
 
 
@@ -92,16 +93,17 @@ def test_codex_key_is_registered_with_the_cli_store_once(tmp_path, monkeypatch):
         (tmp_path / "home" / ".codex" / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": stdin_text.strip()}))
         return 0, ""
 
-    env = {"OPENAI_API_KEY": "sk-test"}
+    key = secrets.token_hex(24)
+    env = {"OPENAI_API_KEY": key}
     out = ba.ensure_codex_key(env, home=home, runner=runner)
-    assert out["registered"] is True and calls == [(["login", "--with-api-key"], "sk-test")]
+    assert out["registered"] is True and calls == [(["login", "--with-api-key"], key)]
     assert ba.ensure_codex_key(env, home=home, runner=runner)["registered"] is False  # idempotent
     assert len(calls) == 1
     # Login mode never touches the store; a failing login is reported, never raised.
     home2 = _home(tmp_path / "b", codex_login=True)
-    assert ba.ensure_codex_key({"OPENAI_API_KEY": "sk"}, home=home2, runner=runner)["registered"] is False
-    assert "exited 3" in ba.ensure_codex_key({"OPENAI_API_KEY": "sk-other"}, home=home, runner=lambda a, s: (3, "boom"))["reason"]
-    assert "sk-test" not in json.dumps(ba.report(env, home=home))
+    assert ba.ensure_codex_key({"OPENAI_API_KEY": secrets.token_hex(24)}, home=home2, runner=runner)["registered"] is False
+    assert "exited 3" in ba.ensure_codex_key({"OPENAI_API_KEY": secrets.token_hex(24)}, home=home, runner=lambda a, s: (3, "boom"))["reason"]
+    assert key not in json.dumps(ba.report(env, home=home))
 
 
 def _sdk_sign_in(home, name="default", *, active=""):
@@ -121,7 +123,7 @@ def test_the_harness_own_claude_calls_withhold_the_key_like_the_agents_do(tmp_pa
     import anthropic
     made = []
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: made.append(kw) or object())
-    env = {"ANTHROPIC_API_KEY": "sk-rejected"}
+    env = {"ANTHROPIC_API_KEY": secrets.token_hex(24)}
 
     home = _home(tmp_path, claude=True)
     assert ba.sdk_profile(env, home=home) == ""
@@ -181,7 +183,7 @@ def test_the_console_claude_credential_is_a_key_or_an_sdk_sign_in_and_never_the_
     assert not none["ok"] and none["source"] == ""
     assert "ANTHROPIC_API_KEY" in none["reason"] and "Claude Code login" in none["reason"]
 
-    key = ba.claude_credential({"ANTHROPIC_API_KEY": "sk"}, home=home)
+    key = ba.claude_credential({"ANTHROPIC_API_KEY": secrets.token_hex(24)}, home=home)
     assert key == {"ok": True, "source": "ANTHROPIC_API_KEY", "reason": "", "profile": ""}
     assert ba.claude_credential({"ANTHROPIC_AUTH_TOKEN": "tok"}, home=home)["source"] == "ANTHROPIC_AUTH_TOKEN"
     assert ba.claude_credential({"ANTHROPIC_API_KEY": "  "}, home=home)["ok"] is False
@@ -190,7 +192,7 @@ def test_the_console_claude_credential_is_a_key_or_an_sdk_sign_in_and_never_the_
     assert ba.claude_credential({}, home=home) == {"ok": True, "source": "Anthropic SDK profile 'work'", "reason": "",
                                                    "profile": "work"}
     # With the Claude login, the key is withheld and the sign-in is what the calls use (``claude_client``).
-    assert ba.claude_credential({"ANTHROPIC_API_KEY": "sk"}, home=home)["source"] == "Anthropic SDK profile 'work'"
+    assert ba.claude_credential({"ANTHROPIC_API_KEY": secrets.token_hex(24)}, home=home)["source"] == "Anthropic SDK profile 'work'"
 
 
 def test_the_console_claude_client_names_the_missing_credential_instead_of_the_sdks_type_error(tmp_path):

@@ -31,7 +31,7 @@ migrated on first start. In development Vite serves the front end on `WEB_PORT` 
 | `WEB_PORT` | 18200 | the front end |
 | `API_PORT` | 18201 | the API |
 | `DATA_DIR` | `.run/data` | where the SQLite database lives |
-| `DATABASE_URL` | empty (SQLite) | `postgres://user:password@host:port/db` to use PostgreSQL |
+| `DATABASE_URL` | empty (SQLite) | `postgres://user@host:port/db` to use PostgreSQL |
 | `DB_PORT` | 18432 | PostgreSQL's host port under docker compose |
 | `CONDUCTOR_SERVER_URL` | empty | the Conductor API, e.g. `http://localhost:8080/api` for `conductor server start` |
 
@@ -49,7 +49,7 @@ workers do not poll, so a note's word count is not shown. With a Conductor serve
 
 ### PostgreSQL and Docker
 
-    DATABASE_URL=postgres://app:app@127.0.0.1:18432/app ./start.sh     # any PostgreSQL 16
+    DATABASE_URL=postgres://app:${POSTGRES_PASSWORD}@127.0.0.1:18432/app ./start.sh     # any PostgreSQL 16
     docker compose up --build           # front end (nginx), API and PostgreSQL 16 on WEB_PORT, API_PORT, DB_PORT
 
 Flyway applies `db/migration/postgresql` there and `db/migration/sqlite` on SQLite: the same versions, each in its
@@ -69,3 +69,10 @@ says so.
 ## Configure
 
 Every setting is an environment variable, listed with an example in `.env.example`.
+
+### Local database password
+
+Compose uses a public development default and publishes PostgreSQL on loopback.
+For a new database, export a URL-safe password before starting Compose, for example
+`export POSTGRES_PASSWORD="$(openssl rand -hex 24)"`. Keep it in your local environment.
+Existing volumes retain the password used at initialization. Supply separate credentials for deployment.
