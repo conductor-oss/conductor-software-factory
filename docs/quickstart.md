@@ -3,7 +3,7 @@
 ## Get the code
 
 Use a trusted macOS or Linux machine with Bash, Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/),
-Node.js with npm and Java 21 or newer. The launcher provisions Python 3.13.
+Node.js with npm and Java 25 or newer. The launcher provisions Python 3.13.
 The first check needs no API key, GitHub account, Docker or PostgreSQL.
 
 ```bash

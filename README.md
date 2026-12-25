@@ -26,14 +26,14 @@ You can start without Docker or PostgreSQL.
 
 ### 1. Install the tools
 
-Use macOS or Linux with Bash, Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/), Node.js with npm, and Java 21+
+Use macOS or Linux with Bash, Git, Make, curl, jq, [uv](https://docs.astral.sh/uv/), Node.js with npm, and Java 25+
 for the local Conductor server. The launcher uses uv to provision Python 3.13.
 
 On macOS with Homebrew and the Xcode Command Line Tools installed, run the following.
 
 ```bash
-brew install uv jq node openjdk@21
-export PATH="$(brew --prefix openjdk@21)/bin:$PATH"
+brew install uv jq node openjdk@25
+export PATH="$(brew --prefix openjdk@25)/bin:$PATH"
 ```
 
 Install the Conductor CLI and clone the factory.

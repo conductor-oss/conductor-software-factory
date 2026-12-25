@@ -31,7 +31,7 @@ help: ## List available targets
 
 # ── Conductor server ────────────────────────────────────────────────────────
 
-server: ## Start the local Conductor server (OSS; Java 21+)
+server: ## Start the local Conductor server (OSS; Java 25+)
 	@conductor server start
 
 server-stop: ## Stop the local Conductor server
