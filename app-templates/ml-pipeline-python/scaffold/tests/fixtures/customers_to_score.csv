@@ -1,0 +1,13 @@
+customer_id,tenure_months,monthly_spend,support_tickets,plan
+c-5001,41,90.63,2,basic
+c-5002,56,55.95,0,basic
+c-5003,30,77.38,0,basic
+c-5004,46,43.41,1,premium
+c-5005,39,74.80,0,premium
+c-5006,21,24.82,5,basic
+c-5007,58,20.54,2,premium
+c-5008,52,99.27,6,basic
+c-5009,72,108.19,1,premium
+c-5010,67,90.69,0,basic
+c-5011,69,12.77,0,basic
+c-5012,14,11.36,1,basic

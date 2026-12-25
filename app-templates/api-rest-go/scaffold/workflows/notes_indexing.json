@@ -1,0 +1,23 @@
+{
+  "name": "notes_indexing",
+  "description": "Indexes a new note: counts its words and stores the count. Started by the service for every note it creates.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": ["noteId"],
+  "tasks": [
+    {
+      "name": "notes_count_words",
+      "taskReferenceName": "count_words",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "noteId": "${workflow.input.noteId}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "noteId": "${count_words.output.noteId}",
+    "wordCount": "${count_words.output.wordCount}"
+  },
+  "restartable": true,
+  "ownerEmail": "app@example.com"
+}

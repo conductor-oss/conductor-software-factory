@@ -1,0 +1,27 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Notes{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'styles/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'styles/components.css' %}">
+  <link rel="stylesheet" href="{% static 'styles/app.css' %}">
+</head>
+<body class="ui-body">
+  <a class="app-skip" href="#main">Skip to content</a>
+  <div class="ui-app ui-app--no-sidebar">
+    <header class="ui-topbar">
+      <a class="ui-topbar__brand app-brand" href="{% url 'notes:list' %}">Field Notes</a>
+    </header>
+    <main class="ui-main" id="main">
+      {% if messages %}
+        <div class="app-messages" role="status" aria-live="polite">
+          {% for message in messages %}<p class="ui-toast">{{ message }}</p>{% endfor %}
+        </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

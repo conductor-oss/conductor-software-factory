@@ -1,0 +1,40 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node build",
+    "prepare": "svelte-kit sync",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "migrate": "tsx scripts/migrate.ts",
+    "workflows:register": "tsx scripts/register-workflows.ts",
+    "worker": "tsx src/workers/summarize-note.ts"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "5.2.0",
+    "@sveltejs/kit": "2.21.0",
+    "@sveltejs/vite-plugin-svelte": "5.0.3",
+    "@testing-library/jest-dom": "6.10.0",
+    "@testing-library/svelte": "5.2.8",
+    "@types/node": "24.19.3",
+    "@types/pg": "8.23.1",
+    "jsdom": "26.1.0",
+    "svelte": "5.30.0",
+    "svelte-check": "4.1.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  }
+}

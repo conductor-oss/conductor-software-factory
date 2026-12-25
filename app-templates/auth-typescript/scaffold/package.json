@@ -1,0 +1,9 @@
+{
+  "name": "factory-auth", "version": "0.1.0", "type": "module",
+  "engines": {"node": ">=22.13"},
+  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},
+  "files": ["dist"],
+  "scripts": {"build": "tsc && cp src/schema.sql dist/", "prepack": "npm run build"},
+  "dependencies": {"openid-client": "^6.9.1"},
+  "devDependencies": {"@types/node": "^24.0.0", "typescript": "~5.9.3"}
+}

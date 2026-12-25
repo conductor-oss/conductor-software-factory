@@ -1,0 +1,12 @@
+{
+  "name": "ml_evaluate",
+  "description": "Evaluation on the held-out rows and the gate's decision (register or reject) against the thresholds and the champion. Input: path, mlflowRunId, modelUri, config.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 10,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "ml@example.com"
+}

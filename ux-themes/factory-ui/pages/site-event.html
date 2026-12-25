@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipfast Conf 2026 — Factory UI</title>
+<meta name="description" content="An event or conference: a dated hero, speakers, a schedule, tickets as tiers and sponsors.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: site-event. An event or conference: a dated hero, speakers, a schedule, tickets as tiers and sponsors. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-site"><header class="ui-site-header">
+  <div class="ui-container ui-site-header__bar">
+    <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Shipfast Conf</a>
+    <nav class="ui-site-nav" aria-label="Main"><a href="#">Speakers</a><a href="#">Schedule</a><a href="#">Venue</a><a href="#">Sponsors</a></nav>
+    <div class="ui-site-header__actions">
+      <a class="ui-button ui-button--ghost ui-button--sm" href="#">Sign in</a>
+      <a class="ui-button ui-button--primary ui-button--sm" href="#">Get tickets</a>
+      <button class="ui-button ui-button--ghost ui-button--icon ui-menu-toggle" aria-label="Menu" aria-expanded="false" data-menu-toggle>☰</button>
+    </div>
+  </div>
+</header>
+<main>
+<section class="ui-hero ui-hero--center ui-tone-inverse"><div class="ui-container"><span class="ui-eyebrow">September 17–18, 2026 · Amsterdam</span>
+<h1 class="ui-hero__title">Two days on building software that ships</h1><p class="ui-lead">40 talks, 6 workshops and 1,200 engineers who care about craft.</p>
+<div class="ui-actions"><a class="ui-button ui-button--primary ui-button--lg" href="#">Get tickets</a><a class="ui-button ui-button--ghost ui-button--lg" href="#">Call for papers</a></div></div></section>
+<section class="ui-section"><div class="ui-container"><div class="ui-section__head"><span class="ui-eyebrow">Speakers</span><h2 class="ui-section__title">Learn from people who ship</h2></div>
+<div class="ui-cards ui-cards--4"><div class="ui-person"><div class="ui-media " role="img" aria-label="Ada Okafor"></div><b>Ada Okafor</b><span>Northwind</span></div><div class="ui-person"><div class="ui-media " role="img" aria-label="Jon Tan"></div><b>Jon Tan</b><span>Hooli</span></div><div class="ui-person"><div class="ui-media " role="img" aria-label="Maya Reyes"></div><b>Maya Reyes</b><span>Globex</span></div><div class="ui-person"><div class="ui-media " role="img" aria-label="Sam Kim"></div><b>Sam Kim</b><span>Acme</span></div></div></div></section>
+<section class="ui-section ui-tone-alt"><div class="ui-container"><div class="ui-section__head"><span class="ui-eyebrow">Schedule</span><h2 class="ui-section__title">Day one</h2></div>
+<div class="ui-events"><div class="ui-event"><div class="ui-event__date"><b>09</b><span>00</span></div><div><h3>Opening keynote: the next decade of tools</h3><p class="ui-muted ui-small">Ada Okafor</p></div><span class="ui-badge">Main stage</span></div><div class="ui-event"><div class="ui-event__date"><b>10</b><span>30</span></div><div><h3>Rendering at 120 frames per second</h3><p class="ui-muted ui-small">Sam Kim</p></div><span class="ui-badge">Main stage</span></div><div class="ui-event"><div class="ui-event__date"><b>13</b><span>00</span></div><div><h3>Workshop: property-based testing</h3><p class="ui-muted ui-small">Lena Park</p></div><span class="ui-badge">Room B</span></div><div class="ui-event"><div class="ui-event__date"><b>15</b><span>30</span></div><div><h3>Shipping weekly across nine time zones</h3><p class="ui-muted ui-small">Maya Reyes</p></div><span class="ui-badge">Main stage</span></div></div></div></section>
+<section class="ui-section"><div class="ui-container"><div class="ui-section__head ui-section__head--center"><span class="ui-eyebrow">Tickets</span><h2 class="ui-section__title">Join us in Amsterdam</h2></div>
+<div class="ui-pricing"><article class="ui-plan"><h3 class="ui-plan__name">Early bird</h3><div class="ui-plan__price">€390</div><ul class="ui-checklist"><li>Both days</li><li>Lunch and party</li></ul><a class="ui-button" href="#">Sold out</a></article>
+<article class="ui-plan ui-plan--featured"><span class="ui-badge ui-badge--primary ui-plan__flag">On sale</span><h3 class="ui-plan__name">Regular</h3><div class="ui-plan__price">€540</div><ul class="ui-checklist"><li>Both days</li><li>Lunch and party</li><li>Recordings</li></ul><a class="ui-button ui-button--primary" href="#">Buy ticket</a></article>
+<article class="ui-plan"><h3 class="ui-plan__name">Workshop + conf</h3><div class="ui-plan__price">€890</div><ul class="ui-checklist"><li>Everything in Regular</li><li>One full-day workshop</li></ul><a class="ui-button" href="#">Buy ticket</a></article></div></div></section>
+<section class="ui-section ui-section--tight" aria-label="Customers"><div class="ui-container">
+  <p class="ui-logos__title">Made possible by our sponsors</p>
+  <div class="ui-logos"><span class="ui-logo">Acme</span><span class="ui-logo">Globex</span><span class="ui-logo">Initech</span>
+  <span class="ui-logo">Umbrella</span><span class="ui-logo">Hooli</span><span class="ui-logo">Vandelay</span></div></div></section>
+</main><footer class="ui-footer">
+  <div class="ui-container">
+    <div class="ui-footer__grid">
+      <div class="ui-footer__brand">
+        <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Shipfast Conf</a>
+        <p>September 17–18, 2026 · Amsterdam</p>
+        <form class="ui-newsletter" aria-label="Newsletter"><label class="ui-label" for="nl-foot" hidden>Email</label>
+          <input id="nl-foot" class="ui-input" type="email" placeholder="you@company.com" required>
+          <button class="ui-button">Subscribe</button></form>
+      </div>
+      <div><h4>Event</h4><ul><li><a href="#">Speakers</a></li><li><a href="#">Schedule</a></li><li><a href="#">Venue</a></li><li><a href="#">Tickets</a></li></ul></div><div><h4>Get involved</h4><ul><li><a href="#">Call for papers</a></li><li><a href="#">Sponsor</a></li><li><a href="#">Volunteer</a></li></ul></div><div><h4>Policies</h4><ul><li><a href="#">Code of conduct</a></li><li><a href="#">Accessibility</a></li><li><a href="#">Privacy</a></li></ul></div>
+    </div>
+    <div class="ui-footer__legal"><span>© 2026 Shipfast Conf, Inc.</span>
+      <div class="ui-social"><a href="#" aria-label="X">X</a><a href="#" aria-label="GitHub">GH</a><a href="#" aria-label="LinkedIn">in</a></div></div>
+  </div>
+</footer></div>
+<script>
+  // The only script a blueprint needs: the mobile menu, the pricing period toggle, reveal on scroll. Every page reads
+  // without it.
+  document.documentElement.classList.add("js");
+  document.querySelectorAll("[data-menu-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const h = b.closest(".ui-site-header"); const open = h.dataset.open !== "true";
+    h.dataset.open = String(open); b.setAttribute("aria-expanded", String(open));
+  }));
+  document.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-period]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    document.querySelectorAll("[data-monthly]").forEach((p) => { p.firstChild.textContent = b.dataset.period === "yearly" ? p.dataset.yearly : p.dataset.monthly; });
+  }));
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add("is-visible"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" }) : null;
+  document.querySelectorAll(".ui-reveal").forEach((el) => io ? io.observe(el) : el.classList.add("is-visible"));
+</script>
+</body>
+</html>

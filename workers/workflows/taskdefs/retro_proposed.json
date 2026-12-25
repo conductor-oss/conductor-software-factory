@@ -1,0 +1,14 @@
+{
+  "name": "retro_proposed",
+  "description": "Mark a proposed learning as proposed once pr_create opened or found its pull request, so a pull request that failed to open is proposed again by the next retrospective.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

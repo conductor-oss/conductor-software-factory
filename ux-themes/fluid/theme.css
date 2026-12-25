@@ -1,0 +1,22 @@
+/* Fluid: capsule buttons, inset grouped lists, translucent bars, a large title, a sliding segmented thumb. */
+.ui-button { border-radius: var(--radius-full); border-color: transparent; box-shadow: none; font-size: var(--text-md); font-weight: 600; }
+.ui-button:not(.ui-button--primary):not(.ui-button--danger):not(.ui-button--ghost) { background: var(--color-primary-soft); color: var(--color-primary-text); }
+.ui-button--sm { font-size: var(--text-sm); }
+/* On a tinted alert or error card the tinted button sat on two tints (4.2:1): it takes the plain surface there. */
+:is(.ui-alert, .ui-error-card, .ui-banner) .ui-button:not(.ui-button--primary):not(.ui-button--danger):not(.ui-button--ghost) { background: var(--color-surface); }
+.ui-topbar { border-bottom-color: var(--color-border); }
+.ui-display { font-size: var(--text-3xl); letter-spacing: var(--tracking-display); }
+.ui-list { border: 0; border-radius: var(--radius-card); }
+.ui-list__row { border-bottom: 0; position: relative; }
+.ui-list__row + .ui-list__row::before { content: ""; position: absolute; top: 0; left: var(--space-4); right: 0; height: 1px;
+                                        background: var(--color-border); }
+.ui-card { border: 0; }
+.ui-segmented { background: var(--color-field); border-radius: 9px; padding: 2px; }
+.ui-segmented__option { border-radius: 7px; font-size: 13px; height: 28px; }
+.ui-segmented__option[aria-pressed="true"] { box-shadow: var(--shadow-segment); }
+.ui-input, .ui-select, .ui-textarea { border: 0; background: var(--color-field); box-shadow: none; }
+.ui-toast { backdrop-filter: var(--material-blur); -webkit-backdrop-filter: var(--material-blur); border-radius: var(--radius-full); }
+.ui-menu, .ui-dialog, .ui-sheet, .ui-command { backdrop-filter: var(--material-blur); -webkit-backdrop-filter: var(--material-blur); border: 0; }
+.ui-check input { border-radius: 50%; }
+@keyframes ui-complete { 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.ui-complete { animation: ui-complete var(--duration-normal) var(--ease-spring); }

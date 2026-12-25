@@ -1,0 +1,10 @@
+{
+  "name": "harness_observe",
+  "description": "The tool results folded into the conversation.",
+  "retryCount": 2,
+  "retryLogic": "FIXED",
+  "retryDelaySeconds": 1,
+  "responseTimeoutSeconds": 600,
+  "timeoutSeconds": 0,
+  "ownerEmail": "harness@example.com"
+}

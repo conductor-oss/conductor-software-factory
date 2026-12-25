@@ -1,0 +1,214 @@
+{
+  "id": "webapp-django",
+  "name": "Web app: Python 3.12 + Django 5 + SQLite/PostgreSQL",
+  "type": "webapp",
+  "description": "A server-rendered web application in Python 3.12 with Django 5.2: templates and forms with CSRF wearing the factory-ui UX theme, SQLite by default (no setup) or PostgreSQL through psycopg 3 by DATABASE_URL with Django migrations, WhiteNoise and gunicorn, structured JSON logs, ./start.sh and ./stop.sh, and Conductor for every workflow, background job and schedule.",
+  "stack": [
+    "Python 3.12 or later, uv, a pyproject.toml with exact pins (no lockfile)",
+    "Django 5.2 (LTS), server-rendered templates and forms; settings split into config/settings/{base,dev,test,prod}.py, every value from os.environ",
+    "Data: SQLite by default (Django's sqlite3 backend, a file under $DATA_DIR, migrated on first start) or PostgreSQL 16 through psycopg 3.3 (Django's postgresql backend) when DATABASE_URL names one; the schema changes only by Django migrations",
+    "Static files: WhiteNoise 6.9, the UX theme's CSS in static/styles; served by gunicorn 23",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`), worker on conductor-python 1.3 (`manage.py run_worker`)",
+    "Tests: pytest 9 with pytest-django 4.11, on SQLite and again on PostgreSQL; lint and format: ruff 0.15",
+    "Run: ./start.sh (WEB_PORT, default 18120) and ./stop.sh; a multi-stage, non-root Dockerfile"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "static/styles"
+  },
+  "dependencies": [
+    {
+      "role": "web framework",
+      "use": "Django, server-rendered, served by gunicorn",
+      "forbid": [
+        "flask",
+        "fastapi",
+        "starlette",
+        "litestar",
+        "tornado",
+        "uvicorn",
+        "waitress",
+        "django-ninja"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite (Django's sqlite3 backend) by default, PostgreSQL 16 through psycopg 3 (django.db.backends.postgresql) by DATABASE_URL, chosen in config/settings/base.py",
+      "forbid": [
+        "psycopg2",
+        "psycopg2-binary",
+        "mysqlclient",
+        "pymysql",
+        "pymongo",
+        "djongo",
+        "django-mongodb-backend",
+        "aiosqlite",
+        "sqlalchemy",
+        "peewee"
+      ]
+    },
+    {
+      "role": "schema changes",
+      "use": "Django migrations in each app's migrations/ (makemigrations, migrate)",
+      "forbid": [
+        "alembic",
+        "yoyo-migrations"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, started through workflow/conductor.py, tasks in workflow/worker.py run by `manage.py run_worker`)",
+      "forbid": [
+        "celery",
+        "django-celery-beat",
+        "django-celery-results",
+        "rq",
+        "django-rq",
+        "django-q",
+        "django-q2",
+        "huey",
+        "dramatiq",
+        "django-dramatiq",
+        "apscheduler",
+        "django-apscheduler",
+        "django-background-tasks",
+        "django-crontab",
+        "schedule",
+        "temporalio"
+      ]
+    },
+    {
+      "role": "configuration",
+      "use": "plain os.environ through config.settings.base.env()",
+      "forbid": [
+        "django-environ",
+        "python-decouple",
+        "dynaconf",
+        "environs",
+        "python-dotenv",
+        "dj-database-url"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in static/styles, and the app's own static/styles/app.css",
+      "forbid": [
+        "django-tailwind",
+        "django-tailwind-cli",
+        "pytailwindcss",
+        "tailwindcss",
+        "django-bootstrap5",
+        "django-bootstrap4",
+        "django-bootstrap-v5",
+        "crispy-bootstrap5",
+        "crispy-tailwind",
+        "django-crispy-forms",
+        "bootstrap"
+      ]
+    },
+    {
+      "role": "static files",
+      "use": "WhiteNoise",
+      "forbid": [
+        "django-storages",
+        "django-compressor",
+        "django-pipeline"
+      ]
+    },
+    {
+      "role": "HTTP client",
+      "use": "httpx",
+      "forbid": [
+        "requests",
+        "aiohttp",
+        "urllib3"
+      ]
+    },
+    {
+      "role": "tests and lint",
+      "use": "pytest with pytest-django, and ruff",
+      "forbid": [
+        "nose",
+        "nose2",
+        "flake8",
+        "pylint",
+        "black",
+        "isort"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "django",
+    "psycopg",
+    "whitenoise",
+    "gunicorn",
+    "httpx",
+    "conductor-python",
+    "pytest",
+    "pytest-django",
+    "ruff"
+  ],
+  "layout": {
+    "pyproject.toml": "the project: exact pins, ruff and pytest (pytest-django) settings",
+    "manage.py": "Django's command line",
+    "gunicorn.conf.py": "gunicorn's settings from the environment: bind HOST:WEB_PORT, workers, JSON logs, no worker timeout, migrations applied once on start",
+    "config/settings/base.py": "the settings every environment shares, each value from os.environ; the database is SQLite under $DATA_DIR unless DATABASE_URL names a PostgreSQL",
+    "config/settings/dev.py": "a laptop: DEBUG on",
+    "config/settings/test.py": "pytest: SQLite, or the PostgreSQL of scripts/with-postgres.sh",
+    "config/settings/prod.py": "a server: HTTPS only, secure cookies, hashed and compressed static files",
+    "config/urls.py": "the URLs: /healthz, /readyz, /admin/ and each app's urls",
+    "config/health.py": "/healthz and /readyz",
+    "config/logs.py": "structured logging: one JSON object per line on stdout",
+    "config/wsgi.py": "the WSGI entry gunicorn serves",
+    "notes/domain.py": "the rules of a note as plain Python: no Django, no database",
+    "notes/services.py": "the queries the views ask for: the only place views reach the ORM through",
+    "notes/models.py": "the Note model",
+    "notes/forms.py": "the forms, validated by the domain's rules",
+    "notes/views.py": "the pages: HTTP only, no queries and no rules",
+    "notes/admin.py": "the Note admin",
+    "notes/migrations": "Django migrations (0001_initial.py, 0002_...): the only way the schema changes",
+    "workflow/conductor.py": "the Conductor client: start a workflow, read its status, register definitions",
+    "workflow/worker.py": "the Conductor worker's tasks: each a thin call into a domain module",
+    "workflow/management/commands/run_worker.py": "`manage.py run_worker`: polls Conductor and runs the tasks",
+    "workflows": "Conductor workflow and task definitions as JSON (version 1, edited in place), registered by `manage.py register_workflows`",
+    "templates/base.html": "the page frame: the theme's stylesheets, top bar, messages and main landmark",
+    "templates/notes": "the notes pages",
+    "static/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in static/styles/app.css)",
+    "static/styles/app.css": "the app's own tokens and styles, using the theme's tokens only",
+    "tests": "tests of the domain, the pages, health and the Conductor client (pytest-django, on SQLite and under scripts/with-postgres.sh on PostgreSQL)",
+    "Dockerfile": "the service image: multi-stage, collects static files, runs as a user with no privileges",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (Docker or a local initdb, on a free port, never 5432)",
+    "start.sh": "starts the web app in the background on SQLite (no setup), prints `READY web <url>`; with CONDUCTOR_SERVER_URL also registers the workflows and starts the worker",
+    "stop.sh": "stops what start.sh started"
+  },
+  "rules": [
+    "Pages are server-rendered Django templates extending templates/base.html; every form posts with {% csrf_token %}, and CsrfViewMiddleware is never removed nor a view marked csrf_exempt.",
+    "A form that does not validate is shown again with each field's error next to it and status 422; a successful POST redirects (POST, redirect, GET); a missing object is a 404 page.",
+    "Views hold no queries and no rules: the rules are plain Python in each app's domain.py (no Django imports), queries in its services.py; templates hold no logic beyond display.",
+    "Data is SQLite by default: with DATABASE_URL empty or sqlite:///, Django's sqlite3 backend keeps it in a file under $DATA_DIR (default .run/data), migrated on first start with no setup; DATABASE_URL (postgres://...) switches to PostgreSQL. No raw SQL built from strings: the ORM, or cursor.execute with bound parameters; every query runs on both.",
+    "The schema changes only by a Django migration (makemigrations, then migrate); an applied migration is never edited, and `makemigrations --check` stays clean.",
+    "Settings are split base/dev/test/prod in config/settings and read every value from os.environ through env(); no secret is in the code, and prod refuses to start without DJANGO_SECRET_KEY.",
+    "Every screen wears the UX theme: tokens and components from static/styles (`.ux-theme/GUIDE.md`), light and dark themes, WCAG 2.1 AA (labels on every field, visible focus, a main landmark); no colour outside the theme's tokens.",
+    "Logs go through logging as one JSON object per line (config/logs.py), one line per request; nothing prints, and nothing logs a secret or a personal field.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only while the database answers, else 503.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/, started through workflow/conductor.py from a service, its tasks in workflow/worker.py run by `manage.py run_worker`; never a thread, signal-driven background work, an in-process queue or cron. No HTTP or database call carries a deadline, and gunicorn kills no worker for a slow request (timeout = 0).",
+    "Every model is registered in the admin; every page and form has a test (pytest-django), and the tests run on SQLite and again on PostgreSQL under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL and exports DATABASE_URL and PG*; no test starts its own.",
+    "ruff check and ruff format --check stay clean.",
+    "./start.sh starts the app with no setup and prints `READY web <url>`; ./stop.sh stops it. Every port is a variable with a default between 18000 and 19999 (WEB_PORT=18120), listed in .env.example; no port a developer's machine already uses (8000, 8080, 5432 ...) appears anywhere.",
+    "The app runs with no Conductor server: CONDUCTOR_SERVER_URL empty means no workflow starts and starting a digest says so (503); with it set, ./start.sh registers the workflows and starts the worker."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the web app lints, passes Django's checks, has a migration for every model change, its tests pass on SQLite and on PostgreSQL and its static files collect"
+    }
+  ],
+  "packs": [
+    "python",
+    "web",
+    "docker"
+  ]
+}

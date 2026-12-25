@@ -1,0 +1,14 @@
+{
+  "name": "qa_measure_plan",
+  "description": "QA: decide every harness run of the round's tests as dynamic forks of qa_test_run tasks: runs side by side, runs one at a time as one chain, and the load runs alone after them.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

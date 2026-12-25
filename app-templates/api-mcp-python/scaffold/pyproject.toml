@@ -1,0 +1,40 @@
+[project]
+name = "app"
+version = "0.1.0"
+description = "An MCP server."
+requires-python = ">=3.12"
+# Exact pins: every direct dependency names the one version CI, start.sh and the image install.
+dependencies = [
+    "mcp==1.30.0",
+    "httpx==0.28.1",
+]
+
+[project.scripts]
+app = "app.server:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.0.2",
+    "ruff==0.15.17",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/app"]
+
+[tool.ruff]
+line-length = 110
+# The harness's folders are not the project's code.
+extend-exclude = [".cc", ".cc-cache", ".cc-worktrees", ".app-template", ".run"]
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Starlette asks for httpx2 under its TestClient; httpx (the template's HTTP client) still drives it.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

@@ -1,0 +1,9 @@
+.atlas-cover .ui-container { display: grid; grid-template-columns: 1.15fr 1fr; gap: var(--space-8); align-items: center; }
+.atlas-cover .ui-hero__title { margin-inline: 0; }
+.atlas-cover .ui-actions { justify-content: flex-start; }
+.atlas-plate { margin: 0; background: var(--color-surface); color: var(--color-primary); border: 1px solid var(--color-border); border-radius: var(--radius-media); overflow: hidden; }
+.atlas-plate svg { display: block; width: 100%; }
+.atlas-plate figcaption { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); font: var(--text-sm) var(--font-mono); color: var(--color-text-muted); }
+.atlas-steps { padding-inline-start: var(--space-6); margin-block: var(--space-8); }
+.atlas-steps li + li { margin-top: var(--space-4); }
+@media (max-width: 700px) { .atlas-cover .ui-container { grid-template-columns: 1fr; } .atlas-plate svg { max-height: 180px; } }

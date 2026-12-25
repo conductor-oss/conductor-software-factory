@@ -1,0 +1,192 @@
+{
+  "name": "measure",
+  "description": "A round's measurement (docs/MEASUREMENT.md): commit the shared tree and decide every check with the planner, build the app once, run each check as a task of its own side by side, run what must run alone, run the checks held back if everything in doubt passed, and report every result. Started by swarm as a sub-workflow (baseline, measure, remeasure).",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": [
+    "workdir",
+    "label",
+    "stage",
+    "round",
+    "run",
+    "specKind",
+    "previous",
+    "evaluation",
+    "mergeBranch",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides"
+  ],
+  "inputTemplate": {
+    "workdir": "",
+    "label": "",
+    "stage": "measure",
+    "round": "",
+    "run": "",
+    "specKind": "",
+    "previous": {},
+    "evaluation": {},
+    "mergeBranch": "",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {}
+  },
+  "outputParameters": {
+    "results": "${finish.output.results}",
+    "allGreen": "${finish.output.allGreen}",
+    "summary": "${finish.output.summary}",
+    "brief": "${finish.output.brief}",
+    "tree": "${finish.output.tree}",
+    "commit": "${finish.output.commit}",
+    "reused": "${finish.output.reused}",
+    "changes": "${finish.output.changes}",
+    "qaOnly": "${finish.output.qaOnly}",
+    "sharedBuild": "${finish.output.sharedBuild}",
+    "skipped": "${finish.output.skipped}",
+    "reds": "${finish.output.reds}"
+  },
+  "tasks": [
+    {
+      "name": "measure_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}",
+        "label": "${workflow.input.label}",
+        "stage": "${workflow.input.stage}",
+        "round": "${workflow.input.round}",
+        "run": "${workflow.input.run}",
+        "specKind": "${workflow.input.specKind}",
+        "previous": "${workflow.input.previous}",
+        "evaluation": "${workflow.input.evaluation}",
+        "mergeBranch": "${workflow.input.mergeBranch}"
+      }
+    },
+    {
+      "name": "measure_build",
+      "taskReferenceName": "build",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}"
+      }
+    },
+    {
+      "name": "fork_dynamic",
+      "taskReferenceName": "checks",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${prepare.output.firstTasks}",
+        "dynamicTasksInput": "${prepare.output.firstInputs}"
+      }
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "checks_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "measure_alone",
+      "taskReferenceName": "alone_first",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}",
+        "phase": "first",
+        "joined": "${checks_join.output}"
+      }
+    },
+    {
+      "name": "alone_first_run",
+      "taskReferenceName": "alone_first_run",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${alone_first.output.aloneTasks}",
+        "dynamicTasksInput": "${alone_first.output.aloneInputs}"
+      }
+    },
+    {
+      "name": "alone_first_join",
+      "taskReferenceName": "alone_first_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "measure_settle",
+      "taskReferenceName": "settle",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}",
+        "joined": "${checks_join.output}",
+        "alone": "${alone_first_join.output}"
+      }
+    },
+    {
+      "name": "fork_dynamic",
+      "taskReferenceName": "held",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${settle.output.laterTasks}",
+        "dynamicTasksInput": "${settle.output.laterInputs}"
+      }
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "held_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "measure_alone",
+      "taskReferenceName": "alone_later",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}",
+        "phase": "later",
+        "joined": "${held_join.output}"
+      }
+    },
+    {
+      "name": "alone_later_run",
+      "taskReferenceName": "alone_later_run",
+      "type": "FORK_JOIN_DYNAMIC",
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput",
+      "inputParameters": {
+        "dynamicTasks": "${alone_later.output.aloneTasks}",
+        "dynamicTasksInput": "${alone_later.output.aloneInputs}"
+      }
+    },
+    {
+      "name": "alone_later_join",
+      "taskReferenceName": "alone_later_join",
+      "type": "JOIN",
+      "joinMode": "SYNC"
+    },
+    {
+      "name": "measure_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "workdir": "${workflow.input.workdir}",
+        "joined": "${held_join.output}",
+        "alone": "${alone_later_join.output}"
+      }
+    }
+  ]
+}

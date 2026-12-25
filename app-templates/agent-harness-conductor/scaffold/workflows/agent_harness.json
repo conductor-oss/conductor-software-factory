@@ -1,0 +1,170 @@
+{
+  "name": "agent_harness",
+  "description": "The agent loop: discover tools, think, run the tool calls in parallel, observe, until an answer or maxTurns.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": [
+    "goal",
+    "maxTurns",
+    "llmProvider",
+    "model",
+    "mcpServer"
+  ],
+  "inputTemplate": {
+    "maxTurns": 8,
+    "llmProvider": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "mcpServer": ""
+  },
+  "variables": {
+    "messages": [],
+    "answer": ""
+  },
+  "tasks": [
+    {
+      "name": "discover",
+      "taskReferenceName": "discover",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "expression": "(function(){ return $.mcpServer ? 'mcp' : 'none'; })();",
+      "inputParameters": {
+        "mcpServer": "${workflow.input.mcpServer}"
+      },
+      "decisionCases": {
+        "mcp": [
+          {
+            "name": "list_mcp_tools",
+            "taskReferenceName": "mcp_tools",
+            "type": "LIST_MCP_TOOLS",
+            "inputParameters": {
+              "mcpServer": "${workflow.input.mcpServer}"
+            },
+            "optional": true
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "harness_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "goal": "${workflow.input.goal}",
+        "mcpTools": "${mcp_tools.output.tools}"
+      }
+    },
+    {
+      "name": "init_messages",
+      "taskReferenceName": "init_messages",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "messages": "${prepare.output.messages}"
+      }
+    },
+    {
+      "name": "agent_loop",
+      "taskReferenceName": "loop",
+      "type": "DO_WHILE",
+      "evaluatorType": "graaljs",
+      "loopCondition": "(function(){ return $.loop['iteration'] < $.maxTurns && !$.answer; })();",
+      "inputParameters": {
+        "loop": "${loop.output}",
+        "maxTurns": "${workflow.input.maxTurns}",
+        "answer": "${workflow.variables.answer}"
+      },
+      "loopOver": [
+        {
+          "name": "think",
+          "taskReferenceName": "think",
+          "type": "LLM_CHAT_COMPLETE",
+          "inputParameters": {
+            "llmProvider": "${workflow.input.llmProvider}",
+            "model": "${workflow.input.model}",
+            "messages": "${workflow.variables.messages}",
+            "tools": "${prepare.output.tools}",
+            "temperature": 0,
+            "maxTokens": 4000
+          }
+        },
+        {
+          "name": "harness_step",
+          "taskReferenceName": "step",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "finishReason": "${think.output.finishReason}",
+            "toolCalls": "${think.output.toolCalls}",
+            "result": "${think.output.result}",
+            "registry": "${prepare.output.registry}",
+            "mcpServer": "${workflow.input.mcpServer}",
+            "turn": "${loop.output.iteration}"
+          }
+        },
+        {
+          "name": "route",
+          "taskReferenceName": "route",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "done",
+          "inputParameters": {
+            "done": "${step.output.done}"
+          },
+          "decisionCases": {
+            "yes": [
+              {
+                "name": "set_answer",
+                "taskReferenceName": "set_answer",
+                "type": "SET_VARIABLE",
+                "inputParameters": {
+                  "answer": "${step.output.answer}"
+                }
+              }
+            ]
+          },
+          "defaultCase": [
+            {
+              "name": "tool_calls",
+              "taskReferenceName": "tool_calls",
+              "type": "FORK_JOIN_DYNAMIC",
+              "dynamicForkTasksParam": "dynamicTasks",
+              "dynamicForkTasksInputParamName": "dynamicTasksInput",
+              "inputParameters": {
+                "dynamicTasks": "${step.output.dynamicTasks}",
+                "dynamicTasksInput": "${step.output.dynamicTasksInput}"
+              }
+            },
+            {
+              "name": "tool_calls_join",
+              "taskReferenceName": "tool_calls_join",
+              "type": "JOIN"
+            },
+            {
+              "name": "harness_observe",
+              "taskReferenceName": "observe",
+              "type": "SIMPLE",
+              "inputParameters": {
+                "messages": "${workflow.variables.messages}",
+                "assistant": "${step.output.assistant}",
+                "calls": "${step.output.calls}",
+                "results": "${tool_calls_join.output}"
+              }
+            },
+            {
+              "name": "set_messages",
+              "taskReferenceName": "set_messages",
+              "type": "SET_VARIABLE",
+              "inputParameters": {
+                "messages": "${observe.output.messages}"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "outputParameters": {
+    "answer": "${workflow.variables.answer}",
+    "turns": "${loop.output.iteration}"
+  },
+  "ownerEmail": "harness@example.com"
+}

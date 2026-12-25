@@ -1,0 +1,66 @@
+{
+  "id": "library-python",
+  "name": "Library: Python package",
+  "type": "library",
+  "description": "A Python library: a typed, documented package in a src layout, built with hatchling, managed with uv, tested with pytest, checked by ruff and mypy, released by semantic version.",
+  "stack": [
+    "Python 3.11 or later, uv, pyproject.toml with hatchling, a src layout",
+    "Typed (py.typed), mypy strict on src/",
+    "Tests: pytest; lint and format: ruff"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "build backend",
+      "use": "hatchling",
+      "forbid": [
+        "setuptools",
+        "poetry-core",
+        "flit-core",
+        "pdm-backend"
+      ]
+    },
+    {
+      "role": "tests, lint and types",
+      "use": "pytest, ruff and mypy",
+      "forbid": [
+        "nose",
+        "flake8",
+        "pylint",
+        "black",
+        "isort"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "hatchling"
+  ],
+  "layout": {
+    "pyproject.toml": "the package: metadata, dependencies, ruff, mypy and pytest settings",
+    "src/*/__init__.py": "the package: its public API (the scaffold's `mylib` is renamed to the library's import name, here and in pyproject.toml)",
+    "src/*/py.typed": "marks the package as typed",
+    "tests": "tests of the public API",
+    "CHANGELOG.md": "every release's changes",
+    ".env.example": "the library reads no environment (kept to say so)",
+    "scripts/check.sh": "the template's check: what CI and the harness run"
+  },
+  "rules": [
+    "The public API is what the package exports at its top level; everything else is private and may change.",
+    "Versions follow semantic versioning, and every release adds an entry to CHANGELOG.md (Added, Changed, Fixed, Removed).",
+    "A breaking change to the public API needs a major version and a migration note in CHANGELOG.md.",
+    "Runtime dependencies are as few as possible, each named in README.md with why it is needed.",
+    "Importing the library does no I/O, starts no threads and reads no environment; configuration is passed in.",
+    "Every public function, class and parameter is typed and documented, with an example in README.md.",
+    "The public API is listed in __all__ in src/<package>/__init__.py."
+  ],
+  "checks": [
+    {
+      "id": "template-lint-types-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the library lints, type-checks and its tests pass"
+    }
+  ],
+  "packs": [
+    "python"
+  ]
+}

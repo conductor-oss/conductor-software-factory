@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — Civic</title>
+<meta name="description" content="Settings: tabs, sections of a description beside a form card, switches, plan choice as radio cards with usage, a danger zone, and an unsaved-changes bar.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-settings. Settings: tabs, sections of a description beside a form card, switches, plan choice as radio cards with usage, a danger zone, and an unsaved-changes bar. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-app">
+  <header class="ui-topbar"><a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <div class="ui-topbar__actions"><button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+    <button class="ui-button ui-button--ghost ui-button--icon ui-button--sm" aria-label="Notifications">🔔</button><span class="ui-avatar">AK</span></div></header>
+  <nav class="ui-sidebar" aria-label="Main"><span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span><a class="ui-nav__link" href="#">Home</a><a class="ui-nav__link" href="#">Inbox</a><a class="ui-nav__link" href="#">Projects</a><a class="ui-nav__link" href="#">Customers</a><a class="ui-nav__link" href="#">Reports</a><a class="ui-nav__link" href="#" aria-current="page">Settings</a></nav>
+  <main class="ui-main">
+<div class="ui-page-header"><div class="ui-page-header__text"><h1 class="ui-h1">Settings</h1><p>Manage your workspace.</p></div></div>
+<div class="ui-tabs" role="tablist" style="margin-bottom: var(--space-8)"><button class="ui-tabs__tab" role="tab" aria-selected="true">General</button><button class="ui-tabs__tab" role="tab">Members</button><button class="ui-tabs__tab" role="tab">Billing</button><button class="ui-tabs__tab" role="tab">Security</button><button class="ui-tabs__tab" role="tab">Integrations</button></div>
+<div class="ui-settings">
+<section class="ui-settings__section"><div><h2>Workspace</h2><p>Shown to everyone in the workspace and on invitations.</p></div><form class="ui-card ui-form"><div class="ui-field"><label class="ui-label" for="wn">Name</label><input id="wn" class="ui-input" value="Northwind"></div>
+<div class="ui-field"><label class="ui-label" for="wu">URL</label><input id="wu" class="ui-input" value="northwind.app/acme"><span class="ui-field__hint">Changing it breaks old links.</span></div><div class="ui-card__footer"><button class="ui-button ui-button--primary">Save</button></div></form></section>
+<section class="ui-settings__section"><div><h2>Notifications</h2><p>What we email you about.</p></div><div class="ui-card ui-stack"><label class="ui-switch"><input type="checkbox" role="switch" checked><span class="ui-switch__track"><span class="ui-switch__thumb"></span></span>Mentions and assignments</label>
+<label class="ui-switch"><input type="checkbox" role="switch"><span class="ui-switch__track"><span class="ui-switch__thumb"></span></span>Weekly summary</label><label class="ui-switch"><input type="checkbox" role="switch" checked><span class="ui-switch__track"><span class="ui-switch__thumb"></span></span>Product updates</label></div></section>
+<section class="ui-settings__section"><div><h2>Plan</h2><p>You are on Team, billed yearly.</p></div><div class="ui-card ui-stack"><div class="ui-radio-cards"><label class="ui-radio-card"><input type="radio" name="p"><b>Starter</b><span>Free · 3 projects</span></label><label class="ui-radio-card"><input type="radio" name="p" checked><b>Team</b><span>$10 per member</span></label><label class="ui-radio-card"><input type="radio" name="p"><b>Business</b><span>$20 per member</span></label></div>
+<div class="ui-usage"><div class="ui-usage__row"><span>Members</span><span>18 of 20</span></div><div class="ui-progress ui-progress--warning"><div class="ui-progress__bar" style="width: 90%"></div></div></div></div></section>
+<section class="ui-settings__section"><div><h2>Danger zone</h2><p>These cannot be undone.</p></div><div class="ui-danger-zone"><div class="ui-danger-zone__row"><div><b>Transfer ownership</b><p>Give the workspace to another admin.</p></div><button class="ui-button">Transfer</button></div>
+<div class="ui-danger-zone__row"><div><b>Delete workspace</b><p>Deletes every project and file. Type the workspace name to confirm.</p></div><button class="ui-button ui-button--danger">Delete</button></div></div></section></div>
+<div class="ui-savebar ui-tone-inverse" role="status">You have unsaved changes<button class="ui-button ui-button--ghost ui-button--sm">Discard</button><button class="ui-button ui-button--primary ui-button--sm">Save changes</button></div>
+</main>
+</div>
+
+</body>
+</html>

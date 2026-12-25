@@ -1,0 +1,60 @@
+{
+  "name": "daily_orders",
+  "description": "Daily order revenue for one date: extract, validate, transform, load. Each stage hands the next a Parquet file; the load publishes the date's partitions and the run manifest.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": [
+    "runDate"
+  ],
+  "tasks": [
+    {
+      "name": "orders_extract",
+      "taskReferenceName": "extract",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runDate": "${workflow.input.runDate}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "orders_validate",
+      "taskReferenceName": "validate",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runDate": "${workflow.input.runDate}",
+        "runId": "${workflow.workflowId}",
+        "path": "${extract.output.path}"
+      }
+    },
+    {
+      "name": "orders_transform",
+      "taskReferenceName": "transform",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "path": "${validate.output.path}"
+      }
+    },
+    {
+      "name": "orders_load",
+      "taskReferenceName": "load",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runDate": "${workflow.input.runDate}",
+        "runId": "${workflow.workflowId}",
+        "path": "${transform.output.path}",
+        "rejectedPath": "${validate.output.rejectedPath}",
+        "extract": "${extract.output}",
+        "validate": "${validate.output}",
+        "transform": "${transform.output}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "partition": "${load.output.partition}",
+    "rows": "${load.output.rows}",
+    "manifest": "${load.output.manifest}",
+    "rejected": "${validate.output.rejected}"
+  },
+  "ownerEmail": "pipeline@example.com"
+}

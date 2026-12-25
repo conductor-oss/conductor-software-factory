@@ -1,0 +1,45 @@
+{
+  "id": "auth-java",
+  "name": "Auth library: Java",
+  "type": "library",
+  "description": "Server-side Auth0 or generic OIDC browser login and scoped, expiring, revocable API keys. Works without Conductor.",
+  "stack": [
+    "Java",
+    "OIDC Authorization Code + S256 PKCE",
+    "SQLite"
+  ],
+  "dependencies": [
+    {
+      "role": "OIDC or signed identity validation",
+      "use": "com.nimbusds:oauth2-oidc-sdk"
+    }
+  ],
+  "requiredDependencies": [
+    "com.nimbusds:oauth2-oidc-sdk"
+  ],
+  "layout": {
+    ".env.example": "placeholder configuration",
+    ".gitignore": "exclude credentials and local state",
+    "src/main/java/example/auth/Store.java": "credential and login transaction store",
+    "examples/KeyCheck.java": "API key lifecycle check",
+    "src/main/java/example/auth/Login.java": "the native authentication library",
+    "pom.xml": "the package and dependencies",
+    "src/main/resources/example/auth/schema.sql": "SQLite schema for login transactions and API key digests",
+    "README.md": "application integration and trust boundaries",
+    "scripts/check.sh": "real key lifecycle against a fresh database"
+  },
+  "rules": [
+    "Never use an email address as the user identifier. Keep the issuer and subject together.",
+    "Keep secrets and PKCE on the server. Never issue a key or grant a scope based on unauthorised request input."
+  ],
+  "checks": [
+    {
+      "id": "auth-library-check",
+      "command": "sh scripts/check.sh",
+      "covers": "package and exercise real API key persistence, scope, ownership and revocation"
+    }
+  ],
+  "packs": [
+    "jvm"
+  ]
+}

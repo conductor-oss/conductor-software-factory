@@ -1,0 +1,100 @@
+{
+  "name": "pr_checkout",
+  "description": "Check out an existing PR by number into the repo (gh pr checkout). Input: repoPath, number, repo? (upstream owner/name), branch?, force?. Falls back to refs/pull/<N>/head when the head branch was deleted; a PR that does not exist or cannot be fetched fails terminally.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "pollTimeoutSeconds": 0,
+  "inputSchema": {
+    "name": "pr_checkout_input",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "repoPath": {
+          "type": "string",
+          "description": "Local git checkout to check the PR out into."
+        },
+        "number": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "description": "PR number to check out."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Upstream repository (owner/name or URL) that owns the PR; needed when repoPath's origin is a contributor fork where the PR number doesn't exist."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Local branch name to create for the checkout. Defaults to gh's own naming when omitted."
+        },
+        "force": {
+          "description": "Force-reset an existing local branch of the same name. Accepts a boolean or a truthy string ('1','true','yes','on').",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false
+        },
+        "attachments": {
+          "type": "object",
+          "description": "GitHub repository and uploaded file URLs for the checkout."
+        }
+      },
+      "required": [
+        "repoPath",
+        "number"
+      ]
+    }
+  },
+  "outputSchema": {
+    "name": "pr_checkout_output",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "description": "PR number that was checked out."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Local branch name now checked out."
+        },
+        "head": {
+          "type": "string",
+          "description": "HEAD commit SHA after checkout."
+        },
+        "fallback": {
+          "type": "boolean",
+          "description": "The PR's head branch was gone (deleted after merge) and the PR was fetched from refs/pull/<N>/head."
+        },
+        "state": {
+          "type": "string",
+          "description": "The PR's state from gh pr view: OPEN, CLOSED or MERGED. NOT_OPEN when the head branch is gone and gh did not answer (GitHub closes a PR whose head branch is deleted); empty when gh did not answer otherwise."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Local paths and download results for GitHub uploads."
+        }
+      },
+      "required": [
+        "number",
+        "branch",
+        "head"
+      ]
+    }
+  },
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

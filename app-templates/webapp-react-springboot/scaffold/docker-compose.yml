@@ -1,0 +1,42 @@
+# The whole app: the front end (nginx), the API and PostgreSQL. `docker compose up --build`, then
+# http://127.0.0.1:${WEB_PORT:-18200}. Conductor runs separately: set CONDUCTOR_SERVER_URL as the API container reaches
+# it (e.g. host.docker.internal).
+services:
+  web:
+    build: ./web
+    environment:
+      API_UPSTREAM: http://api:18201
+    ports:
+      - "${WEB_PORT:-18200}:18200"
+    # The API takes a few seconds to start: the web part waits for its readiness probe, so `docker compose up --wait`
+    # returns once a request through the web part reaches a ready API (it answered 502 before).
+    depends_on:
+      api:
+        condition: service_healthy
+  api:
+    build: ./api
+    environment:
+      API_PORT: "18201"
+      DATABASE_URL: postgres://app:app@postgres:5432/app
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-}
+    ports:
+      - "${API_PORT:-18201}:18201"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:18201/actuator/health/readiness"]
+      interval: 2s
+      retries: 60
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "${DB_PORT:-18432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30

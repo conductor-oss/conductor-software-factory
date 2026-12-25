@@ -1,0 +1,9 @@
+.git
+.env
+.github
+.run
+.cc
+.dart_tool
+build
+ios/Pods
+*.md

@@ -1,0 +1,14 @@
+/* Noir: square, monochrome, hairlines; type carries the hierarchy, images carry the colour. */
+.ui-eyebrow, .ui-site-nav a, .ui-button { text-transform: uppercase; letter-spacing: 0.08em; font-size: var(--text-xs); }
+.ui-button { box-shadow: none; }
+.ui-button--lg { font-size: var(--text-sm); }
+.ui-card, .ui-plan, .ui-quote, .ui-bento__cell, .ui-metric, .ui-chart, .ui-table-card, .ui-list { box-shadow: none; }
+.ui-media { border: 0; background: linear-gradient(160deg, var(--color-surface-2) 0%, var(--color-surface-3) 55%, var(--color-text-subtle) 170%); }
+.ui-media img { filter: grayscale(1); transition: filter var(--duration-slow) var(--ease-standard); }
+.ui-work:hover .ui-media img, .ui-post:hover .ui-media img, .ui-product:hover .ui-media img { filter: none; }
+.ui-site-nav a:hover, .ui-site-nav a[aria-current="page"] { background: none; text-decoration: underline; text-underline-offset: 6px; }
+.ui-section__title, .ui-hero__title { font-weight: var(--weight-display); }
+.ui-brand__mark { border-radius: 0; background: var(--color-text); }
+.ui-feature__icon { border-radius: 0; background: none; border: 1px solid var(--color-border-strong); color: var(--color-text); }
+.ui-plan--featured { border-width: 1px; border-color: var(--color-text); }
+.ui-checklist li::before { content: "—"; background: none; color: var(--color-text); }

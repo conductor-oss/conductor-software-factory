@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox — Serene</title>
+<meta name="description" content="A list-detail inbox: a searchable list with unread markers beside the open message.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: app-inbox. A list-detail inbox: a searchable list with unread markers beside the open message. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-app">
+  <header class="ui-topbar"><a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <div class="ui-topbar__actions"><button class="ui-button ui-button--ghost ui-button--sm">Search <kbd class="ui-kbd">⌘K</kbd></button>
+    <button class="ui-button ui-button--ghost ui-button--icon ui-button--sm" aria-label="Notifications">🔔</button><span class="ui-avatar">AK</span></div></header>
+  <nav class="ui-sidebar" aria-label="Main"><span class="ui-eyebrow" style="padding: var(--space-2) var(--space-3)">Workspace</span><a class="ui-nav__link" href="#">Home</a><a class="ui-nav__link" href="#" aria-current="page">Inbox</a><a class="ui-nav__link" href="#">Projects</a><a class="ui-nav__link" href="#">Customers</a><a class="ui-nav__link" href="#">Reports</a><a class="ui-nav__link" href="#">Settings</a></nav>
+  <main class="ui-main"><div class="ui-split-view"><div class="ui-split-view__list" role="listbox" aria-label="Messages"><div style="padding: var(--space-3)"><input class="ui-input" type="search" placeholder="Search inbox" aria-label="Search inbox"></div><div class="ui-split-view__item" aria-selected="true" data-unread><div class="ui-row" style="justify-content: space-between"><b>Maya Reyes</b><span class="ui-subtle ui-small">9:41</span></div><span>Invoice #1042 is overdue</span><span class="ui-subtle ui-small">Can you resend the March invoice? Our finance team…</span></div><div class="ui-split-view__item" data-unread><div class="ui-row" style="justify-content: space-between"><b>GitHub</b><span class="ui-subtle ui-small">9:12</span></div><span>PR #881 merged</span><span class="ui-subtle ui-small">feat: webhook retries with backoff</span></div><div class="ui-split-view__item"><div class="ui-row" style="justify-content: space-between"><b>Jon Tan</b><span class="ui-subtle ui-small">Yesterday</span></div><span>Re: Q3 roadmap</span><span class="ui-subtle ui-small">Looks good. One question on the export scope…</span></div><div class="ui-split-view__item"><div class="ui-row" style="justify-content: space-between"><b>Lena Park</b><span class="ui-subtle ui-small">Mon</span></div><span>Offsite agenda</span><span class="ui-subtle ui-small">Draft attached, comments welcome</span></div></div>
+<article class="ui-split-view__detail"><div class="ui-page-header"><div class="ui-page-header__text"><h1 class="ui-h2">Invoice #1042 is overdue</h1><p>Maya Reyes · to billing@northwind.app · 9:41</p></div><div class="ui-page-header__actions"><button class="ui-button ui-button--sm">Archive</button><button class="ui-button ui-button--primary ui-button--sm">Reply</button></div></div>
+<div class="ui-article__body" style="margin: 0"><p>Hi team,</p><p>Can you resend the March invoice? Our finance team didn't receive it and the payment run is on Friday.</p><p>Thanks,<br>Maya</p></div></article></div></main>
+</div>
+
+</body>
+</html>

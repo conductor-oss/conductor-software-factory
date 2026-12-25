@@ -1,0 +1,14 @@
+{
+  "name": "supervisor_deliver",
+  "description": "Send run-specific updates to the launch actor's private destinations.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300,
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "ownerEmail": "factory@example.org"
+}

@@ -1,0 +1,42 @@
+{
+  "name": "console_op",
+  "description": "A console's request to the worker that holds a run's repository, started in that run's worker domain (docs/workers.md).",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "restartable": true,
+  "inputParameters": [
+    "op",
+    "args",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides"
+  ],
+  "outputParameters": {
+    "result": "${op.output.result}"
+  },
+  "tasks": [
+    {
+      "name": "console_op",
+      "taskReferenceName": "op",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "op": "${workflow.input.op}",
+        "args": "${workflow.input.args}"
+      }
+    }
+  ],
+  "inputTemplate": {
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {}
+  }
+}

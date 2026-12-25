@@ -1,0 +1,33 @@
+/* Ops: density without clutter. Tabular figures everywhere, monospace for values and identifiers, compact tables with
+   uppercase headers, panels with a title bar, status as a dot plus a word (never colour alone), no shadows, no lift. */
+body { font-variant-numeric: tabular-nums; }
+.ui-display, .ui-h1, .ui-h2 { letter-spacing: var(--tracking-display); }
+.ui-eyebrow, .ui-table th, .ui-command__heading { font-size: var(--text-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.ui-table th { color: var(--color-text-subtle); background: var(--color-surface-2); padding: var(--space-2) var(--space-3); }
+.ui-table td { padding: var(--space-2) var(--space-3); height: var(--row-height); }
+.ui-table td.ui-num, .ui-metric__value, .ui-mono, .ui-kbd, .ui-list__row-meta, .ui-chart__axis { font-family: var(--font-mono); }
+.ui-table tr:nth-child(even) td { background: var(--color-hover); }
+.ui-table tr:hover td { background: var(--color-selected); }
+.ui-card, .ui-metric, .ui-chart, .ui-table-card, .ui-list { box-shadow: none; }
+.ui-card--interactive:hover { transform: none; border-color: var(--color-border-strong); }
+.ui-card__title, .ui-chart__head .ui-h3 { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.06em; }
+.ui-metric { gap: 0; padding: var(--space-4); border-top: 2px solid var(--color-border-strong); }
+.ui-metric__value { font-size: var(--text-2xl); font-weight: var(--weight-medium); }
+/* Status reads without colour: a dot before every status badge, so a colour-blind reader sees shape and word. */
+.ui-badge { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.04em; gap: 6px; }
+.ui-badge--success::before, .ui-badge--warning::before, .ui-badge--danger::before, .ui-badge--primary::before {
+  content: ""; width: 6px; height: 6px; background: currentColor; }
+.ui-badge--success::before { border-radius: 50%; }
+.ui-badge--warning::before { transform: rotate(45deg); }
+.ui-badge--danger::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 8px; height: 7px; }
+.ui-nav__link[aria-current="page"] { box-shadow: inset 2px 0 0 var(--color-primary); background: var(--color-selected); }
+.ui-topbar { border-bottom-color: var(--color-border-strong); }
+.ui-tabs__tab[aria-selected="true"]::after { border-radius: 0; }
+.ui-button { font-weight: var(--weight-medium); }
+.ui-progress { height: 4px; border-radius: 0; }
+.ui-progress__bar { border-radius: 0; }
+.ui-chart__bar { border-radius: 0; opacity: 1; }
+.ui-chart__plot { gap: 2px; }
+.ui-alert { border-left: 3px solid var(--color-border-strong); }
+.ui-alert--danger { border-left-color: var(--color-danger); } .ui-alert--warning { border-left-color: var(--color-warning); }
+.ui-alert--success { border-left-color: var(--color-success); } .ui-alert--info { border-left-color: var(--color-primary); }

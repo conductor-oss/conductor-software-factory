@@ -1,0 +1,86 @@
+{
+  "id": "distributed-go",
+  "name": "Distributed system: a data store in Go",
+  "type": "distributed",
+  "description": "A distributed data system (a database, cache, queue or coordination service) in Go: its own storage engine behind an interface, a written consistency model, a multi-node local cluster, fault-injection tests, metrics and structured logs.",
+  "stack": [
+    "Go (the version in go.mod), standard library first",
+    "Nodes: cmd/node, one binary; clients speak the protocol in internal/api",
+    "Storage: the system's own engine behind internal/storage.Engine (a write-ahead log before any acknowledgement)",
+    "Replication and consensus, when the design needs them: github.com/hashicorp/raft",
+    "A three-node local cluster: ./start.sh starts n1, n2 and n3 on N1_PORT, N2_PORT and N3_PORT (18301-18303) and ./stop.sh stops them; docker-compose.yml runs the same cluster in containers",
+    "Tests: go test -race, with fault injection (kill, restart, partition) in tests/",
+    "Image: multi-stage Dockerfile, golang:1.25.3 to distroless static, non-root"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "storage",
+      "use": "the system's own engine in internal/storage (it is the data store)",
+      "forbid": [
+        "github.com/jackc/pgx*",
+        "github.com/lib/pq",
+        "github.com/go-sql-driver/mysql",
+        "github.com/redis/go-redis*",
+        "go.mongodb.org/mongo-driver*",
+        "github.com/mattn/go-sqlite3",
+        "gorm.io/*"
+      ]
+    },
+    {
+      "role": "consensus",
+      "use": "github.com/hashicorp/raft, when the design replicates by consensus",
+      "forbid": [
+        "go.etcd.io/raft*",
+        "go.etcd.io/etcd/raft*",
+        "github.com/lni/dragonboat*"
+      ]
+    },
+    {
+      "role": "logging and metrics",
+      "use": "log/slog (JSON) and a Prometheus text endpoint written with the standard library",
+      "forbid": [
+        "github.com/sirupsen/logrus",
+        "go.uber.org/zap",
+        "github.com/rs/zerolog"
+      ]
+    }
+  ],
+  "requiredDependencies": [],
+  "layout": {
+    "go.mod": "the module",
+    "docs/DESIGN.md": "the consistency model, the replication scheme, what happens in a partition, the durability guarantee",
+    "cmd/node/main.go": "a node: flags or environment for its id, address and peers",
+    "internal/storage": "the storage engine behind the Engine interface, with its tests",
+    "internal/cluster": "membership, replication and failure detection",
+    "internal/api": "the client protocol and its handlers",
+    "tests": "multi-node tests with fault injection: kill, restart, partition, slow disk",
+    "start.sh": "starts the three-node local cluster in the background and prints READY <node> <url> for each; --help lists its variables",
+    "stop.sh": "stops every node start.sh started",
+    "Dockerfile": "the node's image: a multi-stage build that runs as a non-root user",
+    "docker-compose.yml": "a three-node local cluster in containers, host ports N1_PORT, N2_PORT and N3_PORT",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run"
+  },
+  "rules": [
+    "docs/DESIGN.md states the consistency model (linearizable, sequential, eventual, ...), what a client sees during a partition and after a failover, and exactly when a write is durable; the code and the tests hold to it.",
+    "A write is acknowledged only after it is durable as DESIGN.md says (written to the log and fsynced, or replicated to a quorum).",
+    "Every invariant of DESIGN.md has a test, and tests/ kills, restarts and partitions nodes while clients run, then checks the history against the consistency model.",
+    "Nothing depends on wall-clock time for correctness; timeouts for failure detection are configuration, documented in .env.example.",
+    "Each node serves GET /healthz and GET /metrics (Prometheus text) and logs through log/slog as JSON with its node id.",
+    "The storage engine sits behind internal/storage.Engine; the rest of the system never touches files directly.",
+    "go test -race passes; a data race is a defect, never a flaky test.",
+    "./start.sh builds the node and starts the three-node local cluster in the background, printing READY <node> <url> per node; ./stop.sh stops every node. Each node's port is a variable (N1_PORT, N2_PORT, N3_PORT: 18301-18303, in .env.example), none on a developer's usual list (7000-7002, 8080, 9090 ...). The system is its own data store, so the contract's SQLite default does not apply: nothing is set up before a start."
+  ],
+  "checks": [
+    {
+      "id": "template-vet-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the system vets and its tests pass under the race detector"
+    }
+  ],
+  "packs": [
+    "go",
+    "docker"
+  ]
+}

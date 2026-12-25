@@ -1,0 +1,48 @@
+# The whole app: PostgreSQL, the API (api/Dockerfile) and the front end (web/Dockerfile, nginx sending /api to the
+# API). `docker compose up --build`, no edits; the host ports are variables (.env.example). Conductor runs separately:
+# set CONDUCTOR_SERVER_URL to a server the containers can reach to run workflows.
+services:
+  db:
+    image: postgres:16.11
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "${DB_PORT:-18432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${API_PORT:-18171}:18171"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18171/readyz')"]
+      interval: 2s
+      retries: 60
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    environment:
+      API_URL: http://api:18171
+    ports:
+      - "${WEB_PORT:-18170}:18170"
+    # The web part waits for a ready API: `docker compose up --wait` then returns once a request through it works.
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:

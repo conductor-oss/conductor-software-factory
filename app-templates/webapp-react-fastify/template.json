@@ -1,0 +1,159 @@
+{
+  "id": "webapp-react-fastify",
+  "name": "Web app: React + Fastify + SQLite/PostgreSQL",
+  "type": "webapp",
+  "description": "A web application with a React front end and a Fastify API in TypeScript, SQLite by default and PostgreSQL by DATABASE_URL for data, Conductor for every workflow, background job and schedule, started with ./start.sh, wearing the factory-ui UX theme by default.",
+  "stack": [
+    "TypeScript everywhere, Node.js 22.13 or later, npm workspaces (`web`, `server`)",
+    "Front end: React 19 with Vite 7, in `web/`",
+    "API: Fastify 5, in `server/`, JSON under `/api`",
+    "Data: SQLite by default (`node:sqlite`, `$DATA_DIR/app.db`, no setup), PostgreSQL 16 through `pg` when DATABASE_URL names one; schema as numbered SQL migrations that run on both",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`)",
+    "Tests: Vitest in both workspaces; the database test on SQLite and on PostgreSQL",
+    "Run: ./start.sh and ./stop.sh (ports API_PORT, WEB_PORT); Docker: a Dockerfile per part and docker-compose.yml with PostgreSQL"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "web/src/styles",
+    "react": "web/src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "database",
+      "use": "SQLite through node:sqlite by default, PostgreSQL 16 through `pg` by DATABASE_URL (server/src/db.ts)",
+      "forbid": [
+        "mysql",
+        "mysql2",
+        "mongoose",
+        "mongodb",
+        "sqlite3",
+        "better-sqlite3",
+        "lowdb",
+        "nedb",
+        "typeorm",
+        "sequelize"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, started through server/src/conductor.ts)",
+      "forbid": [
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*"
+      ]
+    },
+    {
+      "role": "HTTP server",
+      "use": "Fastify",
+      "forbid": [
+        "express",
+        "koa",
+        "@nestjs/core",
+        "@hapi/hapi",
+        "hono"
+      ]
+    },
+    {
+      "role": "front-end framework",
+      "use": "React with Vite",
+      "forbid": [
+        "next",
+        "vue",
+        "svelte",
+        "@angular/core",
+        "nuxt"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "React state, reducers and context; server data through web/src/api.ts",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "zustand",
+        "recoil",
+        "jotai"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in web/src/styles",
+      "forbid": [
+        "tailwindcss",
+        "bootstrap",
+        "@mui/material",
+        "antd",
+        "styled-components",
+        "@emotion/react",
+        "@chakra-ui/react"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "fastify",
+    "pg",
+    "react",
+    "vite",
+    "vitest"
+  ],
+  "layout": {
+    "package.json": "the npm workspaces root: build and test scripts for both workspaces",
+    "web/src/main.tsx": "the front end's entry",
+    "web/src/api.ts": "the only place the front end calls the API",
+    "web/src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in web/src/styles/app.css)",
+    "server/src/app.ts": "buildApp(): the Fastify app with every route, testable without a network",
+    "server/src/db.ts": "the database: SQLite ($DATA_DIR/app.db) by default, PostgreSQL by DATABASE_URL; one parameterised query helper for both",
+    "server/src/conductor.ts": "the Conductor client: start a workflow, read its status",
+    "server/migrations": "numbered SQL migrations (001_init.sql, 002_...) that run on SQLite and PostgreSQL: the only way the schema changes",
+    "workflows": "Conductor workflow and task definitions as JSON, registered by `npm run workflows:register`",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL on a free port in 18400-18999 (local, or Docker), never 5432",
+    "server/src/migrations.ts": "applies the pending migrations; the server runs it when it starts",
+    "start.sh": "starts the API and the front end in the background on API_PORT and WEB_PORT, prints READY <part> <url>",
+    "stop.sh": "stops what start.sh started",
+    "server/Dockerfile": "the API's image: multi-stage, non-root (build from the root: docker build -f server/Dockerfile .)",
+    "web/Dockerfile": "the front end's image: built with Node, served by unprivileged nginx that sends /api to the API",
+    "docker-compose.yml": "PostgreSQL, the API and the front end, every host port a variable (DB_PORT, API_PORT, WEB_PORT)"
+  },
+  "rules": [
+    "The API lives under /api and speaks JSON. An error is `{\"error\": {\"code\", \"message\"}}` with a fitting status code.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only when the database answers.",
+    "Every query is parameterised and runs on both databases: SQLite by default ($DATA_DIR/app.db, created and migrated on first start, no setup) and PostgreSQL when DATABASE_URL names one. The schema changes only by adding a numbered migration in server/migrations, written in SQL both understand (text, integer, real, timestamp, `default CURRENT_TIMESTAMP`; ids and JSON made in the app; no now(), serial, gen_random_uuid() or jsonb operators).",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/, its workers in server/src/workers/. Never an in-process queue, timer loop or cron.",
+    "The front end reaches the server only through web/src/api.ts.",
+    "Server code logs through Fastify's logger (JSON), never console.log.",
+    "Every screen wears the UX theme: tokens and components from web/src/styles (`.ux-theme/GUIDE.md`), light and dark themes, WCAG 2.1 AA.",
+    "Tests run on SQLite; every test or check that needs PostgreSQL runs under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL and exports DATABASE_URL, JDBC_DATABASE_URL and PG* to the command; no test or check starts its own.",
+    "Every screen starts from the closest blueprint in `.ux-theme/pages/app-*.html` (dashboard, index table, detail, settings, sign-in, onboarding, board, inbox, billing) and uses the patterns `.ux-theme/LIBRARY.md` lists, with their empty, loading and error states.",
+    "The app starts with ./start.sh and stops with ./stop.sh. Every port is a variable with a default in 18000-19999, listed in .env.example (API_PORT, WEB_PORT, DB_PORT): never a fixed port in vite.config.ts, docker-compose.yml or package.json."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the web app installs, builds and its tests pass"
+    }
+  ],
+  "packs": [
+    "node",
+    "web"
+  ]
+}

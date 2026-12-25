@@ -1,0 +1,18 @@
+{
+  "name": "note_summary",
+  "description": "Summarise one note: the summarize_note worker reads it and writes its summary. Started by POST /api/notes/:id/summarize.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": ["noteId"],
+  "tasks": [
+    {
+      "name": "summarize_note",
+      "taskReferenceName": "summarize",
+      "type": "SIMPLE",
+      "inputParameters": { "noteId": "${workflow.input.noteId}" }
+    }
+  ],
+  "outputParameters": { "noteId": "${summarize.output.noteId}", "summary": "${summarize.output.summary}" },
+  "timeoutSeconds": 0,
+  "ownerEmail": "app@example.com"
+}

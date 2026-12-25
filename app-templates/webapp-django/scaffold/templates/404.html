@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Not found · Notes{% endblock %}
+{% block content %}
+<div class="ui-empty">
+  <h1 class="ui-empty__title">Not found</h1>
+  <p class="ui-muted">This page does not exist.</p>
+  <a class="ui-button ui-button--primary" href="{% url 'notes:list' %}">All notes</a>
+</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+# The built front end, and /api (with the health probes) forwarded to the API at ${API_URL} (docker-compose.yml sets
+# it). nginx-unprivileged fills ${API_URL} in from the environment when the container starts.
+server {
+  listen 18120;
+  root /usr/share/nginx/html;
+
+  location /api/ { proxy_pass ${API_URL}; }
+  location = /healthz { proxy_pass ${API_URL}; }
+  location = /readyz { proxy_pass ${API_URL}; }
+  location / { try_files $uri /index.html; }
+}

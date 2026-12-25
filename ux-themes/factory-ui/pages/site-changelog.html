@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog — Factory UI</title>
+<meta name="description" content="A changelog: dated releases on a timeline, each with a summary, an image and a list of changes.">
+<link rel="stylesheet" href="../web/tokens.css">
+<link rel="stylesheet" href="../web/components.css">
+</head>
+<body>
+<!-- Blueprint: site-changelog. A changelog: dated releases on a timeline, each with a summary, an image and a list of changes. Built only from the theme's classes (LIBRARY.md); replace the copy and the
+     placeholder media, keep the structure, the landmarks and the tokens. -->
+<div class="ui-site"><header class="ui-site-header">
+  <div class="ui-container ui-site-header__bar">
+    <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+    <nav class="ui-site-nav" aria-label="Main"><a href="#">Product</a><a href="#">Customers</a><a href="#">Pricing</a><a href="#" aria-current="page">Changelog</a><a href="#">Docs</a></nav>
+    <div class="ui-site-header__actions">
+      <a class="ui-button ui-button--ghost ui-button--sm" href="#">Sign in</a>
+      <a class="ui-button ui-button--primary ui-button--sm" href="#">Start free</a>
+      <button class="ui-button ui-button--ghost ui-button--icon ui-menu-toggle" aria-label="Menu" aria-expanded="false" data-menu-toggle>☰</button>
+    </div>
+  </div>
+</header>
+<main><section class="ui-section"><div class="ui-container ui-container--prose"><span class="ui-eyebrow">Changelog</span><h1 class="ui-hero__title">What's new</h1><p class="ui-lead" style="margin-bottom: var(--space-12)">New features and fixes, every week.</p>
+<div class="ui-timeline"><article><time>2026-05-20</time><h2 class="ui-h2" style="margin-top: 6px">Northwind 3.0</h2><p class="ui-muted">Cycles, roadmaps and AI triage, rebuilt on the new sync engine.</p><div class="ui-media ui-media--wide" role="img" aria-label="Northwind 3.0"></div><ul class="ui-checklist"><li>Roadmaps roll up from issues</li><li>Triage labels and deduplicates reports</li><li>Views load 3× faster</li></ul></article><article><time>2026-05-13</time><h2 class="ui-h2" style="margin-top: 6px">Keyboard everywhere</h2><p class="ui-muted">Every action now has a shortcut, and the palette learns yours.</p><ul class="ui-checklist"><li>G then I jumps to your inbox</li><li>Custom shortcuts per workspace</li></ul></article><article><time>2026-05-06</time><h2 class="ui-h2" style="margin-top: 6px">Fixes and polish</h2><p class="ui-muted">Twenty-three fixes reported by you.</p><ul class="ui-checklist"><li>Dark mode contrast on badges</li><li>Faster search on large workspaces</li></ul></article></div></div></section>
+</main><footer class="ui-footer">
+  <div class="ui-container">
+    <div class="ui-footer__grid">
+      <div class="ui-footer__brand">
+        <a class="ui-brand" href="#"><span class="ui-brand__mark" aria-hidden="true"></span>Northwind</a>
+        <p>The workspace where teams plan, build and ship together.</p>
+        <form class="ui-newsletter" aria-label="Newsletter"><label class="ui-label" for="nl-foot" hidden>Email</label>
+          <input id="nl-foot" class="ui-input" type="email" placeholder="you@company.com" required>
+          <button class="ui-button">Subscribe</button></form>
+      </div>
+      <div><h4>Product</h4><ul><li><a href="#">Features</a></li><li><a href="#">Integrations</a></li><li><a href="#">Pricing</a></li><li><a href="#">Changelog</a></li><li><a href="#">Security</a></li></ul></div><div><h4>Company</h4><ul><li><a href="#">About</a></li><li><a href="#">Customers</a></li><li><a href="#">Careers</a></li><li><a href="#">Blog</a></li><li><a href="#">Contact</a></li></ul></div><div><h4>Resources</h4><ul><li><a href="#">Docs</a></li><li><a href="#">Guides</a></li><li><a href="#">Community</a></li><li><a href="#">Status</a></li><li><a href="#">API</a></li></ul></div><div><h4>Legal</h4><ul><li><a href="#">Privacy</a></li><li><a href="#">Terms</a></li><li><a href="#">Cookies</a></li><li><a href="#">DPA</a></li></ul></div>
+    </div>
+    <div class="ui-footer__legal"><span>© 2026 Northwind, Inc.</span>
+      <div class="ui-social"><a href="#" aria-label="X">X</a><a href="#" aria-label="GitHub">GH</a><a href="#" aria-label="LinkedIn">in</a></div></div>
+  </div>
+</footer></div>
+<script>
+  // The only script a blueprint needs: the mobile menu, the pricing period toggle, reveal on scroll. Every page reads
+  // without it.
+  document.documentElement.classList.add("js");
+  document.querySelectorAll("[data-menu-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const h = b.closest(".ui-site-header"); const open = h.dataset.open !== "true";
+    h.dataset.open = String(open); b.setAttribute("aria-expanded", String(open));
+  }));
+  document.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-period]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    document.querySelectorAll("[data-monthly]").forEach((p) => { p.firstChild.textContent = b.dataset.period === "yearly" ? p.dataset.yearly : p.dataset.monthly; });
+  }));
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add("is-visible"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" }) : null;
+  document.querySelectorAll(".ui-reveal").forEach((el) => io ? io.observe(el) : el.classList.add("is-visible"));
+</script>
+</body>
+</html>

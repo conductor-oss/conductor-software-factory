@@ -1,0 +1,95 @@
+{
+  "id": "api-mcp-python",
+  "name": "MCP server: Python 3.12 + the official MCP SDK",
+  "type": "api",
+  "description": "A Model Context Protocol server in Python with the official SDK: tools as typed, documented pure functions, streamable HTTP on MCP_PORT (./start.sh, Docker) and stdio, uv for the project, Conductor for long work.",
+  "stack": [
+    "Python 3.12 or later, uv, a pyproject.toml with a src layout and exact pins",
+    "The official MCP SDK (`mcp` 1.30, FastMCP): streamable HTTP with --http on MCP_PORT (endpoint /mcp, GET /healthz), stdio by default",
+    "HTTP calls: httpx",
+    "Long-running or multi-step work: a Conductor workflow the tool starts and reports on",
+    "Tests: pytest; lint and format: ruff",
+    "Run: ./start.sh and ./stop.sh (the harness's launch contract); a multi-stage, non-root Dockerfile"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "MCP framework",
+      "use": "the official SDK (`mcp`)",
+      "forbid": [
+        "fastmcp",
+        "flask",
+        "django",
+        "fastapi"
+      ]
+    },
+    {
+      "role": "HTTP client",
+      "use": "httpx",
+      "forbid": [
+        "requests",
+        "aiohttp",
+        "urllib3"
+      ]
+    },
+    {
+      "role": "long-running work",
+      "use": "Conductor workflows started through src/app/conductor.py",
+      "forbid": [
+        "celery",
+        "rq",
+        "dramatiq",
+        "apscheduler",
+        "temporalio"
+      ]
+    },
+    {
+      "role": "tests and lint",
+      "use": "pytest and ruff",
+      "forbid": [
+        "nose",
+        "flake8",
+        "pylint",
+        "black"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "mcp",
+    "httpx"
+  ],
+  "layout": {
+    "pyproject.toml": "the project: dependencies, the `app` command, ruff and pytest settings",
+    "src/app/server.py": "the MCP server: registers every tool, resource and prompt; picks the transport; GET /healthz over HTTP",
+    "src/app/tools": "one module per group of tools: typed, documented functions with no MCP imports",
+    "src/app/conductor.py": "the Conductor client for work longer than a tool call",
+    "tests": "tests of every tool function, of the server's tool list and of the server over streamable HTTP",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "start.sh": "starts the server over streamable HTTP in the background on MCP_PORT and prints `READY mcp <url>` (installs on first start)",
+    "stop.sh": "stops what start.sh started",
+    "Dockerfile": "the server image: multi-stage, runs as a user with no privileges, streamable HTTP on MCP_PORT"
+  },
+  "rules": [
+    "A tool is a plain function in src/app/tools with type hints on every parameter and the return, and a docstring that says what it does, what each parameter means and what it returns; server.py only registers it.",
+    "A tool returns JSON-serialisable data, raises ValueError with a clear message for bad input, and never prints (stdout is the stdio transport).",
+    "A tool that changes something says so in its name and docstring (create_, update_, delete_, send_); reads and writes are separate tools.",
+    "Work longer than a few seconds is a Conductor workflow: one tool starts it and returns its id, another reports its status.",
+    "Logs go to stderr through logging; nothing logs a secret.",
+    "Every tool has tests, and a test asserts the server lists exactly the tools it should.",
+    "Over HTTP the server is stateless (FastMCP stateless_http=True), so any MCP client can call it, Conductor's LIST_MCP_TOOLS and CALL_MCP_TOOL tasks among them; GET /healthz answers 200 while it runs.",
+    "Ports by variable: the HTTP port is MCP_PORT (default 18130, in .env.example), never a port a developer's machine already uses; ./start.sh starts it and ./stop.sh stops it.",
+    "The server keeps no data. A tool that needs to keep data uses SQLite under $DATA_DIR by default and PostgreSQL when DATABASE_URL is set, through the standard library's sqlite3 and psycopg 3 with explicit SQL."
+  ],
+  "checks": [
+    {
+      "id": "template-lint-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the server lints and formats clean and its tests pass, the HTTP transport included"
+    }
+  ],
+  "packs": [
+    "python",
+    "docker"
+  ]
+}

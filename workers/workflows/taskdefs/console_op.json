@@ -1,0 +1,12 @@
+{
+  "name": "console_op",
+  "description": "Run one of the console's operations on the worker whose machine holds the run's repository (docs/workers.md): the Files tab, a diff, a merge, a pull request, a follow-up's checkout, a launch's checks. One attempt: a console is waiting for the answer and shows a failure at once.",
+  "retryCount": 0,
+  "retryLogic": "FIXED",
+  "retryDelaySeconds": 0,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org"
+}

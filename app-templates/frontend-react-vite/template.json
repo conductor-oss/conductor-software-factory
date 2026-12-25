@@ -1,0 +1,208 @@
+{
+  "id": "frontend-react-vite",
+  "name": "Front end: React + Vite (against an API)",
+  "type": "frontend",
+  "description": "A front end only, on React 19 and Vite 7 in strict TypeScript, for an API it does not own: a typed client written against api/openapi.yaml, the API's address from VITE_API_BASE_URL, React Router 7 (data router) for the pages, TanStack Query for server state, MSW and Testing Library for tests, wearing the factory-ui UX theme by default.",
+  "stack": [
+    "TypeScript 5.9, strict, on Node.js 22 or later (24 in the image); npm with exact pins (save-exact) and the lockfile committed",
+    "React 19 with Vite 7 (`vite build` writes static files to dist/)",
+    "Routing: React Router 7 in data mode (createBrowserRouter, route objects in src/router.tsx)",
+    "Server state: TanStack Query 5; UI state: React state and context",
+    "The API: api/openapi.yaml (OpenAPI 3.1) is the contract; src/api/types.ts and src/api/client.ts are written against it; its base URL is VITE_API_BASE_URL",
+    "Tests: Vitest 3 with Testing Library and happy-dom, the API mocked by MSW 2 (no network)",
+    "Served as static files: nginx (unprivileged, port 18160) in the Docker image, or any static host",
+    "Run: ./start.sh (Vite's dev server on WEB_PORT, default 18160) and ./stop.sh; no database"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "src/styles",
+    "react": "src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "UI framework and build",
+      "use": "React 19 with Vite",
+      "forbid": [
+        "next",
+        "vue",
+        "nuxt",
+        "svelte",
+        "@sveltejs/kit",
+        "@angular/core",
+        "@remix-run/react",
+        "gatsby",
+        "preact",
+        "solid-js",
+        "webpack",
+        "parcel",
+        "react-scripts"
+      ]
+    },
+    {
+      "role": "routing",
+      "use": "React Router 7 in data mode (src/router.tsx)",
+      "forbid": [
+        "react-router-dom",
+        "@tanstack/react-router",
+        "wouter",
+        "@reach/router"
+      ]
+    },
+    {
+      "role": "server state",
+      "use": "TanStack Query (src/api/queries.ts) over the typed client (src/api/client.ts)",
+      "forbid": [
+        "swr",
+        "@apollo/client",
+        "urql",
+        "react-query",
+        "@reduxjs/toolkit",
+        "rtk-query",
+        "axios",
+        "ky",
+        "superagent"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "React state, reducers and context",
+      "forbid": [
+        "redux",
+        "react-redux",
+        "@reduxjs/toolkit",
+        "mobx",
+        "mobx-react",
+        "mobx-react-lite",
+        "zustand",
+        "recoil",
+        "jotai",
+        "valtio",
+        "xstate"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in src/styles; app styles in src/styles/app.css with tokens only",
+      "forbid": [
+        "tailwindcss",
+        "@tailwindcss/*",
+        "bootstrap",
+        "react-bootstrap",
+        "@mui/material",
+        "@mui/*",
+        "antd",
+        "@chakra-ui/react",
+        "@chakra-ui/*",
+        "styled-components",
+        "@emotion/react",
+        "@emotion/styled",
+        "@emotion/*",
+        "@mantine/core",
+        "sass"
+      ]
+    },
+    {
+      "role": "a back end",
+      "use": "none: the API is someone else's, reached over HTTP; this app holds no server, database or workflow code",
+      "forbid": [
+        "express",
+        "fastify",
+        "koa",
+        "hono",
+        "@nestjs/core",
+        "pg",
+        "mysql2",
+        "mongodb",
+        "mongoose",
+        "prisma",
+        "@prisma/client",
+        "drizzle-orm",
+        "sequelize",
+        "typeorm",
+        "@io-orkes/conductor-javascript"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest with Testing Library and happy-dom; MSW for the API",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine",
+        "enzyme",
+        "nock",
+        "fetch-mock",
+        "miragejs"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "react",
+    "react-dom",
+    "react-router",
+    "@tanstack/react-query",
+    "vite",
+    "vitest",
+    "@testing-library/react",
+    "msw",
+    "typescript"
+  ],
+  "layout": {
+    "package.json": "exact pins (with .npmrc save-exact) and the scripts: dev, build, preview, typecheck, test",
+    "index.html": "the page: lang, viewport, description, the root",
+    "vite.config.ts": "the build and the test configuration",
+    "tsconfig.json": "strict TypeScript",
+    "api/openapi.yaml": "the API's contract: the client is written against it (the API is not this app's)",
+    "src/api/types.ts": "the API's types, written against api/openapi.yaml",
+    "src/api/client.ts": "the typed client: the only place that calls the API; the error shape as ApiError",
+    "src/api/queries.ts": "TanStack Query hooks and keys: the only way components read or change server state",
+    "src/api/queryClient.ts": "the QueryClient and its retry rule",
+    "src/api/contract.test.ts": "holds the client to api/openapi.yaml",
+    "src/api/client.test.ts": "the client against the mocked API: reads, the error shape, an unreachable service",
+    "src/api/local.test.ts": "local mode (no VITE_API_BASE_URL): what is saved survives a restart",
+    "src/main.tsx": "the entry: the theme's stylesheets, the QueryClient, the router",
+    "src/router.tsx": "the routes (data router), with the error element and the 404",
+    "src/routes": "the pages: the shell, the list, the detail, the create form's page, the 404, the loading and error states",
+    "src/components": "components the pages share, built from the theme's components",
+    "src/domain": "the form's rules (the API's limits) and other logic with no I/O",
+    "src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in src/styles/app.css)",
+    "src/styles/components.css": "the UX theme's components (do not edit)",
+    "src/styles/components/index.tsx": "the UX theme's React components (do not edit)",
+    "src/styles/app.css": "the app's own tokens and styles, tokens only",
+    "src/test/handlers.ts": "MSW handlers: the API as api/openapi.yaml describes it, in memory",
+    "src/test/setup.ts": "the test setup: MSW refuses any request without a handler",
+    "src/test/render.tsx": "renders a page with its router and a fresh QueryClient, for the pages' tests",
+    "src/test/server.ts": "the MSW server the tests start",
+    "Dockerfile": "multi-stage: build with Node, serve dist/ with unprivileged nginx (non-root) on port 18160",
+    "nginx.conf": "the static server: SPA fallback to index.html, /healthz",
+    ".env.example": "every environment variable with its default: WEB_PORT, VITE_API_BASE_URL",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "start.sh": "starts the front end in the background (Vite on WEB_PORT) and prints READY web <url>",
+    "stop.sh": "stops what start.sh started"
+  },
+  "rules": [
+    "This app owns no API: every endpoint it calls is in api/openapi.yaml first, src/api/types.ts and src/api/client.ts follow that file, and src/api/contract.test.ts passes. A missing endpoint is a change to the API, asked of its owner, never a workaround here.",
+    "The API is reached only through src/api/client.ts, and components reach it only through the TanStack Query hooks in src/api/queries.ts; no fetch elsewhere. A mutation invalidates or updates the queries it changes.",
+    "The API's address is VITE_API_BASE_URL (built into the bundle, so never a secret); no URL of an environment is written in the code.",
+    "Errors arrive as `{\"error\": {\"code\", \"message\", \"fields\"?}}` and are ApiError: a 4xx is not retried, a field error is shown next to its field, a 404 shows the 404 page, any other failure a plain message with a retry; nothing shows a raw error.",
+    "Pages are route objects in src/router.tsx under the data router (createBrowserRouter); a pathless route holds the error element so the shell stays; every unknown path renders the 404 page.",
+    "Every page has a title, a loading state (the theme's skeletons, announced), an error state with a retry, and every list an empty state with one action. Every form checks its input with src/domain before sending, keeps what was typed and shows a pending state.",
+    "Long or repeated work (a summary, an import, a sync) is the API's: the front end starts it with one request and shows its progress from the API's answers; it never loops, polls on a timer or retries a job itself.",
+    "Every screen wears the UX theme: tokens and the React components from src/styles (`.ux-theme/GUIDE.md`), the theme's `ui-*` classes before any new style, no colour literal outside the theme's tokens, light and dark, WCAG 2.1 AA (labels on every control, visible focus, a skip link, landmarks).",
+    "Tests run with no network: the API is mocked with MSW handlers that follow api/openapi.yaml (an unhandled request fails the test); pages are tested through the real routes in a memory router with Testing Library, by role and label.",
+    "`npm run typecheck` (strict, no unused code), `npm test` and `vite build` pass; console.log is not left in the code.",
+    "The app starts with ./start.sh and stops with ./stop.sh; its port is WEB_PORT (default 18160, .env.example), never a fixed port in vite.config.ts, nginx.conf's host mapping or package.json. It has no database: nothing here stores data but the browser."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the front end installs from its pins, type-checks, its tests pass against the mocked API and `vite build` succeeds"
+    }
+  ],
+  "packs": [
+    "node",
+    "web"
+  ]
+}

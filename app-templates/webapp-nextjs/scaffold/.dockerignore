@@ -1,0 +1,13 @@
+node_modules
+.next
+.env
+coverage
+test-results
+playwright-report
+# The harness's folders and the history: not the app, and Cloud Build uploads every byte left in.
+.git
+.cc
+.cc-cache
+.cc-worktrees
+.conductor-code
+.run

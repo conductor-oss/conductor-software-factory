@@ -1,0 +1,104 @@
+{
+  "name": "ml_pipeline",
+  "description": "Train, evaluate and, when the model clears the gate, register the churn model; then score with the champion. The gate is a SWITCH on the evaluate task's decision.",
+  "version": 1,
+  "schemaVersion": 2,
+  "inputParameters": [
+    "runDate",
+    "config"
+  ],
+  "inputTemplate": {
+    "config": ""
+  },
+  "tasks": [
+    {
+      "name": "ml_prepare",
+      "taskReferenceName": "prepare",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "config": "${workflow.input.config}"
+      }
+    },
+    {
+      "name": "ml_features",
+      "taskReferenceName": "features",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "path": "${prepare.output.path}",
+        "config": "${workflow.input.config}"
+      }
+    },
+    {
+      "name": "ml_train",
+      "taskReferenceName": "train",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "path": "${features.output.path}",
+        "dataSha256": "${prepare.output.dataSha256}",
+        "config": "${workflow.input.config}"
+      }
+    },
+    {
+      "name": "ml_evaluate",
+      "taskReferenceName": "evaluate",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "path": "${features.output.path}",
+        "mlflowRunId": "${train.output.mlflowRunId}",
+        "modelUri": "${train.output.modelUri}",
+        "config": "${workflow.input.config}"
+      }
+    },
+    {
+      "name": "evaluation_gate",
+      "taskReferenceName": "gate",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "decision",
+      "inputParameters": {
+        "decision": "${evaluate.output.decision}"
+      },
+      "decisionCases": {
+        "register": [
+          {
+            "name": "ml_register",
+            "taskReferenceName": "register",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "mlflowRunId": "${train.output.mlflowRunId}",
+              "modelUri": "${train.output.modelUri}",
+              "metrics": "${evaluate.output.metrics}",
+              "champion": "${evaluate.output.champion}",
+              "reasons": "${evaluate.output.reasons}",
+              "dataSha256": "${prepare.output.dataSha256}",
+              "config": "${workflow.input.config}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "ml_predict",
+      "taskReferenceName": "predict",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.workflowId}",
+        "runDate": "${workflow.input.runDate}",
+        "config": "${workflow.input.config}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "decision": "${evaluate.output.decision}",
+    "reasons": "${evaluate.output.reasons}",
+    "metrics": "${evaluate.output.metrics}",
+    "version": "${register.output.version}",
+    "modelCard": "${register.output.modelCard}",
+    "predictions": "${predict.output}"
+  },
+  "ownerEmail": "ml@example.com"
+}

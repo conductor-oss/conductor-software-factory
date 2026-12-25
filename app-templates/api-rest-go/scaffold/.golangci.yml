@@ -1,0 +1,27 @@
+# golangci-lint v2 (CI installs v2.5.0). The standard set plus the linters that catch this service's usual defects:
+# unclosed bodies, requests without a context, errors compared with ==, and SQL or HTTP built unsafely.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # G104 duplicates errcheck.
+        - G104
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx]
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -1,0 +1,22 @@
+/* Material 3: pill buttons, a filled tonal secondary, an active-indicator pill in the navigation, state layers. */
+.ui-button { border-radius: var(--radius-full); box-shadow: none; padding: 0 var(--space-6); font-weight: var(--weight-heading);
+             letter-spacing: 0.01em; }
+.ui-button:not(.ui-button--primary):not(.ui-button--secondary):not(.ui-button--danger):not(.ui-button--ghost) {
+  background: transparent; border-color: var(--md-sys-color-outline); color: var(--color-primary-text); }
+.ui-button--ghost { color: var(--color-primary-text); }
+.ui-button:hover { box-shadow: none; background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover)); }
+.ui-button--primary:hover { box-shadow: var(--shadow-1); background-image: linear-gradient(var(--color-state-on-primary), var(--color-state-on-primary)); }
+.ui-button:active { background-image: linear-gradient(var(--color-state-press), var(--color-state-press)); }
+.ui-nav__link { border-radius: var(--radius-full); height: 56px; padding: 0 var(--space-6); font-size: var(--text-sm); }
+.ui-nav__link[aria-current="page"] { background: var(--color-secondary-container); color: var(--color-on-secondary-container); font-weight: 600; }
+.ui-card { border: 0; background: var(--md-sys-color-surface-container-low); box-shadow: var(--shadow-1); }
+.ui-chip { border-radius: var(--radius-badge); }
+.ui-chip[aria-pressed="true"] { background: var(--color-secondary-container); border-color: transparent; color: var(--color-on-secondary-container); }
+.ui-tabs__tab[aria-selected="true"] { color: var(--color-primary-text); }
+.ui-tabs__tab[aria-selected="true"]::after { height: 3px; border-radius: 3px 3px 0 0; }
+.ui-input, .ui-select { border-radius: var(--md-sys-shape-corner-extra-small); height: 56px; border-color: var(--md-sys-color-outline); }
+.ui-fab { display: inline-grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: var(--md-sys-shape-corner-large);
+          background: var(--color-secondary-container); color: var(--color-on-secondary-container); box-shadow: var(--shadow-3);
+          font-size: 24px; cursor: pointer; transition: box-shadow var(--duration-fast) var(--ease-standard); }
+.ui-fab:hover { box-shadow: var(--shadow-4); }
+.ui-toast { border-radius: var(--radius-toast); }

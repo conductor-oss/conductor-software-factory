@@ -1,0 +1,18 @@
+site_name: Conductor Software Factory
+repo_url: https://github.com/conductor-oss/conductor-software-factory
+nav:
+  - Overview: index.md
+  - Quickstart: quickstart.md
+  - Workflows: workflows.md
+  - Workflow inputs: workflow-inputs.md
+  - Deploy: DEPLOY.md
+  - Review: REVIEW.md
+  - Work from a link: WORK_FROM_LINK.md
+  - Specs: FORMAL_SPEC_DESIGN.md
+  - Platform packs: STACKS.md
+  - Permission requests: PERMISSIONS.md
+  - Models and profiles: model-profiles.md
+  - Prompt templates: templates.md
+  - Worker and backends: CODING_AGENT_WORKER.md
+  - Claude Agent SDK: CLAUDE_AGENT_SDK.md
+  - Workflow versioning: workflow-versioning.md

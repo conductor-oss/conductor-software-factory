@@ -1,0 +1,40 @@
+{
+  "module": "MeasurePlan",
+  "config": "MeasurePlan.cfg",
+  "state": [
+    "last",
+    "delivered"
+  ],
+  "result": "decided",
+  "adapter": "python3 adapter.py",
+  "mutants": [
+    {
+      "invariant": "NoStalePass",
+      "next": "NextCarryTouched"
+    },
+    {
+      "invariant": "NoStalePass",
+      "next": "NextDocsTouched"
+    },
+    {
+      "invariant": "NoRunTwiceOnATree",
+      "next": "NextNoSameKeep"
+    },
+    {
+      "invariant": "RoundRunsOnlyWhatFailedOrChanged",
+      "next": "NextRerunAll"
+    },
+    {
+      "invariant": "NoRunTwiceOnATree",
+      "next": "NextRerunFailures"
+    },
+    {
+      "invariant": "ReviewRunsOnlyWhatFailedOrChanged",
+      "next": "NextNoReviewCarry"
+    },
+    {
+      "invariant": "DeliveredOnPasses",
+      "next": "NextDeliverRed"
+    }
+  ]
+}

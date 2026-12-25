@@ -1,0 +1,23 @@
+/* Serene: soft and unhurried. Cards float on tinted shadows with no border, buttons and badges are pills, the hero sits
+   on a soft wash, progress is a thick rounded bar, and everything eases in slowly. */
+.ui-card, .ui-metric, .ui-chart, .ui-table-card, .ui-list, .ui-plan, .ui-quote, .ui-bento__cell { border-color: transparent; }
+.ui-card--interactive:hover { border-color: transparent; }
+.ui-button { font-weight: var(--weight-heading); padding: 0 var(--space-5); }
+.ui-button--secondary:hover { filter: none; background: var(--color-secondary-container); box-shadow: var(--shadow-1); }
+.ui-input, .ui-select, .ui-textarea { border-color: transparent; border-radius: var(--radius-md); background: var(--color-field); }
+.ui-textarea { border-radius: var(--radius-md); }
+.ui-segmented { border-radius: var(--radius-full); padding: 4px; }
+.ui-segmented__option { border-radius: var(--radius-full); }
+.ui-tabs { gap: var(--space-2); border-bottom: 0; }
+.ui-tabs__tab { padding: var(--space-2) var(--space-4); border-radius: var(--radius-full); }
+.ui-tabs__tab[aria-selected="true"] { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.ui-tabs__tab[aria-selected="true"]::after { display: none; }
+.ui-nav__link { border-radius: var(--radius-full); min-height: 40px; }
+.ui-nav__link[aria-current="page"] { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.ui-progress { height: 10px; background: var(--color-surface-3); }
+.ui-hero { background: radial-gradient(70% 90% at 15% 0%, var(--color-primary-soft), transparent 70%),
+                      radial-gradient(60% 70% at 90% 20%, var(--color-secondary-container), transparent 70%); }
+.ui-feature__icon { border-radius: var(--radius-full); background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.ui-empty { border: 0; background: var(--color-surface-2); }
+.ui-table th { font-weight: var(--weight-medium); }
+.ui-gauge { width: 88px; font-size: var(--text-sm); }

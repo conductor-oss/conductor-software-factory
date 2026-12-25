@@ -1,0 +1,25 @@
+# The service with PostgreSQL: `docker compose up --build`, no edits. The host ports are API_PORT and DB_PORT (.env).
+# Conductor runs separately: set CONDUCTOR_SERVER_URL to a server the containers can reach.
+services:
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-}
+    ports:
+      - "${API_PORT:-18100}:18100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:16.11
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "${DB_PORT:-18432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30

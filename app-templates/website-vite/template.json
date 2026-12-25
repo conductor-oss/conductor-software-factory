@@ -1,0 +1,93 @@
+{
+  "id": "website-vite",
+  "name": "Website: static pages with Vite",
+  "type": "website",
+  "description": "A content website: static HTML pages built with Vite, a little TypeScript for interaction, the editorial UX theme by default, fast and accessible, with no front-end framework.",
+  "stack": [
+    "HTML pages, one file per page, built by Vite 7 into static files (`dist/`)",
+    "TypeScript only for interaction (`src/main.ts`), never to render content",
+    "Styles: the UX theme tokens and components in `src/styles`",
+    "Tests: Vitest checks every page's structure, accessibility basics and size",
+    "Run: ./start.sh serves the site (Vite's dev server) on WEB_PORT, default 18170, in the background and prints `READY web <url>`; ./stop.sh stops it; the Dockerfile builds it and serves dist/ with nginx, non-root"
+  ],
+  "ux": {
+    "design": "editorial",
+    "web": "src/styles"
+  },
+  "dependencies": [
+    {
+      "role": "rendering",
+      "use": "static HTML pages; content is in the HTML, not rendered by JavaScript",
+      "forbid": [
+        "react",
+        "react-dom",
+        "vue",
+        "svelte",
+        "@angular/core",
+        "next",
+        "nuxt",
+        "gatsby",
+        "jquery"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in src/styles",
+      "forbid": [
+        "tailwindcss",
+        "bootstrap",
+        "bulma",
+        "@mui/material"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest",
+      "forbid": [
+        "jest",
+        "mocha"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "vite",
+    "vitest"
+  ],
+  "layout": {
+    "index.html": "the home page; every other page is another .html file at the top level, listed in vite.config.ts",
+    "src/main.ts": "the only script: small interactions, shared by every page",
+    "src/styles/tokens.css": "the UX theme's tokens (do not edit; add site tokens in src/styles/site.css)",
+    "public/robots.txt": "robots rules, beside sitemap.xml",
+    "public/sitemap.xml": "every page's URL",
+    "tests/pages.test.ts": "the structural checks every page must pass",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "src/styles/components.css": "the UX theme's components (do not edit)",
+    "start.sh": "serves the site in the background (installs what is missing) and prints `READY web <url>`; --help lists the variables",
+    "stop.sh": "stops what start.sh started",
+    "Dockerfile": "multi-stage: builds with Node, serves dist/ with nginx as a non-root user on port 18170",
+    "nginx.conf": "the static server's configuration: pages, cached assets, 404",
+    ".env.example": "the variables start.sh reads: WEB_PORT"
+  },
+  "rules": [
+    "Every page has <html lang>, a unique <title>, a meta description, one <h1>, and header, main and footer landmarks.",
+    "Every image has alt text and width and height; nothing shifts the layout as the page loads.",
+    "A page ships at most 100 KB of JavaScript and works with JavaScript turned off for reading.",
+    "Every page is listed in vite.config.ts and in public/sitemap.xml.",
+    "Links are relative inside the site; external links open in the same tab unless they leave a task.",
+    "Every page wears the UX theme: tokens and components from src/styles (`.ux-theme/GUIDE.md`), light and dark themes, WCAG 2.1 AA.",
+    "Every page is composed from the UX theme's sections (`.ux-theme/LIBRARY.md`: header, hero, features, metrics, testimonials, pricing, FAQ, call to action, footer, ...), paced with its section tones, and starts from the closest blueprint in `.ux-theme/pages/site-*.html`; a new block is built from the tokens with a `ui-` name only when none fits.",
+    "Every page loads the theme's tokens.css, then its components.css, then src/styles/site.css, in that order, and is built from the theme's `ui-*` classes; a colour that is not a token is a new token in site.css, named for its role.",
+    "The site is served with `./start.sh` (WEB_PORT, default 18170, never 3000, 5173 or 8080) and stopped with `./stop.sh`; the Dockerfile serves the built dist/."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the site builds and every page passes its checks"
+    }
+  ],
+  "packs": [
+    "node",
+    "web"
+  ]
+}

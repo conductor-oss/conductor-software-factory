@@ -1,0 +1,14 @@
+{
+  "name": "qa_prepare",
+  "description": "QA: turn the lead's plan into the run (suites, app, risk map, snapshot, the kept tests' runs as a dynamic fork, charters).",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}

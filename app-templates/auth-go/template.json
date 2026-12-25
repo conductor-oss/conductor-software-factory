@@ -1,0 +1,45 @@
+{
+  "id": "auth-go",
+  "name": "Auth library: Go",
+  "type": "library",
+  "description": "Server-side Auth0 or generic OIDC browser login and scoped, expiring, revocable API keys. Works without Conductor.",
+  "stack": [
+    "Go",
+    "OIDC Authorization Code + S256 PKCE",
+    "SQLite"
+  ],
+  "dependencies": [
+    {
+      "role": "OIDC or signed identity validation",
+      "use": "github.com/coreos/go-oidc/v3"
+    }
+  ],
+  "requiredDependencies": [
+    "github.com/coreos/go-oidc/v3"
+  ],
+  "layout": {
+    ".env.example": "placeholder configuration",
+    ".gitignore": "exclude credentials and local state",
+    "go.sum": "dependency checksums",
+    "auth_test.go": "API key lifecycle check",
+    "auth.go": "the native authentication library",
+    "go.mod": "the package and dependencies",
+    "schema.sql": "SQLite schema for login transactions and API key digests",
+    "README.md": "application integration and trust boundaries",
+    "scripts/check.sh": "real key lifecycle against a fresh database"
+  },
+  "rules": [
+    "Never use an email address as the user identifier. Keep the issuer and subject together.",
+    "Keep secrets and PKCE on the server. Never issue a key or grant a scope based on unauthorised request input."
+  ],
+  "checks": [
+    {
+      "id": "auth-library-check",
+      "command": "sh scripts/check.sh",
+      "covers": "package and exercise real API key persistence, scope, ownership and revocation"
+    }
+  ],
+  "packs": [
+    "go"
+  ]
+}

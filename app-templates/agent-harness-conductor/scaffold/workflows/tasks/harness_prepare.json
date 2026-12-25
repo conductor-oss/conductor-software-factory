@@ -1,0 +1,10 @@
+{
+  "name": "harness_prepare",
+  "description": "The agent's first messages and the tools it may call.",
+  "retryCount": 2,
+  "retryLogic": "FIXED",
+  "retryDelaySeconds": 1,
+  "responseTimeoutSeconds": 600,
+  "timeoutSeconds": 0,
+  "ownerEmail": "harness@example.com"
+}

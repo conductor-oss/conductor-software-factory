@@ -1,0 +1,35 @@
+# The whole app: the web front end (nginx serving the build, forwarding /api), the API and PostgreSQL 16.
+# `docker compose up --build`, no edits; the host ports are WEB_PORT, API_PORT and DB_PORT (.env), never 5432.
+# Conductor runs separately: set CONDUCTOR_SERVER_URL to a server the containers can reach.
+services:
+  web:
+    build: ./web
+    environment:
+      API_URL: http://api:18100
+    ports:
+      - "${WEB_PORT:-18120}:18120"
+    depends_on:
+      api:
+        condition: service_started
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable
+      CONDUCTOR_SERVER_URL: ${CONDUCTOR_SERVER_URL:-}
+    ports:
+      - "${API_PORT:-18100}:18100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:16.11
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "${DB_PORT:-18432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      retries: 30

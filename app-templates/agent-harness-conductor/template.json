@@ -1,0 +1,117 @@
+{
+  "id": "agent-harness-conductor",
+  "name": "Agent harness: Conductor workflows, native AI tasks, Python workers",
+  "type": "agent",
+  "description": "An agent harness built as Conductor workflows: the agent loop, routing and parallel tool calls are workflow tasks; model calls are LLM_CHAT_COMPLETE, MCP is LIST_MCP_TOOLS and CALL_MCP_TOOL, plain APIs are HTTP tasks; Python workers only for integrations no native task covers and for the harness's bookkeeping, business rules as decision tables.",
+  "stack": [
+    "Conductor workflows (JSON, version 1) drive the harness: workflows/agent_harness.json is the agent loop",
+    "Native tasks first: LLM_CHAT_COMPLETE, LIST_MCP_TOOLS, CALL_MCP_TOOL, HTTP, SWITCH, DO_WHILE, FORK_JOIN_DYNAMIC, SUB_WORKFLOW, WAIT, HUMAN",
+    "Workers in Python 3.12+ with the Conductor Python SDK (conductor-python), managed with uv",
+    "Tools in tools/registry.json (worker or http) plus the MCP server's tools found at run time",
+    "Business rules as decision tables in rules/*.json (the evaluate_rules worker; BUSINESS_RULE on an Orkes server)",
+    "Tests: pytest; lint: ruff; scripts/check.sh also validates every workflow and tool",
+    "Run: ./start.sh and ./stop.sh (the harness's launch contract): a status endpoint on AGENT_PORT that answers with or without a Conductor server, the workers when CONDUCTOR_SERVER_URL is set; a multi-stage, non-root Dockerfile"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "model calls",
+      "use": "the LLM_CHAT_COMPLETE task (providers configured on the Conductor server)",
+      "forbid": [
+        "openai",
+        "anthropic",
+        "litellm",
+        "google-generativeai",
+        "google-genai",
+        "mistralai",
+        "cohere",
+        "langchain*",
+        "llama-index*",
+        "crewai",
+        "autogen*",
+        "pyautogen",
+        "semantic-kernel",
+        "dspy*"
+      ]
+    },
+    {
+      "role": "orchestration and agent loop",
+      "use": "Conductor workflows (DO_WHILE, SWITCH, FORK_JOIN_DYNAMIC, SUB_WORKFLOW)",
+      "forbid": [
+        "celery",
+        "rq",
+        "dramatiq",
+        "apscheduler",
+        "temporalio",
+        "prefect",
+        "airflow",
+        "langgraph"
+      ]
+    },
+    {
+      "role": "MCP",
+      "use": "the LIST_MCP_TOOLS and CALL_MCP_TOOL tasks",
+      "forbid": [
+        "mcp",
+        "fastmcp"
+      ]
+    },
+    {
+      "role": "worker SDK",
+      "use": "conductor-python",
+      "forbid": []
+    },
+    {
+      "role": "tests and lint",
+      "use": "pytest and ruff",
+      "forbid": [
+        "nose",
+        "flake8",
+        "pylint",
+        "black"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "conductor-python"
+  ],
+  "layout": {
+    "workflows/agent_harness.json": "the agent loop: discover tools, think (LLM_CHAT_COMPLETE), run the tool calls in parallel, observe, until an answer or maxTurns",
+    "workflows/tasks": "one task definition per worker, named as the worker",
+    "tools/registry.json": "every tool the agent may call: name, kind (worker or http), description, inputSchema",
+    "rules": "decision tables (JSON) the evaluate_rules worker runs",
+    "prompts/system.md": "the agent's system prompt",
+    "harness": "the Python workers: pure logic modules with thin @worker_task wrappers in harness/workers.py",
+    "harness/validate.py": "the template's own rules, checked: every SIMPLE task has a definition and a worker, no HTTP call to a model provider, every loop capped, every tool complete",
+    "tests": "tests of every worker's logic, of the validator and of the status endpoint",
+    "scripts/register.sh": "registers the task definitions and workflows on CONDUCTOR_SERVER_URL",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    ".env.example": "every environment variable with an example value",
+    "harness/serve.py": "the harness's process: GET /healthz and GET / on AGENT_PORT with or without a Conductor server; starts the workers when CONDUCTOR_SERVER_URL is set",
+    "start.sh": "starts the harness in the background (registers the workflows and starts the workers when CONDUCTOR_SERVER_URL is set, says so when it is not) and prints `READY agent <url>`",
+    "stop.sh": "stops what start.sh started, the workers included",
+    "Dockerfile": "the harness image: multi-stage, runs as a user with no privileges, the status endpoint on AGENT_PORT"
+  },
+  "rules": [
+    "The harness is Conductor workflows: the agent loop, branching, parallel tool calls, retries, waits, approvals and schedules are workflow tasks (DO_WHILE, SWITCH, FORK_JOIN_DYNAMIC, SUB_WORKFLOW, WAIT, HUMAN, schedules), never a loop or a thread pool in a worker.",
+    "A native task wherever one fits: every model call is LLM_CHAT_COMPLETE (never an HTTP call to a model provider, never a provider SDK in a worker); MCP is LIST_MCP_TOOLS and CALL_MCP_TOOL; a plain web API is an HTTP task or an `http` tool in tools/registry.json; embeddings and vector search are the LLM_* index and search tasks.",
+    "A worker only for an integration no native task covers, or for the harness's own bookkeeping; its logic is a plain function with tests, wrapped in harness/workers.py, idempotent, and it never calls a model.",
+    "Every tool is in tools/registry.json with a description the model can choose by and an inputSchema; a `worker` tool has its task definition and worker, an `http` tool its request template.",
+    "Business rules are decision tables in rules/*.json run by the evaluate_rules worker (on an Orkes server, the BUSINESS_RULE task), never if-chains in a prompt or in code.",
+    "Every DO_WHILE is capped by its iteration count; every tool task in the fork is optional, so a failing tool is reported to the model instead of failing the run.",
+    "Workflow and task definitions stay at version 1, edited in place and registered with scripts/register.sh; secrets come from ${workflow.secrets.X} or the worker's environment, never from a definition.",
+    "The harness starts and answers GET /healthz on AGENT_PORT with no Conductor server; the workflows run when CONDUCTOR_SERVER_URL is set, and ./start.sh says which. Ports by variable: AGENT_PORT (default 18160, in .env.example), never a port a developer's machine already uses.",
+    "The harness keeps no data of its own (a run's state is the workflow's). A worker that must keep data uses SQLite under $DATA_DIR by default and PostgreSQL when DATABASE_URL is set, through the standard library's sqlite3 and psycopg 3 with explicit SQL."
+  ],
+  "checks": [
+    {
+      "id": "template-check",
+      "command": "sh scripts/check.sh",
+      "covers": "the workers lint and test clean, and every workflow and tool keeps the template's rules"
+    }
+  ],
+  "packs": [
+    "python",
+    "docker"
+  ]
+}

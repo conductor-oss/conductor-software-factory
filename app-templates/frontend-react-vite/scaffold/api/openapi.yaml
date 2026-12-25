@@ -1,0 +1,126 @@
+openapi: 3.1.0
+info:
+  title: Notes API
+  version: 1.0.0
+  description: >
+    The API this front end talks to. It does not own it: this file is the contract it is written against, and
+    src/api/types.ts and src/api/client.ts follow it (src/api/contract.test.ts holds them to it).
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/notes:
+    get:
+      operationId: listNotes
+      summary: The newest notes first.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: A page of notes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotesPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createNote
+      summary: Create a note.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewNote" }
+      responses:
+        "201":
+          description: The note.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/notes/{id}:
+    get:
+      operationId: getNote
+      summary: One note.
+      parameters:
+        - { $ref: "#/components/parameters/NoteId" }
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/notes/{id}/summarize:
+    post:
+      operationId: summarizeNote
+      summary: Start the note's summary (a workflow on the server); the summary appears on the note when it is done.
+      parameters:
+        - { $ref: "#/components/parameters/NoteId" }
+      responses:
+        "202":
+          description: The workflow was started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SummaryStarted" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  parameters:
+    NoteId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: An error, in the one error shape.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    NewNote:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, maxLength: 10000 }
+    Note:
+      type: object
+      required: [id, title, body, summary, workflowId, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        summary: { type: [string, "null"] }
+        workflowId: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+    NotesPage:
+      type: object
+      required: [notes]
+      properties:
+        notes:
+          type: array
+          items: { $ref: "#/components/schemas/Note" }
+    SummaryStarted:
+      type: object
+      required: [workflowId]
+      properties:
+        workflowId: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }

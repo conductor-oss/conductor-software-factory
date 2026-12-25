@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="ui-page-header ui-card ui-tone-inverse">
+  <div class="ui-page-header__text">
+    <p class="ui-eyebrow">Personal collection &nbsp; / &nbsp; Vol. 01</p>
+    <h1 class="ui-h1">Notes</h1>
+    <p>Keep the details you want to come back to.</p>
+  </div>
+</div>
+<div class="app-columns">
+  <section class="ui-card ui-stack" aria-labelledby="new-note">
+    <h2 class="ui-h2" id="new-note">New note</h2>
+    <form method="post" class="ui-stack" novalidate>
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="ui-field">
+          <label class="ui-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% for error in field.errors %}<p class="ui-field__error" role="alert">{{ error }}</p>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="ui-row"><button type="submit" class="ui-button ui-button--primary">Save note</button></div>
+    </form>
+  </section>
+  <section aria-labelledby="recent">
+    <h2 class="ui-h2" id="recent">Recent</h2>
+    {% if notes %}
+      <div class="ui-table-card">
+        <table class="ui-table">
+          <thead><tr><th scope="col">Title</th><th scope="col">Written</th></tr></thead>
+          <tbody>
+            {% for note in notes %}
+              <tr>
+                <td><a href="{% url 'notes:detail' note.pk %}">{{ note.title }}</a></td>
+                <td class="ui-muted"><time datetime="{{ note.created_at|date:'c' }}">{{ note.created_at|date:"M j, Y H:i" }}</time></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="ui-empty">
+        <p class="ui-empty__title">No notes yet</p>
+        <p class="ui-muted">Your first note appears here.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

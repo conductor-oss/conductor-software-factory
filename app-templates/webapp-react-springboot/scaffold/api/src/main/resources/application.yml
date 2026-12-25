@@ -1,0 +1,44 @@
+# Every value comes from the environment (.env.example lists each one).
+spring:
+  application:
+    name: app
+  # The database is chosen in persistence.Database: SQLite in $DATA_DIR/app.db by default, PostgreSQL when
+  # DATABASE_URL (or SPRING_DATASOURCE_URL) is set. These are the pool's settings for either.
+  datasource:
+    hikari:
+      # How long a request waits to take a connection from the pool: far past any request, instead of Hikari's 30 s,
+      # which fails requests under load. Not 0: Hikari 7 then gives up closing the pool at shutdown.
+      connection-timeout: ${DATABASE_POOL_WAIT_MS:86400000}
+  flyway:
+    # One folder per database (db/migration/sqlite, db/migration/postgresql): the same versions, each in its dialect.
+    locations: classpath:db/migration/{vendor}
+  mvc:
+    problemdetails:
+      enabled: true
+  lifecycle:
+    # Graceful shutdown waits this long for requests in flight. Spring has no unbounded value, so it is set far past
+    # any request rather than its 30 s default, which would cut requests off.
+    timeout-per-shutdown-phase: ${SHUTDOWN_WAIT:24h}
+server:
+  port: ${API_PORT:18201}
+  shutdown: graceful
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+conductor:
+  # Empty: the service runs without Conductor (workflows are not started, workers do not poll).
+  server-url: ${CONDUCTOR_SERVER_URL:}
+  workers-enabled: ${CONDUCTOR_WORKERS_ENABLED:true}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db

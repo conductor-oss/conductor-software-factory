@@ -1,0 +1,42 @@
+#!/bin/sh
+# Runs a command against a throwaway PostgreSQL, removed afterwards: scripts/with-postgres.sh <command> [args...]
+# The command sees DATABASE_URL (postgres://...), JDBC_DATABASE_URL (jdbc:postgresql://...) and PGHOST, PGPORT,
+# PGUSER, PGPASSWORD, PGDATABASE. Every test or check that needs PostgreSQL runs under this script; none starts its own.
+# The server is a Docker container (postgres:16.11) when Docker answers, else a local initdb/pg_ctl; either way on a
+# free host port, never 5432 (a developer's own PostgreSQL is there).
+set -eu
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+export PGHOST=127.0.0.1 PGPORT="$port" PGUSER=app PGPASSWORD=app PGDATABASE=app
+
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  name="with-postgres-$$-$port"
+  cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+  trap cleanup EXIT INT TERM
+  docker run -d --name "$name" -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app \
+    -p "127.0.0.1:$port:5432" postgres:16.11 >/dev/null
+  # Ready when the server accepts a query over TCP (the image restarts once after its first init).
+  until docker exec "$name" psql -h 127.0.0.1 -U app -d app -c 'select 1' >/dev/null 2>&1; do
+    docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -q true || { docker logs "$name" >&2; exit 1; }
+    sleep 0.5
+  done
+else
+  if ! command -v initdb >/dev/null 2>&1; then
+    for d in /opt/homebrew/opt/postgresql*/bin /usr/local/opt/postgresql*/bin /usr/lib/postgresql/*/bin; do
+      [ -x "$d/initdb" ] && PATH="$d:$PATH" && break
+    done
+  fi
+  command -v initdb >/dev/null 2>&1 || { echo "NOT RUN: neither Docker nor PostgreSQL (initdb, pg_ctl) is here" >&2; exit 2; }
+  # A Unix socket path is limited to about 100 bytes: a deep TMPDIR (a worktree's own) makes pg_ctl fail to start.
+  base=${TMPDIR:-/tmp}
+  [ ${#base} -le 40 ] || base=/tmp
+  dir=$(mktemp -d "$base/pg.XXXXXX")
+  cleanup() { pg_ctl -D "$dir/data" -m fast stop >/dev/null 2>&1 || true; rm -rf "$dir"; }
+  trap cleanup EXIT INT TERM
+  echo app > "$dir/pw"
+  initdb -D "$dir/data" -U app --pwfile="$dir/pw" -A md5 -E UTF8 >"$dir/initdb.log" 2>&1 || { cat "$dir/initdb.log" >&2; exit 1; }
+  pg_ctl -D "$dir/data" -w -l "$dir/server.log" -o "-p $port -c listen_addresses=127.0.0.1 -k $dir" start >/dev/null \
+    || { cat "$dir/server.log" >&2; exit 1; }
+  createdb -h 127.0.0.1 -p "$port" -U app app
+fi
+export DATABASE_URL="postgres://app:app@127.0.0.1:$port/app" JDBC_DATABASE_URL="jdbc:postgresql://127.0.0.1:$port/app"
+"$@"

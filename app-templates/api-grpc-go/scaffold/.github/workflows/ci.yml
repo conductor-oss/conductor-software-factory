@@ -1,0 +1,13 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: arduino/setup-protoc@v3
+      # The runner image ships PostgreSQL 16 in /usr/lib/postgresql/16/bin; scripts/with-postgres.sh finds it.
+      - run: sh scripts/check.sh

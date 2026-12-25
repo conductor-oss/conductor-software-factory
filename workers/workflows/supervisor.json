@@ -1,0 +1,125 @@
+{
+  "name": "supervisor",
+  "description": "One factory-wide check of active runs. After team interventions, separate writers report run-specific facts only to each execution's starter.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": [
+    "force",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides"
+  ],
+  "inputTemplate": {
+    "force": "false",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {}
+  },
+  "outputParameters": {
+    "result": "${act.output.summary}"
+  },
+  "tasks": [
+    {
+      "name": "supervisor_gather",
+      "taskReferenceName": "gather",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "force": "${workflow.input.force}"
+      }
+    },
+    {
+      "name": "supervisor_gate",
+      "taskReferenceName": "supervisor_gate",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "callModel",
+      "inputParameters": {
+        "callModel": "${gather.output.callModel}"
+      },
+      "decisionCases": {
+        "yes": [
+          {
+            "name": "model_profile_resolve",
+            "taskReferenceName": "model_policy",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "repoPath": ""
+            }
+          },
+          {
+            "name": "coding_agent",
+            "taskReferenceName": "judge",
+            "type": "SIMPLE",
+            "optional": true,
+            "inputParameters": {
+              "worktreePath": "${gather.output.worktreePath}",
+              "tools": [
+                "Read"
+              ],
+              "allowedTools": [
+                "Read"
+              ],
+              "templateKey": "supervisor",
+              "modelRole": "judge",
+              "model": "${gather.output.model}",
+              "maxTurns": 4,
+              "maxBudgetUsd": "${gather.output.maxBudgetUsd}",
+              "prompt": "",
+              "schema": "${gather.output.schema}",
+              "promptContext": "${gather.output.promptContext}",
+              "promptTemplate": "",
+              "promptTemplateSource": "",
+              "includeRepoGuide": false,
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "modelResolution": "${model_policy.output}",
+              "effort": "low"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "supervisor_act",
+      "taskReferenceName": "act",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "gathered": "${gather.output}",
+        "judged": "${judge.output}"
+      }
+    },
+    {
+      "name": "notification_gate", "taskReferenceName": "notification_gate", "type": "SWITCH",
+      "evaluatorType": "value-param", "expression": "notify", "inputParameters": {"notify": "${act.output.notify}"},
+      "decisionCases": {"yes": [
+        {"name": "fork_dynamic", "taskReferenceName": "write_notices", "type": "FORK_JOIN_DYNAMIC",
+         "dynamicForkTasksParam": "dynamicTasks", "dynamicForkTasksInputParamName": "dynamicTasksInput",
+         "inputParameters": {"dynamicTasks": "${act.output.tasks}", "dynamicTasksInput": "${act.output.inputs}"}},
+        {"name": "join", "taskReferenceName": "drafts", "type": "JOIN", "joinMode": "SYNC"},
+        {"name": "supervisor_deliver", "taskReferenceName": "deliver", "type": "SIMPLE",
+         "inputParameters": {"notices": "${act.output.notices}", "drafts": "${drafts.output}"}}
+      ]}, "defaultCase": []
+    }
+  ]
+}

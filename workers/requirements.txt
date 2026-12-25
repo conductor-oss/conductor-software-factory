@@ -1,0 +1,17 @@
+conductor-python==1.3.11
+httpx>=0.28.1,<1
+PyJWT[crypto]>=2.12,<3
+claude-agent-sdk>=0.2.110
+anthropic>=2.20  # a lead whose prompt holds the whole project plans in one completion (common/completion.py)
+jsonschema>=4.20  # its answer is checked against the step's schema
+openai-codex==0.144.4
+openai-codex-cli-bin==0.144.4
+google-antigravity==0.1.24  # the Antigravity backend (replaced the Gemini CLI)
+pyyaml>=6.0
+pypdf>=5.0.0
+boto3>=1.35.0
+google-cloud-storage>=2.18.0
+azure-identity>=1.19.0
+azure-storage-blob>=12.23.0
+psycopg[binary]>=3.2  # optional: Postgres blackboard backend (SWARM_BLACKBOARD_PG_DSN), roadmap H6
+Pillow>=11.3

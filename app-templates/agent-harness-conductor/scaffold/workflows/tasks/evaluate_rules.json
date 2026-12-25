@@ -1,0 +1,10 @@
+{
+  "name": "evaluate_rules",
+  "description": "Tool: run a decision table from rules/ on the given facts.",
+  "retryCount": 2,
+  "retryLogic": "FIXED",
+  "retryDelaySeconds": 1,
+  "responseTimeoutSeconds": 600,
+  "timeoutSeconds": 0,
+  "ownerEmail": "harness@example.com"
+}

@@ -1,0 +1,49 @@
+{
+  "name": "api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json && node --enable-source-maps --watch-path=dist dist/main.js",
+    "build:watch": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run test/unit",
+    "test:db": "vitest run test/db",
+    "migrate": "npm run build && node dist/database/migrate.js",
+    "worker": "npm run build && node dist/workflows/worker.js",
+    "workflows:register": "npm run build && node dist/workflows/register.js"
+  },
+  "dependencies": {
+    "@io-orkes/conductor-javascript": "3.0.3",
+    "@nestjs/common": "11.1.6",
+    "@nestjs/config": "4.0.2",
+    "@nestjs/core": "11.1.6",
+    "@nestjs/platform-express": "11.1.6",
+    "@nestjs/swagger": "11.2.0",
+    "@nestjs/terminus": "11.0.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.2",
+    "kysely": "0.28.2",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@nestjs/testing": "11.1.6",
+    "@swc/core": "1.11.24",
+    "@types/node": "22.19.19",
+    "@types/pg": "8.23.1",
+    "eslint": "10.5.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.61.1",
+    "unplugin-swc": "1.5.1",
+    "vitest": "3.2.7"
+  }
+}

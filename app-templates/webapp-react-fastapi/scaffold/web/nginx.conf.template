@@ -1,0 +1,11 @@
+# The web image: the built front end, and the API's paths sent to the API (API_URL, set by docker compose), so the
+# page and the API share one origin as they do under ./start.sh. The nginx image fills ${API_URL} at start.
+server {
+    listen 18170;
+    root /usr/share/nginx/html;
+
+    location /api/ { proxy_pass ${API_URL}; proxy_set_header Host $host; }
+    location = /healthz { proxy_pass ${API_URL}; }
+    location = /readyz { proxy_pass ${API_URL}; }
+    location / { try_files $uri /index.html; }
+}

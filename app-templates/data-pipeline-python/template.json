@@ -1,0 +1,145 @@
+{
+  "id": "data-pipeline-python",
+  "name": "Data pipeline: Python 3.12 + Polars + DuckDB + Pandera, orchestrated by Conductor",
+  "type": "pipeline",
+  "description": "A batch data pipeline in Python 3.12: extract, validate, transform and load as pure functions over Polars dataframes, DuckDB for SQL over Parquet, Pandera schemas as the contract at every stage boundary, idempotent date-partitioned Parquet outputs published by write-then-rename, a lineage manifest per run, and a Conductor workflow (one task per stage, retries in the task definitions) as the orchestrator.",
+  "stack": [
+    "Python 3.12, uv, a pyproject.toml with a src layout (hatchling), every dependency pinned exactly",
+    "Dataframes: Polars 1.30; SQL and analytics: DuckDB 1.3 over Parquet",
+    "Data contracts: Pandera 0.36 with the polars backend (src/<pkg>/contracts.py), checked at every stage boundary",
+    "Interchange and storage: Parquet through PyArrow 20, date partitions `<table>/date=YYYY-MM-DD/`, published by write-then-rename",
+    "Orchestration: a Conductor workflow (workflows/*.json, version 1), one SIMPLE task per stage, retries in workflows/tasks/*.json, no timeouts; Python workers with conductor-python 1.3",
+    "Local development: `python -m <pkg>.run --date YYYY-MM-DD` runs the same stage chain without a server",
+    "Tests: pytest 9 on a committed fixture dataset (tests/fixtures) with a golden output; lint and format: ruff 0.15; types: mypy 1.19 strict",
+    "Launch: ./start.sh and ./stop.sh on the shared scripts/launch.sh; a small status page on the standard library's http.server"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "dataframes",
+      "use": "polars",
+      "forbid": [
+        "pandas",
+        "modin",
+        "dask",
+        "pyspark",
+        "koalas",
+        "vaex"
+      ]
+    },
+    {
+      "role": "SQL and analytics",
+      "use": "duckdb, in process, over Parquet and Polars frames",
+      "forbid": [
+        "pyspark",
+        "sqlalchemy",
+        "dbt-core"
+      ]
+    },
+    {
+      "role": "data contracts",
+      "use": "pandera with the polars backend (pandera[polars])",
+      "forbid": [
+        "great-expectations",
+        "soda-core"
+      ]
+    },
+    {
+      "role": "interchange format",
+      "use": "Parquet through pyarrow",
+      "forbid": [
+        "fastparquet"
+      ]
+    },
+    {
+      "role": "orchestration, retries and schedules",
+      "use": "Conductor workflows (workflows/*.json) and conductor-python workers",
+      "forbid": [
+        "apache-airflow",
+        "airflow",
+        "prefect",
+        "dagster",
+        "luigi",
+        "celery",
+        "apscheduler",
+        "rq",
+        "dramatiq",
+        "schedule",
+        "temporalio"
+      ]
+    },
+    {
+      "role": "tests, lint and types",
+      "use": "pytest, ruff and mypy",
+      "forbid": [
+        "nose",
+        "flake8",
+        "pylint",
+        "black",
+        "isort"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "polars",
+    "duckdb",
+    "pandera",
+    "pyarrow",
+    "conductor-python"
+  ],
+  "layout": {
+    "pyproject.toml": "the project: exact pins, ruff (with pandas and the schedulers banned at import), mypy and pytest settings",
+    "src/*/stages/extract.py": "extract: parses one date's source bytes (CSV) into a Polars frame with an explicit schema, checked against the raw contract",
+    "src/*/stages/validate.py": "validate: splits the raw rows into valid and rejected (with a reason), each checked against its contract; too many rejects stops the run",
+    "src/*/stages/transform.py": "transform: DuckDB SQL over the valid rows, checked against the output contract",
+    "src/*/stages/load.py": "load: publishes a frame as one date partition, write-then-rename, so a rerun replaces it",
+    "src/*/contracts.py": "the Pandera schemas, one per stage boundary: the only definition of each frame's columns, types and rules",
+    "src/*/storage.py": "paths, Parquet reads and writes, and the write-then-rename partition publish",
+    "src/*/manifest.py": "the run manifest: inputs with their hashes, rows in and out of every stage, outputs with their hashes",
+    "src/*/flow.py": "the steps: each stage over files (Parquet in, Parquet out), shared by the workers and the local runner",
+    "src/*/workers.py": "thin @worker_task wrappers over the steps, one per task definition",
+    "src/*/main.py": "runs the workers against CONDUCTOR_SERVER_URL",
+    "src/*/run.py": "the local runner: python -m <pkg>.run --date YYYY-MM-DD",
+    "src/*/conductor.py": "the Conductor client: starts the workflow for a date (python -m <pkg>.conductor --date YYYY-MM-DD)",
+    "src/*/status.py": "the status page (`python -m <pkg>.status`, STATUS_PORT): the latest manifest of every published date, read-only",
+    "src/*/validate.py": "the template's own workflow rules, checked: version 1, a definition and a worker for every SIMPLE task, retries, no timeouts, no JQ",
+    "workflows/*.json": "the Conductor workflow: one SIMPLE task per stage",
+    "workflows/tasks": "one task definition per worker, named as the worker: retries here, timeouts 0",
+    "tests/fixtures": "the committed fixture dataset and the golden output it must produce",
+    "tests": "stage, contract, golden-output, partition, manifest and workflow tests",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/register.sh": "registers the task definitions and workflows on CONDUCTOR_SERVER_URL",
+    "Dockerfile": "the image: multi-stage, non-root; the workers by default, the local runner and the status page on demand",
+    ".env.example": "every environment variable with an example value",
+    "sample": "the bundled sample source (orders_YYYY-MM-DD.csv) start.sh runs the pipeline on",
+    "start.sh": "runs the pipeline once on the bundled sample (`DONE pipeline <partition>`), starts the status page (`READY status <url>`) and, with CONDUCTOR_SERVER_URL set, the workers",
+    "stop.sh": "stops what start.sh started: a run in progress, the status page, the workers"
+  },
+  "rules": [
+    "Every stage is a function in src/<pkg>/stages/ whose result depends only on its arguments: it reads no environment, clock or global state; extract parses the bytes it is given, validate and transform map frames to frames, load writes only the partition it is given. Finding, reading and hashing files is the steps' job (flow.py, storage.py).",
+    "Every frame that crosses a stage boundary is checked against its Pandera schema in contracts.py; a column, type or rule changes only there, and a broken contract fails the task as a terminal error, never with a retry.",
+    "Dataframes are Polars and SQL is DuckDB; pandas is never added or imported (ruff bans the import), and no row-by-row Python loop does a frame's work.",
+    "Stages hand data to each other as Parquet files whose paths travel in the task output; a dataframe or its rows never travel in a workflow payload.",
+    "Outputs are date partitions `<table>/date=YYYY-MM-DD/` published by write-then-rename: a rerun of a date replaces its partition whole, and a half-written partition is never visible.",
+    "Every run writes a manifest (`_manifests/date=YYYY-MM-DD/<runId>.json`): its inputs with their sha256, the rows in and out of every stage, and every output with its sha256.",
+    "Orchestration is the Conductor workflow in workflows/: one SIMPLE task per stage, retries in the task definitions, every timeout 0, no JSON_JQ_TRANSFORM; scheduling and backfills start that workflow, never a cron library or an in-process loop. `python -m <pkg>.validate` checks it.",
+    "Workflow and task definitions stay at version 1, edited in place and registered with scripts/register.sh.",
+    "The local runner (`python -m <pkg>.run --date ...`) runs the same steps in the same order as the workflow, so a run on a laptop and a run on the server produce the same partitions.",
+    "Configuration (source and data folders, the reject ratio, the Conductor server) comes from the environment, listed in .env.example; logs go through `logging`, never print, and never log a row's personal fields.",
+    "Tests run on the committed fixture dataset in tests/fixtures: each contract accepts and refuses, the transform matches the golden output, a rerun replaces its partition, and the workflow keeps these rules; data the pipeline writes is never committed.",
+    "`./start.sh` runs the pipeline once on the bundled sample in sample/ and prints `DONE pipeline <partition>`, then starts the status page on STATUS_PORT (default 18140, every port a variable listed in .env.example, none on the busy list) and prints `READY status <url>`; `./stop.sh` stops it all, a run in progress included. Data lives under DATA_DIR (default .run/data): the pipeline keeps no database, its warehouse is Parquet read with DuckDB.",
+    "With CONDUCTOR_SERVER_URL unset the pipeline runs locally and start.sh says so; with it set, start.sh registers the workflow and starts the workers. The workers refuse to start without it rather than poll a default address."
+  ],
+  "checks": [
+    {
+      "id": "template-check",
+      "command": "sh scripts/check.sh",
+      "covers": "the pipeline installs from its pins, lints, type-checks, keeps the workflow rules and passes its fixture and golden-output tests"
+    }
+  ],
+  "packs": [
+    "python",
+    "data-ml",
+    "docker"
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "tools": [
+    {
+      "name": "get_time",
+      "kind": "worker",
+      "description": "The current date and time in an IANA time zone such as Europe/Paris.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone name"
+          }
+        },
+        "required": [
+          "timezone"
+        ]
+      }
+    },
+    {
+      "name": "evaluate_rules",
+      "kind": "worker",
+      "description": "Run a business rule (decision table) on facts and return its outcome. Tables: discounts (facts: amount, tier).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "table",
+          "facts"
+        ]
+      }
+    },
+    {
+      "name": "wikipedia_summary",
+      "kind": "http",
+      "description": "The Wikipedia summary of a topic (an English article title).",
+      "request": {
+        "method": "GET",
+        "uri": "https://en.wikipedia.org/api/rest_v1/page/summary/{title}",
+        "headers": {
+          "User-Agent": "agent-harness/0.1 (a Conductor agent harness template)",
+          "Accept": "application/json"
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    }
+  ]
+}

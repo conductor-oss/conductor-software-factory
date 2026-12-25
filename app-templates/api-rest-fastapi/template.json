@@ -1,0 +1,186 @@
+{
+  "id": "api-rest-fastapi",
+  "name": "REST API: Python 3.12 + FastAPI + SQLite/PostgreSQL",
+  "type": "api",
+  "description": "A REST service in Python 3.12 with FastAPI and Pydantic v2, explicit SQL on SQLite by default (no setup) or PostgreSQL through psycopg 3 when DATABASE_URL names one, numbered SQL migrations that run on both, RFC 9457 problem details, structured JSON logs, Conductor for every workflow, background job and schedule, and one-command start (./start.sh) on a port variable.",
+  "stack": [
+    "Python 3.12 or later, uv, a pyproject.toml with a src layout and exact pins (no lockfile)",
+    "HTTP: FastAPI 0.139 on Starlette 0.52, served by uvicorn 0.41; JSON under /api/v1",
+    "Models and settings: Pydantic 2.14 and pydantic-settings 2.14, every setting from the environment",
+    "Data: SQLite (the standard library's sqlite3, a file under DATA_DIR) by default, PostgreSQL 16 through psycopg 3.3 when DATABASE_URL names one; explicit, parameterised SQL behind src/app/db.py; schema as numbered SQL migrations applied when the service starts (or by `app-migrate`)",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`, optional: the API runs without it), worker on conductor-python 1.3",
+    "Tests: pytest 9 with FastAPI's TestClient; lint and format: ruff 0.15; types: mypy 1.19 (strict)",
+    "Run: ./start.sh and ./stop.sh (API_PORT, default 18100); a multi-stage, non-root Dockerfile"
+  ],
+  "ux": {},
+  "dependencies": [
+    {
+      "role": "HTTP framework",
+      "use": "FastAPI, served by uvicorn",
+      "forbid": [
+        "flask",
+        "django",
+        "litestar",
+        "sanic",
+        "tornado",
+        "falcon",
+        "aiohttp",
+        "bottle",
+        "quart",
+        "hypercorn",
+        "gunicorn"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite (the standard library's sqlite3) by default and PostgreSQL 16 through psycopg 3 by DATABASE_URL, both behind src/app/db.py",
+      "forbid": [
+        "psycopg2",
+        "psycopg2-binary",
+        "asyncpg",
+        "pymysql",
+        "mysqlclient",
+        "mysql-connector-python",
+        "pymongo",
+        "motor",
+        "redis",
+        "aiosqlite",
+        "sqlite-utils"
+      ]
+    },
+    {
+      "role": "persistence style",
+      "use": "repositories in src/app/persistence with explicit SQL and bound parameters; numbered SQL files in src/app/migrations",
+      "forbid": [
+        "sqlalchemy",
+        "sqlmodel",
+        "peewee",
+        "tortoise-orm",
+        "pony",
+        "databases",
+        "alembic",
+        "yoyo-migrations",
+        "django"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, started through src/app/workflow/conductor.py, tasks run by src/app/workflow/worker.py)",
+      "forbid": [
+        "celery",
+        "rq",
+        "dramatiq",
+        "huey",
+        "arq",
+        "apscheduler",
+        "schedule",
+        "temporalio",
+        "prefect",
+        "airflow"
+      ]
+    },
+    {
+      "role": "models, validation and settings",
+      "use": "Pydantic v2 and pydantic-settings",
+      "forbid": [
+        "marshmallow",
+        "attrs",
+        "cattrs",
+        "python-decouple",
+        "dynaconf",
+        "environs"
+      ]
+    },
+    {
+      "role": "HTTP client",
+      "use": "httpx",
+      "forbid": [
+        "requests",
+        "aiohttp",
+        "urllib3"
+      ]
+    },
+    {
+      "role": "logging",
+      "use": "the standard library's logging with the JSON formatter in src/app/logs.py",
+      "forbid": [
+        "loguru",
+        "structlog"
+      ]
+    },
+    {
+      "role": "tests, lint and types",
+      "use": "pytest, ruff and mypy (strict)",
+      "forbid": [
+        "nose",
+        "nose2",
+        "flake8",
+        "pylint",
+        "black",
+        "isort",
+        "pyright"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "pydantic-settings",
+    "psycopg",
+    "httpx",
+    "conductor-python",
+    "pytest",
+    "ruff",
+    "mypy"
+  ],
+  "layout": {
+    "pyproject.toml": "the project: exact pins, the `app`, `app-migrate`, `app-worker` and `app-register-workflows` commands, ruff, mypy and pytest settings",
+    "src/app/main.py": "create_app(): every layer wired, testable with no network; main() runs it under uvicorn",
+    "src/app/settings.py": "Settings: every setting from the environment (pydantic-settings)",
+    "src/app/errors.py": "the only place an error becomes HTTP: RFC 9457 problem details for domain errors, validation and the unexpected",
+    "src/app/logs.py": "structured logging: one JSON object per line on stdout",
+    "src/app/db.py": "the database: SQLite under DATA_DIR by default, PostgreSQL (psycopg 3) by DATABASE_URL, one Session interface with %s placeholders",
+    "src/app/migrate.py": "applies the numbered SQL migrations not applied yet, on SQLite or PostgreSQL (when the service starts, and `app-migrate`)",
+    "src/app/migrations": "numbered SQL migrations (001_init.sql, 002_...): the only way the schema changes",
+    "src/app/api": "routes and request/response models: HTTP only, no SQL and no rules",
+    "src/app/domain": "the service layer: the rules, no HTTP and no SQL",
+    "src/app/persistence": "repositories: the only place with SQL, always with bound parameters",
+    "src/app/workflow/conductor.py": "the Conductor client: start a workflow, read its status, register definitions",
+    "src/app/workflow/worker.py": "the Conductor worker: each task a thin call into the domain",
+    "workflows": "Conductor workflow and task definitions as JSON (version 1, edited in place), registered by `app-register-workflows`",
+    "tests": "tests of the domain, the HTTP layer and the repositories (the last on SQLite, and on PostgreSQL under scripts/with-postgres.sh)",
+    "Dockerfile": "the service image: multi-stage, runs as a user with no privileges",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL (Docker, or a local initdb) on a free host port, never 5432",
+    "start.sh": "starts the API in the background on SQLite with no setup (installing the first time) and prints `READY api <url>`; with CONDUCTOR_SERVER_URL it also registers workflows/ and starts the worker",
+    "stop.sh": "stops what start.sh started"
+  },
+  "rules": [
+    "Data is SQLite in $DATA_DIR/app.db by default (created and migrated on first start, no setup); DATABASE_URL=postgres://... switches to PostgreSQL. Every port is a variable (API_PORT, default 18100), never a port a developer's machine already uses.",
+    "Endpoints are plural nouns under /api/v1 and speak JSON; every request and response body is a Pydantic model, and an unknown request field is refused (extra=\"forbid\").",
+    "Every error is an RFC 9457 problem detail (application/problem+json with type, title, status, detail, instance) with a fitting status code, made in src/app/errors.py; a validation error lists each field in `errors`.",
+    "Routes in src/app/api hold no SQL and no rules; the domain in src/app/domain holds no HTTP and no SQL and raises its own exceptions; repositories in src/app/persistence are the only place with SQL.",
+    "Every query is written out whole with bound parameters (%s), never built from strings, in the SQL both SQLite and PostgreSQL speak; no ORM. A refused write is app.db.IntegrityError on either database.",
+    "The schema changes only by adding the next numbered SQL file in src/app/migrations, written for both databases (`{{id}}` for a generated key), applied when the service starts or by `app-migrate`; an applied migration is never edited.",
+    "Configuration is read only through Settings (src/app/settings.py) from the environment; no module reads os.environ for the app's own settings.",
+    "Logs go through logging as one JSON object per line (src/app/logs.py); nothing prints, and nothing logs a secret or a personal field.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only while the database answers, else a 503 problem.",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/, started through src/app/workflow/conductor.py, its tasks in src/app/workflow/worker.py calling the domain; never BackgroundTasks, a thread, an in-process queue or cron. No HTTP or database call carries a deadline.",
+    "The domain and every route have tests with no network (TestClient and in-memory fakes); every repository has tests that run on SQLite and, under scripts/with-postgres.sh <command> (a throwaway PostgreSQL that exports DATABASE_URL and PG*), on PostgreSQL; no test starts its own server.",
+    "ruff check, ruff format --check and mypy (strict, over src and tests) stay clean.",
+    "./start.sh starts the app in the background and prints `READY api <url>`; ./stop.sh stops it; the Dockerfile is multi-stage and runs as a user with no privileges. Conductor is optional: with no CONDUCTOR_SERVER_URL the API runs and a workflow answers a 503 problem."
+  ],
+  "checks": [
+    {
+      "id": "template-lint-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the service lints, type-checks, its tests pass on SQLite and its repository tests on PostgreSQL, and its wheel builds"
+    }
+  ],
+  "packs": [
+    "python",
+    "docker"
+  ]
+}

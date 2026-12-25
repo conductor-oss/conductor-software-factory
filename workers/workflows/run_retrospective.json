@@ -1,0 +1,283 @@
+{
+  "name": "run_retrospective",
+  "description": "The retrospective of a finished swarm run, however it ended: gather what actually happened (every item's attempts and their causes, the checks that failed, waits, smoke breaks, verification rulings, permission requests, the architect's decisions, people's steering, engine failures), have a read-only agent distil durable learnings scoped to the repository, this machine, the language or the process, and record them in the shared store every later run's agents read. When that leaves one of the run's lists of learnings past its limit, a second agent whose only job is those lists merges learnings that say the same thing and moves a project's own to that project's list, and only a learning a recorded one carries forward is withdrawn. A learning agents listed as applied in two or more runs, and never proposed, is written into the role prompts that carried it on a branch of the factory, opened as a draft pull request a person reviews and merges. Started by the run's last step, as its failure workflow, by the console when a person stops it, and by the next run's catch-up; one per run.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": [
+    "runId",
+    "workflowId",
+    "repoPath",
+    "workdir",
+    "verdict",
+    "report",
+    "reason",
+    "failureStatus",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides"
+  ],
+  "inputTemplate": {
+    "runId": "",
+    "workflowId": "",
+    "repoPath": "",
+    "workdir": "",
+    "verdict": "",
+    "report": "",
+    "reason": "",
+    "failureStatus": "",
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {}
+  },
+  "tasks": [
+    {
+      "name": "retro_evidence",
+      "taskReferenceName": "evidence",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "runId": "${workflow.input.runId}",
+        "workflowId": "${workflow.input.workflowId}",
+        "repoPath": "${workflow.input.repoPath}",
+        "workdir": "${workflow.input.workdir}",
+        "verdict": "${workflow.input.verdict}",
+        "report": "${workflow.input.report}",
+        "reason": "${workflow.input.reason}",
+        "failureStatus": "${workflow.input.failureStatus}"
+      }
+    },
+    {
+      "name": "retro_gate",
+      "taskReferenceName": "retro_gate",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "skip",
+      "inputParameters": {
+        "skip": "${evidence.output.skip}"
+      },
+      "decisionCases": {
+        "no": [
+          {
+            "name": "model_profile_resolve",
+            "taskReferenceName": "model_policy",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "repoPath": "${workflow.input.repoPath}"
+            }
+          },
+          {
+            "name": "coding_agent",
+            "taskReferenceName": "retro_agent",
+            "type": "SIMPLE",
+            "optional": true,
+            "inputParameters": {
+              "worktreePath": "${evidence.output.worktreePath}",
+              "tools": [
+                "Read",
+                "Grep",
+                "Glob"
+              ],
+              "allowedTools": [
+                "Read",
+                "Grep",
+                "Glob"
+              ],
+              "templateKey": "retrospective",
+              "modelRole": "plan",
+              "modelResolution": "${model_policy.output}",
+              "maxTurns": 40,
+              "maxBudgetUsd": 2,
+              "prompt": "",
+              "schema": "${evidence.output.schema}",
+              "promptContext": "${evidence.output.promptContext}",
+              "promptTemplate": "",
+              "promptTemplateSource": "",
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}"
+            }
+          },
+          {
+            "name": "retro_record",
+            "taskReferenceName": "record",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "retro": "${retro_agent.output}",
+              "runId": "${evidence.output.runId}",
+              "repoKey": "${evidence.output.repoKey}",
+              "languages": "${evidence.output.languages}",
+              "host": "${evidence.output.host}",
+              "domain": "${evidence.output.domain}"
+            }
+          },
+          {
+            "name": "capture_retro",
+            "taskReferenceName": "capture_retro",
+            "type": "SET_VARIABLE",
+            "inputParameters": {
+              "retroSummary": "${record.output.summary}",
+              "retroRecorded": "${record.output.recorded}",
+              "retroByScope": "${record.output.byScope}",
+              "retroLearnings": "${record.output.learnings}",
+              "retroRefused": "${record.output.refused}"
+            }
+          },
+          {
+            "name": "merge_gate",
+            "taskReferenceName": "merge_gate",
+            "type": "SWITCH",
+            "evaluatorType": "value-param",
+            "expression": "mergeNeeded",
+            "inputParameters": {
+              "mergeNeeded": "${record.output.mergeNeeded}"
+            },
+            "decisionCases": {
+              "yes": [
+                {
+                  "name": "coding_agent",
+                  "taskReferenceName": "merge_agent",
+                  "type": "SIMPLE",
+                  "optional": true,
+                  "inputParameters": {
+                    "worktreePath": "${evidence.output.worktreePath}",
+                    "tools": [
+                      "Read",
+                      "Grep",
+                      "Glob"
+                    ],
+                    "allowedTools": [
+                      "Read",
+                      "Grep",
+                      "Glob"
+                    ],
+                    "templateKey": "learnings_merge",
+                    "modelRole": "plan",
+                    "modelResolution": "${model_policy.output}",
+                    "maxTurns": 10,
+                    "maxBudgetUsd": 2,
+                    "prompt": "",
+                    "schema": "${evidence.output.mergeSchema}",
+                    "promptContext": "${record.output.mergeContext}",
+                    "promptTemplate": "",
+                    "promptTemplateSource": "",
+                    "modelProfile": "${workflow.input.modelProfile}",
+                    "modelPolicy": "${workflow.input.modelPolicy}",
+                    "modelPolicySource": "${workflow.input.modelPolicySource}",
+                    "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                    "modelsConfig": "${workflow.input.modelsConfig}",
+                    "modelOverrides": "${workflow.input.modelOverrides}"
+                  }
+                },
+                {
+                  "name": "retro_record",
+                  "taskReferenceName": "merge_record",
+                  "type": "SIMPLE",
+                  "inputParameters": {
+                    "retro": "${merge_agent.output}",
+                    "runId": "${evidence.output.runId}",
+                    "repoKey": "${evidence.output.repoKey}",
+                    "languages": "${evidence.output.languages}",
+                    "host": "${evidence.output.host}",
+                    "mergeOnly": true,
+                    "domain": "${evidence.output.domain}"
+                  }
+                }
+              ]
+            },
+            "defaultCase": []
+          },
+          {
+            "name": "retro_propose",
+            "taskReferenceName": "propose",
+            "type": "SIMPLE",
+            "optional": true,
+            "inputParameters": {
+              "runId": "${evidence.output.runId}"
+            }
+          },
+          {
+            "name": "propose_gate",
+            "taskReferenceName": "propose_gate",
+            "type": "SWITCH",
+            "evaluatorType": "value-param",
+            "expression": "propose",
+            "inputParameters": {
+              "propose": "${propose.output.propose}"
+            },
+            "decisionCases": {
+              "yes": [
+                {
+                  "name": "pr_create",
+                  "taskReferenceName": "proposal_pr",
+                  "type": "SIMPLE",
+                  "optional": true,
+                  "inputParameters": {
+                    "repoPath": "${propose.output.repoPath}",
+                    "title": "${propose.output.title}",
+                    "summary": "${propose.output.summary}",
+                    "head": "${propose.output.head}",
+                    "base": "${propose.output.base}",
+                    "draft": "${propose.output.draft}"
+                  }
+                },
+                {
+                  "name": "retro_proposed",
+                  "taskReferenceName": "proposed",
+                  "type": "SIMPLE",
+                  "optional": true,
+                  "inputParameters": {
+                    "runId": "${evidence.output.runId}",
+                    "proposal": "${propose.output.proposal}",
+                    "head": "${propose.output.head}",
+                    "url": "${proposal_pr.output.url}"
+                  }
+                }
+              ]
+            },
+            "defaultCase": []
+          }
+        ]
+      },
+      "defaultCase": []
+    }
+  ],
+  "outputParameters": {
+    "runId": "${evidence.output.runId}",
+    "skipped": "${evidence.output.skip}",
+    "skipReason": "${evidence.output.reason}",
+    "summary": "${workflow.variables.retroSummary}",
+    "recorded": "${workflow.variables.retroRecorded}",
+    "byScope": "${workflow.variables.retroByScope}",
+    "learnings": "${workflow.variables.retroLearnings}",
+    "refused": "${workflow.variables.retroRefused}",
+    "merged": "${merge_record.output.merged}",
+    "lists": "${merge_record.output.lists}",
+    "proposed": "${propose.output.learning}",
+    "proposal": "${proposal_pr.output.url}"
+  },
+  "variables": {
+    "retroSummary": "",
+    "retroRecorded": 0,
+    "retroByScope": {},
+    "retroLearnings": [],
+    "retroRefused": []
+  }
+}

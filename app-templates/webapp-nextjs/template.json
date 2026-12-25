@@ -1,0 +1,223 @@
+{
+  "id": "webapp-nextjs",
+  "name": "Web app: Next.js + SQLite or PostgreSQL",
+  "type": "webapp",
+  "description": "A full-stack web application on Next.js 15 (App Router) and React 19 in strict TypeScript: Server Components by default, Server Actions for the UI's mutations, route handlers under app/api for the JSON API, explicit SQL and numbered migrations on SQLite by default (node:sqlite, no setup) or PostgreSQL through pg when DATABASE_URL names one, and Conductor for every workflow, background job and schedule, wearing the factory-ui UX theme by default.",
+  "stack": [
+    "TypeScript 5.9, strict, on Node.js 22.13 or later (24 in the Docker image); npm with exact pins (save-exact) and the lockfile committed",
+    "Next.js 15.5 (App Router) with React 19: Server Components by default, Client Components only where a page needs the browser",
+    "Mutations: Server Actions for the UI (src/app/**/actions.ts); route handlers under src/app/api for the JSON API, both over one service",
+    "Data: SQLite by default (Node's built-in `node:sqlite`, the file $DATA_DIR/app.db, no setup) or PostgreSQL 16 through `pg` 8 when DATABASE_URL is set; the same explicit parameterised SQL in src/server/store and the same numbered SQL migrations in migrations/ on both",
+    "Workflows, background jobs, retries and schedules: Conductor (`CONDUCTOR_SERVER_URL`); a route handler or Server Action starts a workflow, workers in src/workers",
+    "Tests: Vitest 3 with Testing Library (React) and jsdom for components; database tests under scripts/with-postgres.sh; one Playwright 1.60 end-to-end smoke (run against a live app, not by the check)",
+    "Run: ./start.sh (installs, builds, serves on WEB_PORT=18130) and ./stop.sh; Docker: a multi-stage, non-root Dockerfile (web and worker targets) and docker-compose.yml (the app with PostgreSQL, host ports from variables)"
+  ],
+  "ux": {
+    "design": "factory-ui",
+    "web": "src/styles",
+    "react": "src/styles/components"
+  },
+  "dependencies": [
+    {
+      "role": "web framework",
+      "use": "Next.js 15 App Router with React 19 (src/app)",
+      "forbid": [
+        "vue",
+        "nuxt",
+        "svelte",
+        "@sveltejs/kit",
+        "@angular/core",
+        "@remix-run/react",
+        "react-router",
+        "react-router-dom",
+        "gatsby",
+        "express",
+        "fastify",
+        "koa",
+        "hono",
+        "@nestjs/core"
+      ]
+    },
+    {
+      "role": "database",
+      "use": "SQLite through Node's built-in node:sqlite by default, PostgreSQL 16 through `pg` when DATABASE_URL is set (src/server/db.ts), explicit SQL in src/server/store. An ORM or query builder is forbidden: it hides the SQL the store must show, and brings a migration system that competes with migrations/. A SQLite package is not needed (node:sqlite is part of Node)",
+      "forbid": [
+        "prisma",
+        "@prisma/client",
+        "drizzle-orm",
+        "drizzle-kit",
+        "kysely",
+        "knex",
+        "typeorm",
+        "sequelize",
+        "mongoose",
+        "mongodb",
+        "@mikro-orm/core",
+        "objection",
+        "mysql",
+        "mysql2",
+        "sqlite3",
+        "better-sqlite3",
+        "lowdb"
+      ]
+    },
+    {
+      "role": "workflows, background jobs and schedules",
+      "use": "Conductor workflows (definitions in workflows/, started through src/server/conductor.ts, workers in src/workers)",
+      "forbid": [
+        "bull",
+        "bullmq",
+        "bee-queue",
+        "agenda",
+        "node-cron",
+        "node-schedule",
+        "cron",
+        "@temporalio/*",
+        "inngest",
+        "@trigger.dev/sdk"
+      ]
+    },
+    {
+      "role": "UI state",
+      "use": "Server Components for server data; React state, useActionState and context in Client Components",
+      "forbid": [
+        "redux",
+        "@reduxjs/toolkit",
+        "react-redux",
+        "mobx",
+        "mobx-react",
+        "mobx-react-lite",
+        "zustand",
+        "recoil",
+        "jotai",
+        "swr",
+        "@tanstack/react-query"
+      ]
+    },
+    {
+      "role": "styling",
+      "use": "the UX theme's tokens and components in src/styles; app styles in src/styles/app.css with tokens only",
+      "forbid": [
+        "tailwindcss",
+        "@tailwindcss/*",
+        "bootstrap",
+        "react-bootstrap",
+        "@mui/material",
+        "@mui/*",
+        "antd",
+        "@chakra-ui/react",
+        "@chakra-ui/*",
+        "styled-components",
+        "@emotion/react",
+        "@emotion/styled",
+        "@emotion/*",
+        "@mantine/core",
+        "sass"
+      ]
+    },
+    {
+      "role": "tests",
+      "use": "Vitest with Testing Library and jsdom; Playwright for the end-to-end smoke",
+      "forbid": [
+        "jest",
+        "mocha",
+        "ava",
+        "jasmine",
+        "cypress",
+        "enzyme"
+      ]
+    }
+  ],
+  "requiredDependencies": [
+    "next",
+    "react",
+    "react-dom",
+    "pg",
+    "vitest",
+    "@testing-library/react",
+    "@playwright/test",
+    "typescript"
+  ],
+  "layout": {
+    "package.json": "exact pins (with .npmrc save-exact) and the scripts: dev, build, typecheck, test, test:db, e2e, migrate, workflows:register, worker",
+    "tsconfig.json": "strict TypeScript, the `@/*` alias to src/",
+    "next.config.ts": "the Next.js configuration (standalone output)",
+    "src/app/layout.tsx": "the app shell: header navigation and main content; imports the theme's tokens.css and components.css",
+    "src/app/not-found.tsx": "the 404 page",
+    "src/app/error.tsx": "the error state of every page",
+    "src/app/notes/page.tsx": "the list page (a Server Component), with its loading and empty states",
+    "src/app/notes": "the notes pages: page.tsx (the list, its loading state a Suspense fallback), [id]/page.tsx (the detail), new/page.tsx (the create form), actions.ts",
+    "src/app/notes/new/page.tsx": "the create form's page",
+    "src/app/notes/actions.ts": "the Server Actions: the UI's mutations, over the service",
+    "src/app/api": "the JSON API's route handlers: thin, they call src/server/http",
+    "src/app/healthz/route.ts": "GET /healthz: liveness",
+    "src/app/readyz/route.ts": "GET /readyz: readiness (the database answers)",
+    "src/components/ui.ts": "the theme's components behind one Client boundary, for Server Components",
+    "src/components/NoteForm.tsx": "the create form: validation, field errors, pending state",
+    "src/domain": "the domain: types, validation and rules, no I/O (the browser may import it)",
+    "src/server/service": "the use cases, over a store and a workflow starter passed in; no HTTP, no SQL",
+    "src/server/store": "the persistence layer: the only place with SQL, every value a bound parameter",
+    "src/server/http": "the JSON API over Request/Response and the error shape, testable without a server",
+    "src/server/db.ts": "the database: SQLite ($DATA_DIR/app.db) by default, PostgreSQL when DATABASE_URL is set, one query shape for both",
+    "src/server/migrate.ts": "applies the migrations not applied yet, each in a transaction, on SQLite or PostgreSQL",
+    "src/instrumentation.ts": "runs the migrations when the server starts",
+    "src/server/conductor.ts": "the Conductor client: start a workflow, read its status, poll and update tasks",
+    "src/server/log.ts": "the JSON logger every server module logs through",
+    "src/workers": "one Conductor worker per task type",
+    "src/styles/tokens.css": "the UX theme's tokens (do not edit; add app tokens in src/styles/app.css)",
+    "src/styles/components.css": "the UX theme's components (do not edit)",
+    "src/styles/components/index.tsx": "the UX theme's React components (do not edit)",
+    "src/styles/app.css": "the app's own tokens and styles, tokens only",
+    "migrations": "numbered SQL migrations (001_notes.sql, 002_...): the only way the schema changes",
+    "scripts/migrate.ts": "`npm run migrate`: applies the migrations not applied yet (src/server/migrate.ts)",
+    "workflows": "Conductor workflow and task definitions as JSON, registered by `npm run workflows:register`",
+    "e2e": "the Playwright end-to-end smoke",
+    "playwright.config.ts": "the Playwright configuration",
+    "vitest.config.ts": "the unit and component test configuration",
+    "Dockerfile": "multi-stage, non-root images: the web server (default) and the worker",
+    ".env.example": "every environment variable with an example value",
+    "scripts/check.sh": "the template's check: what CI and the harness run",
+    "scripts/with-postgres.sh": "runs a command against a throwaway PostgreSQL on a free port in 18400-18999 (local PostgreSQL, else Docker; never 5432)",
+    "start.sh": "starts the app in the background (installs and builds when needed) and prints `READY web <url>`; --help lists the variables",
+    "stop.sh": "stops what start.sh started",
+    "docker-compose.yml": "the app and PostgreSQL; every host port a variable (WEB_PORT, DB_PORT)"
+  },
+  "rules": [
+    "Pages and layouts are Server Components. A file starts with \"use client\" only when it needs state, effects or browser APIs, and a Client Component never imports src/server (it would ship the database driver to the browser).",
+    "The UI mutates through Server Actions in src/app/**/actions.ts; the JSON API is route handlers under src/app/api. Both call the same service in src/server/service: a rule is enforced once, whichever way a request arrives.",
+    "The JSON API speaks JSON under /api. An error is `{\"error\": {\"code\", \"message\"}}` (a validation error adds `fields`) with a fitting status: 400 invalid, 404 not found, 500 without internals.",
+    "Layers stay apart: route handlers and actions hold no SQL and no rules; src/domain holds no I/O; src/server/store is the only place with SQL, written out and always with bound parameters ($1, $2). No ORM or query builder. The SQL runs on SQLite and PostgreSQL both: portable types (text, integer, real), ids and timestamps made by the app, no database-only functions (now(), gen_random_uuid(), ILIKE, jsonb operators).",
+    "The schema changes only by adding a numbered migration to migrations/ (NNN_name.sql); an applied migration is never edited.",
+    "Data is in SQLite by default ($DATA_DIR/app.db, DATA_DIR defaults to .run/data), created and migrated when the server starts, with no setup; DATABASE_URL=postgres://... switches to PostgreSQL (docker compose sets it). Both stay working.",
+    "A page that reads data sets `export const dynamic = \"force-dynamic\"` (or reads request data), so `next build` never queries the database.",
+    "Every form validates on the server (src/domain), shows each field's error next to the field with aria-invalid, keeps what was typed, shows a pending state, and works before JavaScript loads. Every list has an empty state, every data page a loading state (a Suspense fallback; loading.tsx only where no page beneath it calls notFound(), since a page streamed under it cannot answer 404), every segment an error state (error.tsx), and unknown paths a 404 (not-found.tsx).",
+    "Anything that runs longer than a request, retries, waits, runs on a schedule or spans several steps is a Conductor workflow: its definition in workflows/ (version 1, edited in place), started through src/server/conductor.ts, its worker in src/workers. Never an in-process queue, timer loop, cron or a background promise left running after a response.",
+    "Server code logs through src/server/log.ts (one JSON object per line), never console.log, and never logs a secret or a note's content.",
+    "GET /healthz answers 200 while the process runs; GET /readyz answers 200 only when the database answers.",
+    "Every screen wears the UX theme: tokens and components from src/styles (`.ux-theme/GUIDE.md`), the theme's `ui-*` classes before any new style, no colour literal outside the theme's tokens, light and dark, WCAG 2.1 AA (labels on every control, visible focus, a skip link, landmarks).",
+    "Tests: the domain, the HTTP layer and the workers with Vitest and no network; components with Testing Library; the store and the migrations on SQLite (`npm run test:db`, a fresh DATA_DIR) and on PostgreSQL under scripts/with-postgres.sh <command>, which starts a throwaway PostgreSQL and exports DATABASE_URL, JDBC_DATABASE_URL and PG* (no test starts its own); one Playwright smoke of the main journey.",
+    "The app starts with ./start.sh and stops with ./stop.sh. Every port is a variable with a default in 18000-19999 listed in .env.example (WEB_PORT=18130; DB_PORT=18432, compose's host port for PostgreSQL); no port a developer's machine already uses (3000, 5432, 8080 ...) appears in a config, a script or compose."
+  ],
+  "checks": [
+    {
+      "id": "template-build-test",
+      "command": "sh scripts/check.sh",
+      "covers": "the app installs from its pins, type-checks, its unit, component and database tests pass and `next build` succeeds"
+    }
+  ],
+  "packs": [
+    "node",
+    "web"
+  ],
+  "deploy": {
+    "health": "/healthz",
+    "database": "postgres",
+    "migrate": "npm run migrate",
+    "secrets": [
+      "DATABASE_URL",
+      "CONDUCTOR_SERVER_URL"
+    ],
+    "worker": "npm run worker",
+    "register": "npm run workflows:register"
+  }
+}

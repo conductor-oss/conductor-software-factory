@@ -1,0 +1,14 @@
+{
+  "name": "qa_test_run",
+  "description": "QA: one harness run of one test, through the runner a tester uses, on a fresh copy of the code (or against the run's shared instance): its exit code, time and output, kept so that a retry answers from it.",
+  "retryCount": 40,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300
+}
