@@ -164,6 +164,8 @@ Run `make validate lint` to check workflow JSON, Python, and shell syntax. Verif
 a live evaluation in an isolated environment. Include the scenario and outcome in your pull
 request and keep credentials, private paths, and internal execution IDs out of public reports.
 
+For suspected vulnerabilities, [report privately](SECURITY.md).
+
 [Report a bug or propose a feature](https://github.com/conductor-oss/conductor-software-factory/issues)
 
 ## License
