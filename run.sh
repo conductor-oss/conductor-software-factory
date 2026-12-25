@@ -108,7 +108,7 @@ register() {
 }
 
 prepare_database() {
-  if [[ ${FACTORY_STORAGE:-postgres} == postgres && -z ${FACTORY_PG_DSN:-}${SWARM_BLACKBOARD_PG_DSN:-} ]]; then
+  if [[ ${FACTORY_STORAGE:-sqlite} == postgres && -z ${FACTORY_PG_DSN:-}${SWARM_BLACKBOARD_PG_DSN:-} ]]; then
     require psql
     require createdb
     local exists

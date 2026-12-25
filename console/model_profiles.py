@@ -43,7 +43,7 @@ def profile_root() -> Path:
 
 def bootstrap_profiles(root: Path | None = None) -> Path:
     """Create the user-owned directory and a non-destructive editable starter policy."""
-    if root is None and factory_db.dsn():
+    if root is None and factory_db.backend() != "files":
         _shared_policy()
         return Path('factory_settings/models.json')
     root = root or profile_root()
@@ -82,7 +82,7 @@ def validate_profile(data: Any) -> None:
 
 
 def load_profiles(root: Path | None = None) -> list[Profile]:
-    if root is None and factory_db.dsn():
+    if root is None and factory_db.backend() != "files":
         return [Profile(Path('factory_settings/models.json'), _shared_policy())]
     root = root or profile_root()
     path = root / "models.json"
@@ -201,7 +201,7 @@ def check_policy(data: Any) -> list[str]:
 
 def user_policy(root: Path | None = None) -> dict:
     """The one user-owned policy (seeded on first use): path, data, sha and any problem with it."""
-    if root is None and factory_db.dsn():
+    if root is None and factory_db.backend() != "files":
         data = _shared_policy()
         return {'path':'factory_settings/models.json','data':data,'sha256':_hash(data),'problems':check_policy(data)}
     path = bootstrap_profiles(root)
@@ -219,7 +219,7 @@ def save_user_policy(data: Any, *, expected_sha256: str = "", root: Path | None 
     problems = check_policy(data)
     if problems:
         raise ProfileError("; ".join(problems))
-    if root is None and factory_db.dsn():
+    if root is None and factory_db.backend() != "files":
         _shared_policy(data, expected_sha256)
         return user_policy()
     current = user_policy(root)
@@ -239,16 +239,22 @@ def save_user_policy(data: Any, *, expected_sha256: str = "", root: Path | None 
 
 
 def _shared_policy(replacement=None, expected=''):
-    with factory_db.connect() as db:
-        db.execute("SELECT pg_advisory_xact_lock(hashtext('factory_settings'))")
-        db.execute('CREATE TABLE IF NOT EXISTS factory_settings(key text PRIMARY KEY,value jsonb NOT NULL)')
-        db.execute("INSERT INTO factory_settings VALUES('models',%s::jsonb) ON CONFLICT DO NOTHING", (json.dumps(DEFAULT_MODEL_PROFILES),))
+    sqlite = factory_db.backend() == "sqlite"
+    value = "?" if sqlite else "%s::jsonb"
+    with (factory_db.sqlite_db(write=True) if sqlite else factory_db.connect()) as db:
+        if not sqlite:
+            db.execute("SELECT pg_advisory_xact_lock(hashtext('factory_settings'))")
+        kind = "text" if sqlite else "jsonb"
+        db.execute(f'CREATE TABLE IF NOT EXISTS factory_settings(key text PRIMARY KEY,value {kind} NOT NULL)')
+        db.execute(f"INSERT INTO factory_settings VALUES('models',{value}) ON CONFLICT DO NOTHING", (json.dumps(DEFAULT_MODEL_PROFILES),))
         current = db.execute("SELECT value FROM factory_settings WHERE key='models'").fetchone()[0]
+        if sqlite:
+            current = json.loads(current)
         if replacement is None:
             return current
         if expected and expected != _hash(current):
             raise ProfileError('the model policy changed since you opened it; reload and apply your edit again')
-        db.execute("UPDATE factory_settings SET value=%s::jsonb WHERE key='models'", (json.dumps(replacement),))
+        db.execute(f"UPDATE factory_settings SET value={value} WHERE key='models'", (json.dumps(replacement),))
 
 
 def role_rows(data: dict) -> list[dict]:

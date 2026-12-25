@@ -279,8 +279,7 @@ pull request's address).
 
 ### Where the learnings are kept
 
-By default they are in the factory's Postgres database (`FACTORY_PG_DSN`, docs/workers.md), with
-every board. With `FACTORY_STORAGE=files` they are files on the machine that runs the workers: one
+By default learnings share the factory board store, SQLite locally or PostgreSQL for distributed workers. With `FACTORY_STORAGE=files` they are files on the machine that runs the workers: one
 JSON file per fact under the blackboard's folder, in `facts/_swarm_learnings/`. Nothing is edited in
 place; a withdrawal is a new fact.
 
@@ -288,7 +287,7 @@ They can be kept in a Postgres database of their own, while each run's own board
 blackboard keeps it:
 
 1. Create a database, for example `createdb software_factory`.
-2. Copy what is on file and create the view:
+2. Copy the current board’s learnings and create the view.
    `make learnings-postgres DSN=postgresql://localhost/software_factory`. It copies every fact byte
    for byte, copies nothing twice, and leaves the files as they are.
 3. Set `SWARM_LEARNINGS_PG_DSN` to the same connection string in `.env`, then restart the workers

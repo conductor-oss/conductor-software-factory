@@ -7,7 +7,7 @@ Open **Settings → User settings → Agent access**. Enter a name, choose an ex
 Personal API keys survive restarts. The form defaults to 30 days and also offers **Never**. Existing keys retain their original lifetime. The console checks expiry against the database clock on each A2A request. To set a precise lifetime through the authenticated console API, send `{"name":"Release pipeline","ttlSeconds":3600}` to `POST /api/me/a2a-keys`. A positive 32-bit integer sets the lifetime in seconds. Omitting the field or passing `null` creates a key without an expiry.
 
 The console checks the key digest, owner and expiry on each request. Keys are stored in
-`factory_local.a2a_api_keys` on PostgreSQL or in `a2a.db` under the harness home in files mode.
+`factory.sqlite3` by default, in `factory_local.a2a_api_keys` on PostgreSQL or in `a2a.db` under the harness home in files mode.
 Create a replacement before revoking the previous key. **Copy A2A token** creates a temporary key valid for one hour.
 Call the console from the same machine.
 
@@ -112,4 +112,4 @@ For durable turn history, set `traceMode: "turns"` on the calling Conductor AGEN
 
 For direct callers, activate `urn:conductor:a2a:turn-history:v1` in the A2A extensions header and put `{"after":0}` under that URI in the launch message metadata. For subsequent `tasks/get` requests place the same object in the request metadata and set `after` to the last processed sequence. Read `result.metadata[uri].events` and `hasMore`, including after completion. Standard `historyLength` returns the most recent messages of a traced task, up to 100 per response. Access to either representation uses the same owner check as the task.
 
-Workers and the console must share the factory PostgreSQL database (`factory_a2a_turns`). In offline files mode they must share the same blackboard directory for the SQLite turn journal.
+Workers and the console share `factory_a2a_turns` in the same local SQLite file or PostgreSQL database. In offline files mode they must share the same blackboard directory for the SQLite turn journal.

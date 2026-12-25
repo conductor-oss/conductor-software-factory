@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from common import actors, blackboard
+from common import actors, blackboard, factory_db
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS factory_model_usage (
     invocation TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, day TEXT NOT NULL,
@@ -31,7 +31,12 @@ def token_parts(counts):
 @contextmanager
 def database():
     store = blackboard.backend_from_env()
-    if getattr(store, 'dsn', None):
+    if factory_db.backend() == "sqlite":
+        with factory_db.sqlite_db() as db:
+            db.execute(SCHEMA)
+            db.execute(DETAIL_SCHEMA)
+            yield db, "?"
+    elif getattr(store, 'dsn', None):
         import psycopg
         with psycopg.connect(store.dsn) as db:
             if not db.execute("SELECT to_regclass('factory_model_usage_tokens')").fetchone()[0]:

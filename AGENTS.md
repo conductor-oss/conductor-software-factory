@@ -158,7 +158,8 @@ and isolated environments. Use the project's pinned TypeScript compiler through 
 
 ### Storage
 
-- PostgreSQL is the default factory store. Resolve `FACTORY_PG_DSN`, then
+- Default to local SQLite. Honor explicit `FACTORY_STORAGE` and select PostgreSQL automatically
+  when a factory DSN is configured and storage is unset. For PostgreSQL resolve `FACTORY_PG_DSN`, then
   `SWARM_BLACKBOARD_PG_DSN`, then `postgresql://localhost/software_factory`. Report outages
   directly. Never silently fall back to files. Distributed workers share board and learning stores.
 - Preserve keys, bytes and reads across storage backends. Keep file imports idempotent and
@@ -180,7 +181,7 @@ downstream consumer and delivery path. Include a previously working scenario.
 | Round rules | Update the [round model](formal/rounds/.cc/spec/Rounds.tla) and implementation together. Run `make prove-rounds`. Both formal proofs must catch their mutants and replay traces against the implementation. |
 | Repair targeting | Replay a real run or use a small Conductor execution with an unrelated failing sentinel. Verify the exact selector used. |
 | Learning selection, writing or promotion | Run `make prove-learnings`. Compare delivered artifacts on the same assignment with and without the rule. Retain both arms and failures. Evaluate each proposed global rule for its role. See [Learning effectiveness](docs/LEARNING_EFFECTIVENESS.md). |
-| Storage | Compare file-backed and scratch PostgreSQL reads, writes and repeat imports. Use `SWARM_TEST_PG_DSN` only for an isolated evaluation database. |
+| Storage | Compare SQLite, file-backed and scratch PostgreSQL reads, writes and repeat imports. Use `SWARM_TEST_PG_DSN` only for an isolated evaluation database. |
 | App launch defaults | Start and stop a freshly generated project. Generated projects can replace their launch files. Scaffold checks are never automatic build acceptance requirements. |
 
 ## Pull requests and reviews

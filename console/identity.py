@@ -71,6 +71,8 @@ class LocalOperator(ApiKeys):
         self.actor = actors.local_operator()
         if factory_db.dsn():
             self.store = factory_db.QueryStore("factory_local", "SELECT 1")
+        elif factory_db.backend() == "sqlite":
+            self.store = SimpleNamespace(filename=factory_db.sqlite_path())
         else:
             folder = Path(os.getenv("CONDUCTOR_HARNESS_HOME", "~/.conductor-harness")).expanduser()
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)

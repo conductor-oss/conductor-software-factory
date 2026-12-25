@@ -3,7 +3,6 @@
 ## Prerequisites
 
 - `make`, `uv` (provisions Python 3.13), Java 21+, `jq`, `curl`, and the `conductor` CLI.
-- A running local PostgreSQL service with `psql` and `createdb`. The default database is `software_factory`; the launcher creates it if missing. Alternatively, set `FACTORY_PG_DSN` to an existing database where your role can create tables and schemas.
 - A reachable Conductor server, or permission for `./run.sh` to start one locally.
 - At least one agent backend:
   - Claude: `claude login` or `ANTHROPIC_API_KEY`
@@ -16,6 +15,11 @@
 
 ## Start the stack
 
+The factory creates `~/.conductor-harness/factory.sqlite3` automatically. A single-machine
+install needs neither PostgreSQL nor Docker. If you already use the local PostgreSQL database
+`software_factory`, set `FACTORY_STORAGE=postgres` in `.env` to keep using it.
+See [storage options](workers.md#shared-postgres) for an existing DSN or distributed workers.
+
 From the repository root:
 
 ```bash
@@ -26,7 +30,7 @@ Open **http://localhost:8750**. That one command starts the console **and** work
 there is no second terminal to start. It installs dependencies, checks the factory database and
 registers definitions with the configured Conductor API (starts local OSS Conductor if needed).
 Use `PORT` to change the console port. Ctrl-C stops this console and fleet; restart the command after
-source changes. Conductor and PostgreSQL stay running.
+source changes. The Conductor server stays running.
 
 To attach **just your laptop's workers** to an existing installation, set `CONDUCTOR_SERVER_URL`,
 `FACTORY_PG_DSN` and, for authenticated Conductor, `CONDUCTOR_AUTH_KEY` and `CONDUCTOR_AUTH_SECRET`, then

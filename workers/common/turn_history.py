@@ -26,7 +26,11 @@ _TOOLS = frozenset("Read Write Edit Glob Grep Bash StructuredOutput view_file cr
 
 @contextmanager
 def _db():
-    if factory_db.dsn():
+    if factory_db.backend() == "sqlite":
+        with factory_db.sqlite_db() as db:
+            db.execute(DDL)
+            yield db, "?"
+    elif factory_db.dsn():
         with factory_db.connect() as db:
             if not db.execute("SELECT to_regclass('factory_a2a_turns')").fetchone()[0]:
                 db.execute("SELECT pg_advisory_xact_lock(hashtext('factory_a2a_turns'))")

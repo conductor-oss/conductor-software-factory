@@ -10,8 +10,8 @@ Design (unchanged from the original):
     ever write the same key, writes never need a lock and can never lose an update, even with
     hundreds of concurrent writers. Readers reconstruct state by listing the prefix.
   * **Bulky artifacts** are written once and referenced (the fact carries a reference, not the blob).
-  * Storage is pluggable: a local-filesystem backend (default; single host and the test backend), an
-    S3 backend, and a Postgres backend for swarm scale (roadmap H6). All satisfy the append-log
+  * Storage is pluggable: SQLite for one host, PostgreSQL for distributed workers,
+    and local files or S3 in files mode. All satisfy the append-log
     contract with byte-identical keys and records.
   * **Incremental fold cache.** A fact never changes once written, so each process parses a fact at
     most once: ``read_facts`` lists keys, fetches/parses only keys it has not seen, and serves the rest
@@ -33,6 +33,9 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from functools import lru_cache
+
+from common import factory_db
 
 __all__ = [
     "configure",
@@ -167,6 +170,13 @@ class _S3Backend:  # pragma: no cover - exercised only with boto3 + a bucket
         return sorted(out)
 
 
+def _board_columns(key: str) -> tuple[str | None, str | None]:
+    parts = key.split("/")
+    if len(parts) >= 4 and parts[0] == "facts":
+        return parts[1], parts[2]
+    return (parts[1] if len(parts) >= 2 else None), None
+
+
 class _PostgresBackend:
     """Postgres backend (roadmap H6: a board under hundreds of concurrent writers). One table, keys and
     record bytes identical to the file backend; ``(cid, kind, key)`` indexed so a kind listing is an
@@ -217,15 +227,8 @@ class _PostgresBackend:
                     self._shared = conn
         return conn
 
-    @staticmethod
-    def _split(key: str) -> tuple[str | None, str | None]:
-        parts = key.split("/")
-        if len(parts) >= 4 and parts[0] == "facts":
-            return parts[1], parts[2]
-        return (parts[1] if len(parts) >= 2 else None), None
-
     def put(self, key: str, data: bytes) -> None:
-        cid, kind = self._split(key)
+        cid, kind = _board_columns(key)
         with self._conn().cursor() as cur:
             cur.execute("INSERT INTO swarm_blackboard (key, cid, kind, ts, body) VALUES (%s,%s,%s,%s,%s) "
                         "ON CONFLICT (key) DO UPDATE SET body = EXCLUDED.body, ts = EXCLUDED.ts",
@@ -257,6 +260,55 @@ class _PostgresBackend:
             return [r[0] for r in cur.fetchall()]
 
 
+class _SQLiteBackend:
+    def __init__(self, path):
+        self.path = path
+        self.cache_id = ("sqlite", str(path))
+        with factory_db.sqlite_db(path, write=True) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS swarm_blackboard (
+                key TEXT PRIMARY KEY, cid TEXT, kind TEXT, ts REAL NOT NULL, body BLOB NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS board_runs ON swarm_blackboard(cid, ts) WHERE kind IS NOT NULL")
+
+    def put(self, key, data):
+        cid, kind = _board_columns(key)
+        with factory_db.sqlite_db(self.path) as db:
+            db.execute("INSERT INTO swarm_blackboard VALUES (?,?,?,?,?) "
+                       "ON CONFLICT(key) DO UPDATE SET body=excluded.body, ts=excluded.ts",
+                       (key, cid, kind, time.time(), data))
+
+    def get(self, key):
+        return self.get_many([key]).get(key)
+
+    def get_many(self, keys):
+        result = {}
+        with factory_db.sqlite_db(self.path) as db:
+            # Stay below the parameter limit on older SQLite builds.
+            for start in range(0, len(keys), 900):
+                batch = keys[start:start+900]
+                marks = ",".join("?" for _ in batch)
+                result.update(db.execute(f"SELECT key, body FROM swarm_blackboard WHERE key IN ({marks})", batch))
+        return result
+
+    def list(self, prefix):
+        # Use a binary range so underscores, percent signs and case stay literal.
+        with factory_db.sqlite_db(self.path) as db:
+            if not prefix:
+                return [key for key, in db.execute("SELECT key FROM swarm_blackboard ORDER BY key")]
+            upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+            return [key for key, in db.execute(
+                "SELECT key FROM swarm_blackboard WHERE key>=? AND key<? ORDER BY key", (prefix, upper))]
+
+    def runs(self):
+        with factory_db.sqlite_db(self.path) as db:
+            return [cid for cid, in db.execute("SELECT cid FROM swarm_blackboard WHERE kind IS NOT NULL "
+                                             "GROUP BY cid ORDER BY max(ts) DESC")]
+
+
+@lru_cache(maxsize=8)
+def _sqlite(path):
+    return _SQLiteBackend(path)
+
+
 _PG: dict[str, _PostgresBackend] = {}
 _PG_LOCK = threading.Lock()
 
@@ -271,14 +323,14 @@ def postgres(dsn: str) -> _PostgresBackend:
 
 
 def backend_from_env(backend=None):
-    """Resolve the storage backend. Explicit ``backend`` wins (tests inject one); else Postgres when the
-    configured DSN env var is set; else S3 when the configured bucket env var is set; else a local dir
-    (the configured dir env var, or the default-dir provider). Env-var names come from ``configure``."""
+    """Use an explicit backend first. Factory boards follow the shared storage selection.
+    Custom configurations and files mode resolve their own PostgreSQL, S3 or directory settings."""
     if backend is not None:
         return backend
     dsn = os.environ.get(_CONFIG.get("pg_env") or "")
     if _CONFIG.get('pg_env') == 'SWARM_BLACKBOARD_PG_DSN':
-        from common import factory_db
+        if factory_db.backend() == "sqlite":
+            return _sqlite(factory_db.sqlite_path())
         dsn = factory_db.dsn() or dsn
     if dsn:
         return postgres(dsn)
@@ -491,7 +543,9 @@ def to_postgres(dsn: str, *, source=None) -> dict:
     Postgres database at ``dsn``, byte for byte under the same keys, so workers and consoles on other machines share
     it (docs/workers.md). Keys already there are left alone, so it can be run again. Run it before setting
     ``SWARM_BLACKBOARD_PG_DSN``, so no run starts on an empty board."""
-    src, dst = (source or file_backend()), postgres(dsn)
+    if source is None:
+        source = backend_from_env() if factory_db.backend() == "sqlite" else file_backend()
+    src, dst = source, postgres(dsn)
     copied, total, runs = 0, 0, set()
     for prefix in BOARD_PREFIXES:
         keys = src.list(prefix)

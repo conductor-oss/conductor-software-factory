@@ -47,11 +47,10 @@ def _bb_dir(blackboard_dir: str | None) -> str:
 
 # ─────────────────────────────── data (read) ──────────────────────────────────
 def list_runs(blackboard_dir: str | None = None) -> list[str]:
-    """Run ids present on the board, newest first — from whichever backend the workers use (a local
-    directory, or Postgres when ``SWARM_BLACKBOARD_PG_DSN`` is set, roadmap H6)."""
+    """List runs using the same factory store as workers."""
     from common import blackboard as bb
     from common import factory_db
-    if factory_db.dsn() or os.environ.get("SWARM_BLACKBOARD_PG_DSN"):
+    if factory_db.backend() != "files" or os.environ.get("SWARM_BLACKBOARD_PG_DSN"):
         return bb.list_runs()
     return bb.list_runs(backend=bb._LocalBackend(_bb_dir(blackboard_dir)))
 

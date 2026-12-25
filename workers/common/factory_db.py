@@ -1,23 +1,66 @@
-"""Shared factory database. Local files are an explicit offline/test mode."""
+"""Resolve factory state identically in the launcher, workers and console."""
 import os
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+
+def _configured_dsn():
+    return os.getenv("FACTORY_PG_DSN") or os.getenv("SWARM_BLACKBOARD_PG_DSN")
+
+
+def backend():
+    # A DSN alone selected PostgreSQL before SQLite became the local default.
+    choice = os.getenv("FACTORY_STORAGE") or ("postgres" if _configured_dsn() else "sqlite")
+    if choice not in {"sqlite", "postgres", "files"}:
+        raise ValueError("FACTORY_STORAGE must be sqlite, postgres or files")
+    return choice
 
 
 def dsn():
-    backend = os.getenv('FACTORY_STORAGE','postgres')
-    if backend == 'files':
-        return None
-    if backend != 'postgres':
-        raise ValueError('FACTORY_STORAGE must be postgres or files')
-    return os.getenv('FACTORY_PG_DSN') or os.getenv('SWARM_BLACKBOARD_PG_DSN') or 'postgresql://localhost/software_factory'
+    if backend() == "postgres":
+        return _configured_dsn() or "postgresql://localhost/software_factory"
+    return None
+
+
+def sqlite_path():
+    home = Path(os.getenv("CONDUCTOR_HARNESS_HOME") or "~/.conductor-harness").expanduser()
+    if not home.is_absolute():
+        raise ValueError("Use an absolute CONDUCTOR_HARNESS_HOME so workers and console share storage")
+    return home / "factory.sqlite3"
+
+
+@contextmanager
+def sqlite_db(path=None, *, write=False):
+    path = path or sqlite_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Protect the file even when the harness directory already exists.
+    if not path.exists():
+        try:
+            path.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            pass  # A concurrent worker created it first.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            db.execute("PRAGMA journal_mode=WAL")
+        if write:
+            db.execute("BEGIN IMMEDIATE")
+        yield db
 
 
 def connect():
     import psycopg
-    return psycopg.connect(dsn(), application_name='software-factory')
+    target = dsn()
+    if not target:
+        raise ValueError("PostgreSQL storage is not selected")
+    return psycopg.connect(target, application_name='software-factory')
 
 
 def description():
+    if backend() == "sqlite":
+        with sqlite_db(write=True):
+            return f"SQLite {sqlite_path()}"
     if not dsn():
         return 'offline files'
     with connect() as db:

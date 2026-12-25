@@ -27,7 +27,9 @@ Set these in `.env` on each machine (`.env.example` lists them):
 | `WORKER_DOMAIN` | the machine's name | The name of this machine's worker, chosen by its owner (lower-case letters, digits and `-`; other characters become `-`). Unset, it is the machine's own name (`LocalHostName` on macOS, else the host name). |
 | `WORKER_DOMAINS` | `on` | Controls this process only. |
 | `WORKER_DRAIN_SHARED` | `off` | Legacy opt-in for a mixed fleet via `make workers`. |
-| `FACTORY_PG_DSN` | `postgresql://localhost/software_factory` | Shared factory database, including boards. `SWARM_BLACKBOARD_PG_DSN` is a legacy alias. |
+| `FACTORY_STORAGE` | `sqlite` unless a PostgreSQL DSN is configured | Use `postgres` across machines or `files` for offline evaluation. |
+| `CONDUCTOR_HARNESS_HOME` | `~/.conductor-harness` | Absolute path shared by local workers and console. Holds `factory.sqlite3`. |
+| `FACTORY_PG_DSN` | unset | Shared factory database, including boards. `SWARM_BLACKBOARD_PG_DSN` is a legacy alias. |
 | `SWARM_LEARNINGS_PG_DSN` | the run board's store | Optional separate database for learnings. |
 
 Run `./start_workers.sh` in the foreground on the developer's machine. Set `CONDUCTOR_SERVER_URL` to the API base; for an authenticated server supply both `CONDUCTOR_AUTH_KEY` and `CONDUCTOR_AUTH_SECRET` in the environment or `.env`. The launcher installs missing worker dependencies using `uv` on first setup. It does not start a server or register workflows. A hostname domain should identify only one machine.
@@ -123,16 +125,26 @@ directly, as it always has. **Open** (open a file in a local app) is shown only 
 
 ## Shared Postgres
 
-With workers on several machines, or the console on its own machine, every machine must read the same boards and the
-same learnings. Point all of them at one Postgres:
+On one machine, SQLite keeps boards, artifacts, learnings, identities, API key digests, model settings,
+usage and A2A turns in `$CONDUCTOR_HARNESS_HOME/factory.sqlite3`. Keep that directory on local disk.
+
+For multiple machines, set `FACTORY_PG_DSN` to the same PostgreSQL database everywhere.
+An explicit `FACTORY_STORAGE` takes precedence. With `FACTORY_STORAGE=postgres` and no DSN,
+`./run.sh` uses `postgresql://localhost/software_factory`. Start PostgreSQL and install
+`psql` and `createdb` first. The launcher creates the database if missing, which requires
+`CREATEDB` on that first start. Connection errors stop startup.
+
+To copy existing SQLite boards, stop writes and run these commands before switching.
+For old file boards, prefix each command with `FACTORY_STORAGE=files`. The commands copy
+board data only. They leave accounts, API keys, usage, settings and turn history in the source store.
 
 ```sh
-make board-postgres DSN=postgresql://db.example/software_factory      # every run's board, from workers/state/blackboard
+make board-postgres DSN=postgresql://db.example/software_factory      # every run's board, including artifacts and budgets
 make learnings-postgres DSN=postgresql://db.example/software_factory  # the learnings, and their `learnings` view
 ```
 
 Both copies are exact and re-runnable: a key already in the database is left as it is. Then set
-`SWARM_BLACKBOARD_PG_DSN` and `SWARM_LEARNINGS_PG_DSN` on every machine and restart the fleets and the console (they
+`FACTORY_STORAGE=postgres` and `FACTORY_PG_DSN` on every machine and restart the fleets and the console (they
 read `.env` when they start). Do this when no run is in flight.
 
 The boards also hold what used to be files on the console's machine: standing permission grants (kind `grant`, under

@@ -35,8 +35,9 @@ def _path() -> str:
 
 
 def load() -> dict:
-    if factory_db.dsn():
-        return {'tokens': dict(factory_people.query('SELECT digest,actor ' + _ACTIVE_TOKENS))}
+    if factory_db.backend() != "files":
+        return {'tokens': {digest: factory_people.actor_data(data) for digest, data in
+                           factory_people.query('SELECT digest,actor ' + _ACTIVE_TOKENS)}}
     try:
         with open(_path(), encoding="utf-8") as fh:
             data = json.load(fh)
@@ -75,24 +76,23 @@ def register(email: str, name: str = "", authority: str = "human", phone: str = 
     key = phone_key(phone)
     if phone and len(key) < 7:
         raise ValueError(f"{phone!r} is not a phone number; give it with its country code, like +14155550100")
-    if factory_db.dsn():
-        factory_people.initialize(factory_db.dsn())
-        with factory_db.connect() as db:
-            db.execute("SELECT pg_advisory_xact_lock(hashtext('factory_actor_tokens'))")
-            rows = db.execute('SELECT digest,actor FROM factory_actor_tokens').fetchall()
+    if factory_db.backend() != "files":
+        with factory_people.token_writer() as (db, param, payload):
+            rows = [(digest, factory_people.actor_data(data)) for digest, data in
+                    db.execute('SELECT digest,actor FROM factory_actor_tokens')]
             if key and any(actor['email'] != email and key in map(phone_key, actor.get('phones', [])) for _,actor in rows):
                 raise ValueError('that phone is already registered')
             mine = [(digest,actor) for digest,actor in rows if actor['email']==email]
             if key and mine:
                 for digest,actor in mine:
                     actor['phones'] = sorted(set(actor.get('phones', [])) | {'+'+key})
-                    db.execute('UPDATE factory_actor_tokens SET actor=%s::jsonb WHERE digest=%s',(json.dumps(actor),digest))
+                    db.execute(f'UPDATE factory_actor_tokens SET actor={payload} WHERE digest={param}',(json.dumps(actor),digest))
                 return ''
             token = secrets.token_urlsafe(24)
             actor = {'name':name.strip() or email,'email':email,'authority':authority,'phones':['+'+key] if key else []}
-            db.execute('INSERT INTO factory_actor_tokens VALUES(%s,%s::jsonb)', (hashlib.sha256(token.encode()).hexdigest(),json.dumps(actor)))
+            db.execute(f'INSERT INTO factory_actor_tokens VALUES({param},{payload})', (hashlib.sha256(token.encode()).hexdigest(),json.dumps(actor)))
             if authority=='human':
-                db.execute('INSERT INTO factory_people(author,name,email) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', ('human:'+email,actor['name'],email.lower()))
+                db.execute(f'INSERT INTO factory_people(author,name,email) VALUES({param},{param},{param}) ON CONFLICT DO NOTHING', ('human:'+email,actor['name'],email.lower()))
             return token
     data = load()
     if key:
@@ -128,7 +128,7 @@ def resolve(token: str | None) -> dict | None:
     """The registered actor for a bearer token, or None."""
     if not token:
         return None
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         return resolve_digest(hashlib.sha256(str(token).strip().encode()).hexdigest())
     actor = load()["tokens"].get(str(token).strip())
     if not isinstance(actor, dict) or not actor.get("email"):
@@ -137,9 +137,9 @@ def resolve(token: str | None) -> dict | None:
 
 
 def resolve_digest(key):
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         rows = factory_people.query('SELECT actor FROM (SELECT digest,actor ' + _ACTIVE_TOKENS + ') active WHERE digest=%s', key)
-        return _actor(rows[0][0]) if rows else None
+        return _actor(factory_people.actor_data(rows[0][0])) if rows else None
     for token in load()['tokens']:
         if hashlib.sha256(token.encode()).hexdigest() == key:
             return resolve(token)
@@ -153,7 +153,7 @@ def _profiles_path():
 def profile_actor(email: str, *, enroll=False, name="") -> dict | None:
     """Resolve a stable board author independently of their display name and contact address."""
     key = hashlib.sha256(email.encode()).hexdigest()
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         if enroll:
             factory_people.query('INSERT INTO factory_people(author,name) VALUES(%s,%s) ON CONFLICT(author) DO UPDATE SET name=coalesce(nullif(%s,\'\'),factory_people.name)', 'human:'+email, name or f'Factory user {key[:8]}', name or '')
         rows = factory_people.query('SELECT name FROM factory_people WHERE author=%s AND enabled=1', 'human:'+email)
@@ -174,7 +174,7 @@ def profile_actor(email: str, *, enroll=False, name="") -> dict | None:
 
 
 def _people() -> dict[str, str]:
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         return {author.removeprefix('human:'): name for author,name in factory_people.query('SELECT author,name FROM factory_people WHERE enabled=1')}
     path = _profiles_path()
     if not path.exists():
@@ -238,7 +238,7 @@ def local_operator():
     actor = profile_actor(email, enroll=True, name="Local operator")
     if not actor:
         raise ValueError("The local operator account is disabled.")
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         factory_people.query("UPDATE factory_people SET email=%s, role_override='ADMIN' WHERE author=%s",
                              email, actor["author"])
     else:
@@ -250,7 +250,7 @@ def local_operator():
 def bootstrap_roles():
     if 'ADMIN_USERS' in os.environ:
         emails = set(os.environ['ADMIN_USERS'].lower().replace(',', ' ').split())
-        if factory_db.dsn():
+        if factory_db.backend() != "files":
             return factory_people.admins(emails)
         with closing(_roles_db()) as db, db:
             db.execute('DELETE FROM admins')
@@ -258,7 +258,7 @@ def bootstrap_roles():
 
 
 def verified_identity(author, email):
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         factory_people.query('UPDATE factory_people SET email=%s WHERE author=%s', str(email or '').strip().lower(), author)
         return
     with closing(_roles_db()) as db, db:
@@ -266,7 +266,7 @@ def verified_identity(author, email):
 
 
 def verified_email(author):
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         rows = factory_people.query('SELECT email FROM factory_people WHERE author=%s', author)
         return rows[0][0] if rows else ''
     with closing(_roles_db()) as db:
@@ -275,7 +275,7 @@ def verified_email(author):
 
 
 def role(author):
-    if factory_db.dsn():
+    if factory_db.backend() != "files":
         if not author.startswith('human:'):
             return 'USER'
         rows = factory_people.query('SELECT role FROM factory_users WHERE author=%s AND enabled=1', author)
@@ -315,7 +315,7 @@ def display(author: str) -> dict:
         return {"name": author.removeprefix("agent:")} if author else {}
     email = author[6:]
     if _profile_id(author):
-        if factory_db.dsn():
+        if factory_db.backend() != "files":
             rows = factory_people.query('SELECT name,email FROM factory_users WHERE author=%s', author)
             name, address = rows[0] if rows else ("", "")
         else:

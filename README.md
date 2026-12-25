@@ -27,7 +27,6 @@ your request ──▶ plan + acceptance checks ──▶ agents build in parall
 | Node.js + the `conductor` CLI | Starts the server and registers workflows | `npm install -g @conductor-oss/conductor-cli` |
 | `jq` | Used by the setup scripts | `brew install jq` |
 | `make`, `git`, `curl` | Build tools for the launcher | Install the Xcode Command Line Tools (`xcode-select --install`) if missing. |
-| PostgreSQL server and client tools | Stores factory users, usage and boards | Start your local PostgreSQL service. `run.sh` creates `software_factory` if missing; your local role needs `CREATEDB` for that first start. No Docker required. |
 | One agent backend, signed in | The agents run on it | Claude: `claude login` (or `ANTHROPIC_API_KEY`) |
 | `gh`, signed in (optional) | GitHub links, pull requests, reviews | `brew install gh && gh auth login` |
 
@@ -43,9 +42,17 @@ cd conductor-software-factory
 ./run.sh
 ```
 
-`run.sh` prepares both Python environments, connects to PostgreSQL, starts local Conductor if needed,
+`run.sh` prepares both Python environments, opens the local SQLite database, starts local Conductor if needed,
 registers the workflows, and starts **both** the console and your hostname-pinned workers.
-Leave that terminal running. Ctrl-C stops the console and workers it launched, not Conductor or PostgreSQL.
+Leave that terminal running. Ctrl-C stops the console and workers it launched. Conductor stays running.
+
+**Factory storage defaults to SQLite** at `~/.conductor-harness/factory.sqlite3`. Python includes SQLite.
+For multiple machines, use [shared PostgreSQL](docs/workers.md#shared-postgres).
+
+**Upgrading from the previous local PostgreSQL default?** Set `FACTORY_STORAGE=postgres` in
+`.env` before starting to keep using `software_factory`. Existing `FACTORY_PG_DSN` and
+`SWARM_BLACKBOARD_PG_DSN` settings still select PostgreSQL automatically. Switching backends
+does not move or delete data. `CONDUCTOR_BACKEND` controls the workflow server separately.
 
 ### 3. Open the console
 
@@ -169,7 +176,7 @@ until it finishes, someone stops it, or it reaches its spend ceiling.
 | Where the workers' log is | `~/.conductor-harness/workers.log` (`WORKER_LOG_FILE`). It rolls over at 1 GB (`WORKER_LOG_MAX_MB`), keeping three older files, `workers.log.1` the newest (`WORKER_LOG_KEEP`). |
 | "workflow not found" | Register the definitions: `make register`. |
 | An agent step fails on credentials or a model | `make auth` shows each backend's credential; check **Settings → Models** names a model your account can use. |
-| `SQLITE_BUSY` on a wide run | Set `CONDUCTOR_BACKEND=postgres` in `.env` and rerun `./run.sh` (needs Docker). |
+| Conductor reports `SQLITE_BUSY` on a wide run | Set `CONDUCTOR_BACKEND=postgres` in `.env` and rerun `./run.sh` (needs Docker). |
 | A remote or secured Conductor server | Set `CONDUCTOR_SERVER_URL`, and `CONDUCTOR_AUTH_KEY` with `CONDUCTOR_AUTH_SECRET`, before `./run.sh`. |
 
 ## Documentation
