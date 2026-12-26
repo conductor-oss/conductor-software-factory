@@ -69,7 +69,7 @@ Every option maps to a doc §17 recommendation:
 | `system_prompt` = `claude_code` preset + `append` + `exclude_dynamic_sections` | CLI-equivalent coding behavior; fleet-wide prompt-cache sharing (§12) |
 | `setting_sources=["project"]` + `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | reproducible: only repo config loads, no host machine leakage (§10) |
 | `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the session env | loads **no** claude.ai connector. On a claude.ai login the CLI loads the operator account's connectors (Gmail, Slack, HubSpot, Google Drive/Docs/...) — a third input that ignores `settingSources`, ~250k cache-write tokens/call for tools the agents cannot use |
-| `max_turns` / `max_budget_usd` | agent turn and spend circuit breakers; neither is a wall-clock deadline (§13, §16) |
+| `max_budget_usd` | session spend cap. Turn counts are diagnostic only (§13, §16) |
 | optional `output_format` | force a validated JSON result instead of prose (§11) |
 
 ---
@@ -132,12 +132,11 @@ Set on `task.input_data`. Only `prompt` and `worktreePath` are required.
 | `agent` | `claude` \| `codex` \| `antigravity` | inferred | Backend. If omitted, inferred from `model` (gpt-*/o*/codex-* → codex; gemini-* → antigravity; else claude). `gemini` is read as `antigravity`. See §11. |
 | `model` | string | SDK/CLI default | Model id (e.g. `claude-sonnet-4-6`, or `gpt-5.1` for Codex). Omit for the backend default. |
 | `fallbackModel` | string | none | Model used when the primary is overloaded (`529`). **Claude only.** |
-| `allowedDomains` | string[] \| CSV | none | Network hosts the OS sandbox may reach (e.g. `registry.npmjs.org`). Default: **no network** from sandboxed Bash. |
+| `allowedDomains` | string[] \| CSV | development hosts | Claude shell domains and run grants. See [permissions](PERMISSIONS.md). |
 | `allowedWriteRoots` | string[] \| CSV | whole worktree | Optional repository-relative roots that only tighten the normal worktree boundary. Direct file writes are denied and any newly created out-of-scope backend/Bash changes are reverted before output. |
 | `contextFiles` | string[] \| CSV | none | Internal, read-only context snapshots appended to the prompt. Every path must resolve below `OPENSPEC_SNAPSHOT_DIR` (default `/tmp/conductor-openspec`) and combined content is capped at 512 KiB. Used by `openspec_development`; it cannot expand write access. |
 | `failSoft` | bool | `false` | Return agent errors/exhaustion in output instead of failing the task; a caller uses this to pause and resume the same `sessionId`. |
 | `effort` | string | model default | `low` \| `medium` \| `high` \| `xhigh` \| `max` — reasoning depth vs cost. |
-| `maxTurns` | int | `50` | Tool-use round-trip cap before the agent stops (`error_max_turns`). |
 | `maxBudgetUsd` | float | `50.0` | Spend cap before the agent stops (`error_max_budget_usd`). |
 | `resumeSessionId` | string | none | Resume a prior session (retry-as-resume, §7). **Must** use the same `worktreePath` it was created in, or it silently starts fresh (unless a shared session store is configured — see §11). |
 | `schema` | dict \| JSON string | none | JSON Schema forcing a validated `structured` result instead of prose (§11 output). |
@@ -216,8 +215,7 @@ agent (it fails open on its own errors, but the allowlist/denylist still apply).
 
 **Layer 5 — OS sandbox on Bash (`sandbox_enabled`, default on).**
 Every Bash command runs under the OS sandbox (Seatbelt on macOS, bubblewrap on Linux):
-writes confined to the workspace, and **no network** unless `allowedDomains` opens
-specific hosts. Both escape valves are shut — `autoAllowBashIfSandboxed: false` (sandboxing
+writes confined to the workspace and network access limited to the resolved host list. Both escape valves are shut — `autoAllowBashIfSandboxed: false` (sandboxing
 does not auto-approve commands; the allowlist still gates them) and
 `allowUnsandboxedCommands: false` (the model cannot opt a command out via
 `dangerouslyDisableSandbox`). This closes the two holes the permission layers can't:
@@ -227,8 +225,7 @@ does not auto-approve commands; the allowlist still gates them) and
   Under the sandbox that write fails at the OS level. *(Verified: the escape file is never
   created, while in-worktree `python3 hello.py` still runs.)*
 - **Silent network.** `npm install`, `go get`, `pip` reach the network through allowed Bash
-  verbs even with `WebFetch` denied. With no `allowedDomains`, the sandbox blocks them; pass
-  the exact registries a task needs.
+  verbs even with `WebFetch` denied. The sandbox checks the destination against the session host list.
 
 **Reproducibility guardrails (not security, but determinism):**
 `setting_sources=["project"]` loads only the repo's `.claude/` config (not the host
@@ -250,7 +247,7 @@ never raises for an agent that merely didn't finish):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `status` | string | SDK result subtype: `success`, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`, or `error_max_structured_output_retries`. |
+| `status` | string | SDK result subtype: `success`, `error_max_budget_usd`, `error_during_execution`, or `error_max_structured_output_retries`. |
 | `filesChanged` | string[] | Files created/modified in the worktree (git status diff before→after). |
 | `result` | string | The agent's final text (capped), when not using a schema. |
 | `structured` | object \| null | Validated JSON when `schema` was passed. |
@@ -269,24 +266,24 @@ never raises for an agent that merely didn't finish):
 | `skillFindings` | object[] | What each required skill found (the answer's `skillFindings`). |
 | `skillPersonas` | object[] | Each persona's findings, per required skill that reviews in several voices. |
 | `backendOverride` | string | Set when a required skill that starts sub-agents moved the session to Claude. |
-| `retryable` | bool | (on failure) true for `error_max_turns` / `error_max_budget_usd` — resume instead of restart. |
+| `retryable` | bool | (on failure) true for `error_max_budget_usd` — resume instead of restart. |
 | `stderr` | string | (on failure) tail of the subprocess's stderr, for diagnosing opaque failures. |
 
 ---
 
 ## 7. Retry-as-resume
 
-When the agent hits a limit (`error_max_turns` or `error_max_budget_usd`), the
+When the agent hits its spending budget (`error_max_budget_usd`), the
 task fails with `retryable: true` and a `sessionId`. To continue, re-invoke with the
 **same `worktreePath`** and that `sessionId` plus a raised limit — the agent keeps
 everything it already read and did, rather than starting from scratch:
 
 ```jsonc
-// first attempt failed with status=error_max_turns, sessionId=abc123
+// first attempt failed with status=error_max_budget_usd, sessionId=abc123
 { "worktreePath": "/repo/.cc-worktrees/feature",
   "prompt": "Continue and finish the task.",
   "resumeSessionId": "abc123",
-  "maxTurns": 100 }
+  "maxBudgetUsd": 100 }
 ```
 
 Because sessions are keyed to the working directory, the worktree must still exist at the
@@ -399,7 +396,6 @@ Set on the worker process (not per task):
     "prompt": "Implement a JSON-to-YAML converter in Python...\n\nRequirements:...\n\nDone when: `python convert.py in.json` writes in.yaml.",
     "model": "claude-sonnet-4-6",
     "effort": "high",
-    "maxTurns": 50,
     "maxBudgetUsd": 50.0
   }
 }
@@ -430,7 +426,7 @@ from common.coding_agent import run_coding_agent
 res = run_coding_agent(
     "Write hello.py that prints 'Hello, World!'. Just write the one file.",
     worktree="/tmp/wt",
-    max_turns=10, max_budget_usd=50.0,
+    max_budget_usd=50.0,
 )
 print(res["status"], res["num_turns"], res["cost_usd"], res["session_id"])
 # res also has: ok, result, structured, tokens, denials, turn_log, error
@@ -543,7 +539,7 @@ plus an `agent` field recording which ran.
 |---|---|---|---|
 | Edit vs read-only | tool allowlist + `dontAsk` + guard hook | `-s workspace-write` vs `-s read-only` (read-only inferred when `tools`⊆{Read,Grep,Glob}) | file tools and `run_command` disabled in a read-only session (same inference) |
 | Write boundary | `PreToolUse` hook + `sandbox` | Codex `workspace-write` sandbox | the runtime's workspace (the worktree) + the harness's `ask_user` handler (no `.git`, granted roots only) |
-| Command sandbox | `sandbox` (no network) | Codex sandbox | runtime sandbox, no network; `with-network`/`docker` through the harness |
+| Command sandbox | `sandbox` (approved domains) | Codex sandbox | runtime sandbox, no network; `with-network`/`docker` through the harness |
 | Structured output | `output_format` (schema) | native `output_schema` param (schema **auto-normalized** to OpenAI strict) | native `response_schema` (put on the SDK's finish tool); one corrective turn when the answer is missing |
 | Model, effort | `model`, `effort` | `model` (thread param), `effort` | `ModelTarget(name)`, `effort` → thinking level (`minimal`…`high`, `xhigh`/`max` → `EXTRA_HIGH`) |
 | Session resume | `resume` session_id | `thread_resume(thread_id)` | `conversation_id` + saved conversation (`CREATE_OR_RESUME`) |

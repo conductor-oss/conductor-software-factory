@@ -146,10 +146,6 @@
             }
           ]
         },
-        "maxTurns": {
-          "type": "integer",
-          "description": "Cap on agent turns for this session; combined with the resolved model tier's own limit (the lower wins)."
-        },
         "maxBudgetUsd": {
           "type": "number",
           "default": 50,
@@ -301,7 +297,7 @@
       "properties": {
         "status": {
           "type": "string",
-          "description": "Terminal agent session status, e.g. success, error_max_turns, error_max_budget_usd, policy_denied, invalid_plan."
+          "description": "Terminal agent session status, e.g. success, error_max_budget_usd, policy_denied, invalid_plan."
         },
         "agentCompleted": {
           "type": "boolean",
@@ -336,7 +332,7 @@
             },
             "tier": {
               "type": "object",
-              "description": "Selected model tier: {agent, model, maxTurns, maxBudgetUsd, priceKey, availability, ...}."
+              "description": "Selected model tier: {agent, model, maxBudgetUsd, priceKey, availability, ...}."
             },
             "canonicalSha256": {
               "type": "string",
@@ -450,7 +446,7 @@
         },
         "retryable": {
           "type": "boolean",
-          "description": "Set only on a failure/failSoft path: true if the failure (error_max_turns/error_max_budget_usd) can be retried via resumeSessionId."
+          "description": "Set only on a failure/failSoft path: true if the failure (error_max_budget_usd) can be retried via resumeSessionId."
         },
         "error": {
           "type": "string",

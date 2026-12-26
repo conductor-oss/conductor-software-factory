@@ -145,9 +145,9 @@ def test_the_session_runs_under_the_agent_its_tier_names_whatever_the_model_is_c
 def test_a_cloud_model_that_takes_over_from_a_local_one_is_not_sent_to_the_local_server():
     from coding_agent import tasks
     resolution = {"roles": {"code": {"tiers": [local_tier(), {"agent": "claude", "model": "claude-sonnet-5-5"}]}}}
-    others = tasks._other_models(resolution, "code", local_tier(maxTurns=40))
+    others = tasks._other_models(resolution, "code", local_tier(maxBudgetUsd=4))
     assert [(t["model"], t.get("endpoint")) for t in others] == [("claude-sonnet-5-5", None)]
-    assert others[0]["maxTurns"] == 40
+    assert others[0]["maxBudgetUsd"] == 4
     back = tasks._other_models(resolution, "code", {"agent": "claude", "model": "claude-sonnet-5-5"})
     assert [(t["model"], t.get("endpoint")) for t in back] == [("qwen3.8:27b", "local")]
 

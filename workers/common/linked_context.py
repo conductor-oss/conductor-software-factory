@@ -189,6 +189,17 @@ def _github_reference(url: str, github_api) -> tuple[str, str] | None:
     if len(parts) < 2:
         return None
     repo = "/".join(parts[:2])
+    # Test reporters can publish annotations without uploading any failed step log.
+    if len(parts) == 4 and parts[2] == "runs" and parts[3].isdigit():
+        path = f"repos/{repo}/check-runs/{parts[3]}"
+        check = github_api.api_json(path)
+        report = (check.get("output") or {}).get("title") or check.get("name")
+        annotations = github_api.api_json(f"{path}/annotations?per_page=100")
+        lines = [f"{a.get('path')}:{a.get('start_line')} {a.get('title') or ''} "
+                 f"{str(a.get('message') or '')[:220]}"
+                 for a in annotations if a.get("annotation_level") == "failure"]
+        return (f"Check report: {report}\nFailure annotations on first page: {len(lines)}\n"
+                + "\n".join(lines))[:4000], "github-check"
     # Actions run and job URLs require auth; gh run view supplies metadata + failed logs.
     if len(parts) >= 5 and parts[2:4] == ["actions", "runs"]:
         run_id = parts[4]

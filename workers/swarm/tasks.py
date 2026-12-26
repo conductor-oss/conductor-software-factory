@@ -835,7 +835,7 @@ def _miss_cause(out: dict) -> str:
     ``needs_permission`` (the sandbox refused something the item needs: an approver decides, not a stronger
     model), ``agent_unavailable`` (the session never ran or its stream broke) or ``cap_reached`` (its share of the
     ceiling ran out) do not move the ladder; ``not_accepted`` (a rejected review, an item its agent did not
-    finish, the turn limit) is the agent's, and the next attempt runs a rung up."""
+    finish) is the agent's, and the next attempt runs a rung up."""
     status = str(_mapping(out).get("status") or "")
     if status == "interrupted":
         return "interrupted"
@@ -4267,7 +4267,7 @@ def swarm_verify_fork(task):
             inputs[ref] = {
                 "worktreePath": copy, "templateKey": "swarm_verify", "promptPath": path, "promptContext": {},
                 "modelRole": "judge", "schema": verify_mod.VERIFY_SCHEMA, "sharedTree": False, "allowedWriteRoots": [],
-                "allowedTools": SWARM_ALLOWED_TOOLS, "disallowedTools": SWARM_DISALLOWED_TOOLS, "maxTurns": 80,
+                "allowedTools": SWARM_ALLOWED_TOOLS, "disallowedTools": SWARM_DISALLOWED_TOOLS,
                 **{k: i.get(k) for k in ("modelProfile", "modelPolicy", "modelPolicySource", "modelPolicySha256",
                                          "modelsConfig", "modelOverrides", "modelResolution", "skills")},
                 "promptTemplate": "", "promptTemplateSource": "",

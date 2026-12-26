@@ -12,14 +12,20 @@ def harness_prepare(goal: str, mcpTools: object = None) -> dict:
 
 @worker_task(task_definition_name="harness_step")
 def harness_step(finishReason: str = "", toolCalls: object = None, result: object = None, registry: object = None,
-                 mcpServer: str = "", turn: int = 0) -> dict:
+                 mcpServer: str = "", turn: int = 0, tokenBudget: int = 100000,
+                 tokensUsed: int = 0, tokenUsed: int = 0) -> dict:
     calls = toolCalls if isinstance(toolCalls, list) else []
-    if not calls:
+    used = int(tokenUsed or 0)
+    total = int(tokensUsed or 0) + max(0, used)
+    status = "usage_missing" if used <= 0 else "exhausted" if total >= int(tokenBudget) else "available"
+    if not calls or status != "available":
         answer = result if isinstance(result, str) else str(result or "")
-        return {"done": "yes", "answer": answer.strip() or "(no answer)", "dynamicTasks": [], "dynamicTasksInput": {},
+        if calls:
+            answer = "No further tools were run. " + ("Token budget exhausted." if used > 0 else "Token usage missing.")
+        return {"tokensUsed": total, "budgetStatus": status, "done": "yes", "answer": answer.strip() or "(no answer)", "dynamicTasks": [], "dynamicTasksInput": {},
                 "calls": [], "assistant": ""}
     fork = tools.dispatch(calls, registry or {}, mcpServer or "", int(turn or 0))
-    return {"done": "no", "answer": "", **fork, "assistant": history.assistant_text(result, fork["calls"])}
+    return {"tokensUsed": total, "done": "no", "answer": "", **fork, "assistant": history.assistant_text(result, fork["calls"])}
 
 
 @worker_task(task_definition_name="harness_observe")

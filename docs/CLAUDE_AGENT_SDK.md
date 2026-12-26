@@ -50,7 +50,7 @@ Consequences that shape everything else:
 5. SDK yields a final `AssistantMessage`, then a `ResultMessage` with text, cost, usage,
    and session ID.
 
-`maxTurns` counts tool-use round trips only. `maxBudgetUsd` caps estimated spend. Read-only
+The factory does not cap turns. `maxBudgetUsd` caps estimated spend. Read-only
 tools (Read/Glob/Grep and MCP tools annotated `readOnlyHint: true`) run in parallel within a
 turn; mutating tools (Edit/Write/Bash, and custom tools by default) run sequentially.
 
@@ -70,7 +70,6 @@ const q = query({
     cwd: "/work/task-worktree",
     allowedTools: ["Read", "Edit", "Write", "Bash", "Glob", "Grep"],
     permissionMode: "dontAsk",
-    maxTurns: 50,
     maxBudgetUsd: 50.0,
     effort: "high",
   },
@@ -104,7 +103,7 @@ Two entry points:
 | Use | one-shot tasks | interactive / conversational |
 
 Options object is `ClaudeAgentOptions` (snake_case fields: `allowed_tools`,
-`permission_mode`, `max_turns`, `max_budget_usd`, `setting_sources`, `output_format`, ...).
+`permission_mode`, `max_budget_usd`, `setting_sources`, `output_format`, ...).
 Message types are checked with `isinstance()` (`AssistantMessage`, `ResultMessage`,
 `SystemMessage`, blocks `TextBlock` / `ToolUseBlock` / `ThinkingBlock`).
 
@@ -149,7 +148,6 @@ Result subtypes:
 | Subtype | Meaning |
 |---|---|
 | `success` | finished normally |
-| `error_max_turns` | hit `maxTurns` — resume the session with a higher limit |
 | `error_max_budget_usd` | hit `maxBudgetUsd` |
 | `error_during_execution` | API failure / cancellation interrupted the loop |
 | `error_max_structured_output_retries` | structured output never validated (§11) |
@@ -165,7 +163,7 @@ Result subtypes:
 - In Python, `total_cost_usd` and `usage` are optional and can be `None` on error paths —
   guard before formatting.
 - To detect model refusals, check `stop_reason === "refusal"`.
-- Hooks may not fire when the session ends via `max_turns` — don't put must-run cleanup only
+- Hooks may not fire on interruption — don't put must-run cleanup only
   in a `Stop` hook.
 
 ---
@@ -446,7 +444,6 @@ agents: {
     disallowedTools: ["Agent"],            // prevent nested spawning
     model: "sonnet",                       // per-agent model override
     effort: "high",
-    maxTurns: 25,
     background: false,
     permissionMode: "dontAsk",             // ignored if parent mode is bypass/acceptEdits/auto
   },
@@ -496,7 +493,7 @@ Behavior:
   filesystem.
 - Capture `session_id` from the `init` system message (TS: direct field; Python: inside
   `SystemMessage.data`) or from `ResultMessage.session_id` (present on success *and* error —
-  so you can resume after `error_max_turns` with a higher limit).
+  so you can resume after `error_max_budget_usd` with a higher limit).
 - TS-only: `persistSession: false` keeps a session memory-only (Python always writes disk).
 - Cross-host resume: ship the JSONL to the same path + cwd on the new host, or configure a
   `SessionStore` adapter (S3/Redis/Postgres reference impls) — note the store is a **mirror**
@@ -593,9 +590,8 @@ For a coding agent, use the preset (+ `append` for harness-specific rules). Also
 - Per-session accounting on every `ResultMessage`: `total_cost_usd`, `usage`
   (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
   `cache_read_input_tokens`), `num_turns`, per-model breakdown in `model_usage`.
-- Circuit breakers: `maxTurns`, `maxBudgetUsd`, `effort` (low/medium/high/xhigh/max —
-  xhigh recommended for coding on Fable 5 / Opus 4.7+ / Sonnet 5), per-subagent `maxTurns`
-  and `effort`.
+- Circuit breakers: `maxBudgetUsd`, `effort` (low/medium/high/xhigh/max —
+  xhigh recommended for coding on Fable 5 / Opus 4.7+ / Sonnet 5).
 - **There is no top-level wall-clock session timeout** and no per-subagent deadline —
   enforce deadlines yourself (kill the query via `AbortController` / `close()`, or the
   `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` stall watchdog for background subagents only).
@@ -678,7 +674,7 @@ Error handling
 20. Messages can arrive after `ResultMessage`; drain the stream, don't `break`.
 21. Uncaught exceptions in custom tool handlers kill the whole query — return `isError: true`.
 22. TS streaming: generator errors surface as "process aborted by user"; Python: silent stall.
-23. Hooks may not fire on `max_turns` termination.
+23. Hooks may not fire on interruption.
 24. Python `total_cost_usd`/`usage` can be `None` on error paths.
 
 Misc
@@ -765,7 +761,6 @@ async function runCodingTask(worktree: string, taskPrompt: string) {
       },
 
       // Agent limits; the Conductor task definition owns runtime deadlines
-      maxTurns: 50,
       maxBudgetUsd: 50.0,
 
       // Machine-readable result — no output parsing
@@ -783,7 +778,7 @@ async function runCodingTask(worktree: string, taskPrompt: string) {
         if (message.subtype === "success" && message.structured_output) {
           return { ok: true, result: TaskResult.parse(message.structured_output), cost, sessionId };
         }
-        // error_max_turns / error_max_budget_usd: resume `sessionId` from the SAME cwd
+        // error_max_budget_usd: resume `sessionId` from the SAME cwd
         // with raised limits instead of restarting from scratch.
         return { ok: false, reason: message.subtype, cost, sessionId };
       }
@@ -798,7 +793,7 @@ async function runCodingTask(worktree: string, taskPrompt: string) {
 
 Design notes for the harness:
 
-- **Retry = resume.** On `error_max_turns`/`error_max_budget_usd`, resume `sessionId` from
+- **Retry = resume.** On `error_max_budget_usd`, resume `sessionId` from
   the same worktree with higher limits — the agent keeps everything it already learned.
   Because sessions key on cwd, keep the worktree alive across retries or the resume will
   silently start fresh (gotcha #9).

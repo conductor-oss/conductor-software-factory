@@ -7,6 +7,7 @@ markdown_extensions:
 nav:
   - Overview: index.md
   - Quickstart: quickstart.md
+  - Setup and Docker: SETUP.md
   - Run the factory:
       - Worker setup: workers.md
       - Models and profiles: model-profiles.md

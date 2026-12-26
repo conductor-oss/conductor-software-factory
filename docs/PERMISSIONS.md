@@ -1,5 +1,49 @@
 # Permissions: what the agents need and are not allowed
 
+## Network access during an agent session
+
+Build, Product, QA, Review, Deploy and Chore use the same session entry point. Claude shell
+sessions get the [development hosts](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/allowed_domains.py), stack hosts and
+run grants by default. An explicit empty domain list disables outbound hosts in the Claude sandbox. A read-only
+planner or reviewer with no shell keeps those tool restrictions.
+
+When Claude reports a blocked outbound DNS name, the worker closes the blocked session,
+records a network request on the run board and waits for the decision. Check **Waiting for
+approval** on the run page. A grant resumes the transcript with its remaining turns and
+budget. A denial ends the attempt. Never approve a hostname you do not recognize.
+An allowed site that fails DNS, authentication or TLS needs diagnosis on the worker.
+A network grant cannot fix a missing credential or authorize a forbidden command.
+
+The Gradle wrapper uses Java networking. For JVM projects the worker uses the JDK to build
+a cached adapter that lets Java use Claude's authenticated loopback proxy. The proxy still
+enforces the domain list. Codex uses its native workspace network setting. Antigravity uses
+the existing network relay. Neither emits Claude's sandbox events.
+
+
+## When a command needs help
+
+The worker checks its own Docker connection before running daemon commands through the
+session relay. If the connection fails, look for **Docker daemon** on the run board. Check
+`docker info` as the worker user with the same Docker context. Restore the connection and
+leave the request open. The worker detects recovery and runs the waiting command once.
+A grant while Docker is still down ends the attempt with a blocker. Client commands such
+as `docker --version` and `docker compose config` do not require a running daemon.
+
+A missing wrapped test runner requests its executable automatically. For other tools,
+run `require-tool NAME` from an agent shell. Install the executable on the worker's PATH
+or use the normal tool approval flow. The worker checks for it before continuing. A
+project-local wrapper such as `./gradlew` belongs to the repository.
+
+Claude and Antigravity file tools request permission before writing protected agent
+settings. A write outside the checkout or into Git metadata stays forbidden. Shell
+commands and Codex use their own sandbox controls. A grant cannot expand a task's scope.
+
+Run `make prove-session-network` for paid Claude checks on a temporary board. To exercise
+Build, Product, QA, Deploy, item review and read-only PR review tasks on a running local
+worker with Docker, set `WORKER_DOMAIN` and run `make prove-session-roles` on that host.
+This paid evaluation creates an inline Conductor workflow and checks files in disposable
+worktrees. It does not publish a branch or deploy a service.
+
 ## The rule
 
 When an agent is refused something it needs and the swarm cannot get there within what it is allowed,

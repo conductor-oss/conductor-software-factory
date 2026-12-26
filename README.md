@@ -44,6 +44,13 @@ git clone https://github.com/conductor-oss/conductor-software-factory.git
 cd conductor-software-factory
 ```
 
+Check your terminal before starting the factory. See the [setup guide](SETUP.md) for PATH,
+Java, project tools and Docker troubleshooting. Use `./doctor.sh --docker` for container projects.
+
+```bash
+./doctor.sh
+```
+
 ### 2. Verify the stack
 
 In the repository root, run the launcher and leave that terminal open.

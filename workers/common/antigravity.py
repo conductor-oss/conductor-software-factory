@@ -134,7 +134,7 @@ async def sandbox_available(env: dict, local_model_name: str = "", local_host: s
     return _SANDBOX["host"]
 
 
-def make_guard(worktree: str, write: bool, granted_roots: list[str] | None, denials: list, *, measure_only=False):
+def make_guard(worktree: str, write: bool, granted_roots: list[str] | None, denials: list, *, measure_only=False, readiness=None, write_roots=None):
     """The policy handler for the file tools: a write the harness allows, else a recorded denial (which the run can
     turn into a permission request)."""
     def guard(call, reason=None):
@@ -148,6 +148,17 @@ def make_guard(worktree: str, write: bool, granted_roots: list[str] | None, deni
             return write and not reason
         path = tool_path(call)
         ok = write and write_allowed(path, worktree, granted_roots)
+        target = os.path.realpath(os.path.join(worktree, path or ""))
+        if ok and write_roots:
+            ok = any(target == root or target.startswith(root + os.sep)
+                     for root in (os.path.realpath(os.path.join(worktree, r)) for r in write_roots))
+        if ok and readiness:
+            try:
+                readiness.authorize_write(target)
+                ok = target == os.path.realpath(os.path.join(worktree, path))
+            except (RuntimeError, PermissionError) as exc:
+                denials.append({"tool": call.name, "path": path, "reason": str(exc)})
+                return False
         if not ok:
             denials.append({"tool": str(getattr(call, "name", "")), "path": path,
                             "reason": "outside the tree, in .git, or a read-only session"})
@@ -226,7 +237,8 @@ def command_receipts(on_command):
 
 
 def _config(*, worktree, model, effort, write, output_schema, conversation_id, resumed, granted_roots, web,
-            skill_dirs, budget_tokens, env, denials, sandboxed, response_only=False, planning=False, local=False, host=None):
+            skill_dirs, budget_tokens, env, denials, sandboxed, response_only=False, planning=False, local=False, host=None,
+            readiness=None, write_roots=None):
     from google.antigravity import BuiltinTools, CapabilitiesConfig, LocalAgentConfig, LocalOpenAIAgentConfig, types
     from google.antigravity.hooks import policy
     off = [BuiltinTools.RUN_WORKFLOW, BuiltinTools.SCHEDULE, BuiltinTools.INVOKE_SUBAGENT,
@@ -241,7 +253,12 @@ def _config(*, worktree, model, effort, write, output_schema, conversation_id, r
     if response_only:
         off = [tool for tool in BuiltinTools if tool != BuiltinTools.FINISH]
 
-    guard = make_guard(worktree, write, granted_roots, denials, measure_only=env.get("CSF_MEASURE_ONLY") == "1")
+    check = make_guard(worktree, write, granted_roots, denials, readiness=readiness, write_roots=write_roots,
+                       measure_only=env.get("CSF_MEASURE_ONLY") == "1")
+
+    async def guard(call, reason=None):
+        return await asyncio.to_thread(check, call, reason)
+
     policies = [policy.ask_user("create_file", handler=guard), policy.ask_user("edit_file", handler=guard)]
     policies.append(policy.ask_user("run_command", handler=guard) if write and sandboxed and not planning else policy.deny("run_command"))
     policies.append(policy.allow("*"))
@@ -280,7 +297,7 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
                                 resume_session_id: str | None = None, on_turn=None, extra_env: dict | None = None,
                                 max_budget_usd: float | None = None, granted_roots: list[str] | None = None,
                                 web: bool = False, skill_dirs: list[str] | None = None,
-                                response_only: bool = False, planning: bool = False, on_command=None,
+                                response_only: bool = False, planning: bool = False, on_command=None, readiness=None, write_roots=None,
                                 endpoint: str | None = None, host: str | None = None) -> dict[str, Any]:
     """One Antigravity session in ``worktree`` to completion; the uniform result dict. ``endpoint="local"`` runs
     ``model`` at the local model server ``host`` names (common/local_model.py): no Google credential is needed or
@@ -332,7 +349,8 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
             lambda: _config(worktree=worktree, model=model, effort=effort, write=write, output_schema=output_schema,
                             conversation_id=session_id, resumed=bool(resume_session_id), granted_roots=granted_roots,
                             web=web, skill_dirs=skill_dirs, budget_tokens=budget_tokens, env=env, denials=denials,
-                            sandboxed=sandboxed, response_only=response_only, planning=planning, local=local, host=host))
+                            sandboxed=sandboxed, response_only=response_only, planning=planning, local=local, host=host,
+                            readiness=readiness, write_roots=write_roots))
         if on_command or turn_history.recorder():
             config.hooks.extend(command_receipts(on_command))
         async with Agent(config) as agent:

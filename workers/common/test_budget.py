@@ -126,6 +126,10 @@ if os.environ.get("CSF_MEASURE_ONLY") == "1" and acceptance_command(root, [tool,
     sys.stderr.write(__RESERVED__ + "\n")
     sys.exit(2)
 real = real_tool(tool)
+if not real and os.environ.get("DOCKER_BY_HARNESS") == "1" and tool != "gradlew":
+    # Ask only for the executable. Its arguments stay here and run under the original sandbox.
+    subprocess.run([os.path.join(here, "require-tool"), tool], check=False)
+    real = real_tool(tool)
 if not real:
     sys.stderr.write(f"{tool}: not found on PATH\n")
     sys.exit(127)

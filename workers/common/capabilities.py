@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 
 from . import allowed_domains, git, permissions, stacks
 from .worker_policy import policy
@@ -33,6 +34,8 @@ def session(inputs, work):
         return set(value) | set(grants.get(key) or [])
     hosts = collect("allowedDomains")
     # A task-specific list can be narrower than the default. Public work never inherits private endpoints.
+    if inputs.get("allowedDomains") == []:
+        return [], sorted(collect("writableRoots"))
     if not inputs.get("allowedDomains"):
         hosts.update(allowed_domains.DEFAULT_ALLOWED_DOMAINS)
         hosts.update(stacks.hosts(stacks.chosen(work)))
@@ -111,3 +114,84 @@ def violations(content):
             if match:
                 detail = match[2] if match[1] == "network-outbound" else ""
                 yield f"Sandbox denied {match[1]} {detail or ''}".strip()[:240]
+
+
+def denied_host(denial):
+    # Only a concrete DNS name from an outbound sandbox event is requestable.
+    match = re.fullmatch(r"Sandbox denied network-outbound ([a-zA-Z0-9.-]+)(?::[0-9]+)?", denial)
+    if match:
+        host = match[1].lower().rstrip(".")
+        if len(host) <= 253 and "." in host and host.split(".")[-1].isalpha() and all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in host.split(".")):
+            return host
+
+
+async def request_network(run, work, host, on_turn, ended):
+    import asyncio
+    rid = permissions.request_id("network", host)
+    request = {"kind": "network", "target": host, "why": "The agent sandbox blocked an outbound connection."}
+    await asyncio.to_thread(permissions.submit, run, 0, [request], workdir=work,
+                            repo_key=os.path.realpath(work), by="agent:sandbox")
+    while True:
+        decision = (await asyncio.to_thread(permissions.decisions, run)).get(rid)
+        if decision:
+            return decision["decision"] == "grant"
+        if ended and await asyncio.to_thread(ended):
+            return False
+        if on_turn:
+            on_turn({"status": "IN_PROGRESS", "progress": f"Waiting for network permission to {host}"})
+        await asyncio.sleep(2)
+
+
+class Readiness:
+    """Bind a session's requests to its worker-owned run. A grant alone cannot start a service."""
+
+    def __init__(self, run, work, marker):
+        self.run, self.work, self.marker = run, os.path.realpath(work), marker
+        self.closed = threading.Event()
+        self.blocked = ""
+        self.lock = threading.Lock()
+
+    def require(self, name, base, daemon=False):
+        from . import docker_relay, tools
+        if not isinstance(name, str) or not tools.installable(name):
+            raise ValueError("Expected one executable name")
+        if not tools.on_path(name):
+            self._wait("tool", name, "Executable missing on the worker PATH.", base)
+        if daemon and not docker_relay.host_status()[0]:
+            self._wait("decision", "Docker daemon", "Restore Docker access for the worker. "
+                       "The worker will check docker info again before continuing.", base)
+
+    def authorize_write(self, path):
+        rule = permissions.policy("write", path, self.work)
+        if rule:
+            if rule[0] == "deny":
+                raise PermissionError(rule[1])
+            return
+        self._wait("write", os.path.relpath(path, self.work), "Change agent settings in this checkout.", None)
+
+    def _wait(self, kind, target, why, base):
+        from . import docker_relay, tools
+        if not self.run:
+            raise RuntimeError(why)
+        rid = permissions.request_id(kind, target)
+        with self.lock:
+            if rid not in permissions.requests(self.run):
+                permissions.submit(self.run, 0, [dict(kind=kind, target=target, why=why)],
+                                   workdir=self.work, repo_key=self.work, by="agent:runtime")
+        while not self.closed.is_set() and not (base and os.path.isfile(base + ".cancel")):
+            decision = permissions.decisions(self.run).get(rid, {}).get("decision")
+            if kind == "write" and decision == "grant":
+                return
+            if decision == "grant" and kind == "tool":
+                with self.lock:
+                    permissions.install_granted(self.run)
+            if decision != "deny" and kind != "write" and (
+                    tools.on_path(target) if kind == "tool" else docker_relay.host_status()[0]):
+                permissions.answer(self.run, rid, by="harness:runtime", note=f"{target} is available now")
+                return
+            if decision:
+                self.blocked = f"{target}: " + ("permission denied" if decision == "deny" else "still unavailable on worker")
+                raise PermissionError(self.blocked)
+            self.closed.wait(2)
+        raise RuntimeError("The session stopped waiting")

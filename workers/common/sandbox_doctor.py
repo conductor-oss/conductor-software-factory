@@ -30,7 +30,7 @@ PROBES: dict[str, list[tuple[str, str, str]]] = {
                ("uv", "", "uv cache dir; uv venv --clear --quiet .cc-cache/tmp/doctor-venv")],
     "rust": [("cargo", "Cargo.toml", "echo $CARGO_HOME; cargo fetch --quiet; cargo build --quiet")],
     "jvm": [("mvn", "pom.xml", "mvn -q -B help:evaluate -Dexpression=settings.localRepository -DforceStdout; mvn -q -B -o validate"),
-            ("gradle", "build.gradle", "echo $GRADLE_USER_HOME; gradle --offline -q help")],
+            ("gradle", "build.gradle", '(cd "$GRADLE_USER_HOME/caches" && pwd -P); gradle --offline -q help')],
     "dotnet": [("dotnet", "", "dotnet nuget locals all --list")],
     "ruby": [("bundle", "Gemfile", "bundle config get path; bundle install --quiet")],
     "flutter": [("flutter", "pubspec.yaml", "flutter --version >/dev/null; flutter pub get >/dev/null")],
@@ -142,7 +142,7 @@ def ensure(tree: str, run: str = "") -> dict | None:
     from common import check_execution, coding_agent, stacks
     try:
         packs = stacks.chosen(tree) or stacks.detect(tree)
-        env = check_execution.inherited_environment(coding_agent._tool_cache_env(tree))
+        env = check_execution.inherited_environment(coding_agent._tool_cache_env(tree, sandbox=True))
     except Exception:  # noqa: BLE001 - a tree the harness cannot read is reported by the session itself
         return None
     sig = signature(packs, env)

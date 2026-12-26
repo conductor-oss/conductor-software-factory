@@ -157,14 +157,22 @@ verify-learning-wiring: $(DEPS) ## Check learning receipt inputs on the configur
 	@source scripts/conductor_env.sh && load_harness_environment .env && \
 	  PYTHONPATH=workers $(PY) scripts/verify_learning_wiring.py
 
-release-check: ci prove-learnings ## Run CI and the paid behavioral evals before a production release
+.PHONY: prove-session-network
+prove-session-network: $(DEPS) ## Exercise network, protected writes, tool recovery and Docker denial (paid)
+	@PYTHONPATH=workers $(PY) scripts/prove_session_network.py
+
+.PHONY: prove-session-roles
+prove-session-roles: $(DEPS) ## Exercise six roles on a running local WORKER_DOMAIN with Docker (paid)
+	@PYTHONPATH=workers $(PY) scripts/prove_session_roles.py
+
+release-check: ci prove-learnings prove-session-network ## Run CI and the paid behavioral evals before a production release
 
 validate: ## Validate workflow and task-definition JSON
 	@jq empty workers/workflows/*.json workers/workflows/taskdefs/*.json
 
 lint: $(DEPS) ## Compile Python and check shell syntax
 	@$(PY) -m compileall -q console workers
-	@for script in run.sh start_*sh workers/register.sh workers/run_workers.sh; do bash -n "$$script" || exit 1; done
+	@for script in run.sh doctor.sh start_*sh workers/register.sh workers/run_workers.sh; do bash -n "$$script" || exit 1; done
 
 test: $(DEPS) ## Run unit tests (console + workers)
 	@$(PY) -m pytest console/tests workers/tests -q

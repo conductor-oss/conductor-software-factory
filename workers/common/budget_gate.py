@@ -1,6 +1,6 @@
 """Aggregate per-run spend gate (roadmap H5, Phase 0).
 
-The existing caps (`maxTurns`, `maxBudgetUsd`) are **per-agent**. A swarm multiplies agents by
+The spend cap (`maxBudgetUsd`) is **per-agent**. A swarm multiplies agents by
 reviewers over days, so a run needs an **aggregate** ceiling it cannot exceed. This module:
 
   * records each agent's real-cost spend as a lock-free, append-only fact on the shared

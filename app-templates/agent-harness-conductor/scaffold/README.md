@@ -7,7 +7,11 @@ An agent built as Conductor workflows. `workflows/agent_harness.json` is the loo
 2. **Think**: `LLM_CHAT_COMPLETE` with the conversation and the tools.
 3. **Act**: every tool call the model made runs side by side in a `FORK_JOIN_DYNAMIC`: a worker tool as its task,
    an MCP tool as `CALL_MCP_TOOL`, an http tool as an `HTTP` task.
-4. **Observe**: the results join the conversation; the loop goes on until the model answers or `maxTurns`.
+4. **Observe**: the results join the conversation. The loop continues until the model answers or spends its token budget.
+
+`tokenBudget` defaults to 100,000 input and output tokens combined. After each response the harness
+adds the provider's `tokenUsed` to `tokensUsed`. A response can cross the budget. The harness then
+starts no new tools or model calls. Check `budgetStatus` for `exhausted` or `usage_missing`.
 
 Business rules are decision tables in `rules/` (the `evaluate_rules` worker).
 

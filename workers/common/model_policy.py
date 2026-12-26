@@ -257,7 +257,6 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
         except json.JSONDecodeError as exc: raise ModelPolicyError(f"invalid modelOverrides: {exc}") from exc
     _validate_roles(overrides)
     resolved["roles"] = _merge(resolved["roles"], overrides)
-    global_turns = inputs.get("maxTurns")
     global_budget = inputs.get("maxBudgetUsd")
     roles = {}
     warnings = []
@@ -273,8 +272,7 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
                 agent = ALIASES[agent]
             model = str(tier.get("model") or "")
             _validate_backend(agent, model, tier.get("endpoint"), tier.get("host"))
-            if global_turns not in (None, ""):
-                tier["maxTurns"] = min(int(global_turns), int(tier.get("maxTurns") or global_turns))
+            tier.pop("maxTurns", None)  # Ignore legacy profiles and workflow snapshots.
             if global_budget not in (None, ""):
                 tier["maxBudgetUsd"] = min(float(global_budget), float(tier.get("maxBudgetUsd") or global_budget))
             tier["agent"], tier["model"] = agent, model
@@ -351,11 +349,9 @@ def select_role_tier(inputs: dict, *, role: str, worktree: str | None = None) ->
     if not agent:
         raise ModelPolicyError(f"model resolution has no backend for role {role!r}")
     tier["agent"], tier["model"] = agent, model
-    for field, caster in (("maxTurns", int), ("maxBudgetUsd", float)):
-        explicit = inputs.get(field)
-        policy_limit = tier.get(field)
-        if explicit not in (None, "") and policy_limit not in (None, ""):
-            tier[field] = min(caster(explicit), caster(policy_limit))
-        elif explicit not in (None, ""):
-            tier[field] = caster(explicit)
+    tier.pop("maxTurns", None)
+    explicit = inputs.get("maxBudgetUsd")
+    if explicit not in (None, ""):
+        limit = tier.get("maxBudgetUsd")
+        tier["maxBudgetUsd"] = float(explicit) if limit in (None, "") else min(float(explicit), float(limit))
     return tier, resolution

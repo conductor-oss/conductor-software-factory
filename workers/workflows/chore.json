@@ -35,6 +35,7 @@
     "plan": "${prepare.output.plan}",
     "outcome": "${workflow.variables.result.outcome}",
     "summary": "${workflow.variables.result.summary}",
+    "verificationStatus": "${workflow.variables.result.verificationStatus}",
     "exitCode": "${workflow.variables.result.exitCode}",
     "seconds": "${workflow.variables.result.seconds}",
     "agents": "${workflow.variables.result.agents}",
@@ -222,7 +223,7 @@
             "type": "INLINE",
             "inputParameters": {
               "evaluatorType": "graaljs",
-              "expression": "(function(){return {route:'investigate',head:$.lead.head,changed:false,sourceHandoff:{},agents:$.lead.agents+2,outcome:$.first.outcome=='Chore completed' && $.second.outcome=='Chore completed'?'Chore completed':'Chore incomplete',summary:[$.first.summary,$.second.summary].join('\\n\\n')};})()",
+              "expression": "(function(){var checks=[$.first.verificationStatus||'unverified',$.second.verificationStatus||'unverified'];var status=['failed','blocked','unverified','not_run','passed'].find(function(s){return checks.indexOf(s)>=0;});return {verificationStatus:status,route:'investigate',head:$.lead.head,changed:false,sourceHandoff:{},agents:$.lead.agents+2,outcome:$.first.outcome=='Chore completed' && $.second.outcome=='Chore completed'?'Chore completed':'Chore incomplete',summary:[$.first.summary,$.second.summary].join('\\n\\n')};})()",
               "lead": "${work.output}",
               "first": "${investigate_1.output}",
               "second": "${investigate_2.output}"

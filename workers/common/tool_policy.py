@@ -36,7 +36,7 @@ DEFAULT_ALLOWED_TOOLS = [
     "Bash(.cc-cache/bin/*)", "Bash(bash .cc/checks/*)", "Bash(sh .cc/checks/*)", "Bash(./*)",
     # Docker, which the sandbox cannot reach: both are the tree's shims (first on the PATH), and the harness runs the
     # command outside the sandbox (common/docker_relay.py). A real docker would still be refused the socket.
-    "Bash(docker *)", "Bash(with-docker *)",
+    "Bash(docker *)", "Bash(with-docker *)", "Bash(require-tool *)",
     # Drive what was built the way the request says a user will (a database or HTTP client), and the
     # small glue a readiness loop needs.
     "Bash(psql *)", "Bash(curl *)", "Bash(sleep *)", "Bash(echo *)", "Bash(command -v *)", "Bash(which *)",

@@ -15,9 +15,9 @@ UNATTENDED worker:
     fleet of workers shares one prompt-cache entry (doc §12).
   * ``setting_sources`` pinned + auto-memory disabled for reproducibility (doc §10).
   * optional forced JSON via ``output_format`` (doc §11).
-  * circuit breakers (``max_turns`` / ``max_budget_usd``); runtime deadlines are
+  * spend control (``max_budget_usd``); runtime deadlines are
     owned exclusively by the Conductor task definition.
-  * retry == resume: on ``error_max_turns`` / ``error_max_budget_usd`` the caller
+  * retry == resume: on ``error_max_budget_usd`` the caller
     resumes ``session_id`` from the SAME ``cwd`` with raised limits (doc §17).
 
 ``run_coding_agent`` returns a uniform dict:
@@ -264,7 +264,7 @@ def java_tmpdir(options: str, folder: str) -> str:
     return " ".join([*kept, f"-Djava.io.tmpdir={folder}"])
 
 
-def _tool_cache_env(worktree_abs: str) -> dict[str, str]:
+def _tool_cache_env(worktree_abs: str, *, sandbox=False) -> dict[str, str]:
     """Build caches the sandboxed Bash can write. The OS sandbox allows writes only inside the worktree,
     so Go's default build cache (~/Library/Caches/go-build) made every `go build/vet/test` fail with
     'operation not permitted' and implementers shipped Go code they could never compile (run R069).
@@ -307,7 +307,7 @@ def _tool_cache_env(worktree_abs: str) -> dict[str, str]:
             "npm_config_cache": os.path.join(cache, "npm"), "PIP_CACHE_DIR": os.path.join(cache, "pip"),
             "PYTHONDONTWRITEBYTECODE": "1", "CI": "1",
             "MAVEN_OPTS": jvm_profile.maven_options(worktree_abs),
-            "GRADLE_USER_HOME": jvm_profile.gradle_home(worktree_abs) if {"jvm", "android", "flutter", "react-native"} & set(packs) else os.path.join(cache, "gradle"),
+            "GRADLE_USER_HOME": jvm_profile.gradle_home(worktree_abs, sandbox=sandbox) if {"jvm", "android", "flutter", "react-native"} & set(packs) else os.path.join(cache, "gradle"),
             # A JVM on macOS takes its temporary folder from the OS (/var/folders/.../T), not from TMPDIR, and the
             # sandbox refuses writes there: a tester's own copy of a Spring Boot app could not make Tomcat's work
             # folder and exited 69 (QA run R056, 2026-12-04). Every JVM the session starts uses the tree's.
@@ -327,7 +327,7 @@ def _session_tool_env(worktree_abs: str, feedback, write: bool = True, measure_o
     first on a Claude session's PATH: its `docker` was the real one, refused the socket (live proof, 2026-11-30), and
     the test-runner and npm wrappers (common/test_budget.py) never ran in a Claude session. Codex builds its
     environment with inherited_environment and always had them."""
-    tools = {**_tool_cache_env(worktree_abs), **_docker_ask(feedback)} if write else {}
+    tools = {**_tool_cache_env(worktree_abs, sandbox=True), **_docker_ask(feedback)} if write else {}
     if measure_only:
         tools["CSF_MEASURE_ONLY"] = "1"
     # Restrict agent searches only. Measurement also uses _tool_cache_env.
@@ -415,7 +415,7 @@ def long_sleep(command: str) -> float:
     return worst if worst > MAX_SLEEP_S else 0.0
 
 
-def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None, *, measure_only=False) -> sdk.HookMatcher:
+def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None, *, measure_only=False, readiness=None) -> sdk.HookMatcher:
     """Guard Bash commands and deny Write/Edit escaping the worktree.
 
     This is the inner-layer guard the doc calls the only check that runs on EVERY
@@ -445,22 +445,24 @@ def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None, *, 
                         "permissionDecisionReason": refused,
                     }
                 }
-            path = tool_input.get("file_path")
+            path = tool_input.get("file_path") or tool_input.get("notebook_path")
             if path:
                 target = os.path.realpath(path if os.path.isabs(path)
                                           else os.path.join(root, path))
-                if target != root and not target.startswith(root + os.sep):
+                from . import permissions
+                rule = permissions.policy("write", target, root)
+                if rule and rule[0] == "deny":
                     return {
                         "hookSpecificOutput": {
                             "hookEventName": "PreToolUse",
                             "permissionDecision": "deny",
                             "permissionDecisionReason": (
-                                f"Write to {target} escapes the worktree {root}; "
+                                f"Write to {target} refused ({rule[1]}). "
                                 "stay inside your working directory."
                             ),
                         }
                     }
-                if allowed and not any(target == base or target.startswith(base + os.sep)
+                if write_roots and not any(target == base or target.startswith(base + os.sep)
                                        for base in allowed):
                     return {
                         "hookSpecificOutput": {
@@ -472,6 +474,15 @@ def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None, *, 
                             ),
                         }
                     }
+                if rule is None:
+                    if not readiness:
+                        raise PermissionError("An approver must authorize changes to agent settings")
+                    await asyncio.to_thread(readiness.authorize_write, target)
+                    if os.path.realpath(path if os.path.isabs(path) else os.path.join(root, path)) != target:
+                        raise PermissionError("Write target changed during approval")
+        except PermissionError as e:
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": str(e)}}
         except Exception as e:  # noqa: BLE001 — a hook must never crash the agent
             log.warning("worktree guard error (denying): %s", e)
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -541,7 +552,7 @@ def _summarize_tool(block: sdk.ToolUseBlock) -> str:
 
 
 async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
-                 on_turn=None) -> dict[str, Any]:
+                 on_turn=None, *, pause_network=False) -> dict[str, Any]:
     """Iterate the query to completion, collecting turns, denials and the result.
 
     Drains the stream fully rather than breaking on ResultMessage — trailing system
@@ -561,6 +572,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
     structured_attempts: list[dict[str, Any]] = []
     turn = 0
 
+    bash_calls = set()
     trace_calls = {}
     stream_error: str | None = None
     # A session ends when it has handed in its result: once the StructuredOutput tool accepted the agent's answer,
@@ -580,6 +592,8 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 tool_blocks = [b for b in blocks if isinstance(b, sdk.ToolUseBlock)]
                 turn_history.event(turn)
                 for b in tool_blocks:
+                    if b.name == "Bash":
+                        bash_calls.add(b.id)
                     if turn_history.recorder():
                         path = b.input.get("file_path") if b.name in {"Read", "Edit", "Write"} and isinstance(b.input, dict) else ""
                         turn_history.event(turn, b.name, "started", call_id=b.id, path=path)
@@ -627,10 +641,13 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 result = msg
             elif isinstance(msg, getattr(sdk, "UserMessage", ())):
                 for b in (msg.content if isinstance(msg.content, list) else []):
-                    from .capabilities import violations
+                    from .capabilities import violations, denied_host
                     for denial in violations(getattr(b, "content", "")):
                         if denial not in denials:
                             denials.append(denial)
+                        if pause_network and getattr(b, "tool_use_id", "") in bash_calls:
+                            if host := denied_host(denial):
+                                done["blocked"] = host
                     receipt = trace_calls.pop(getattr(b, "tool_use_id", ""), None)
                     if receipt:
                         turn_history.event(*receipt, "failed" if getattr(b, "is_error", False) else "completed", call_id=b.tool_use_id)
@@ -638,7 +655,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                             and "successfully" in str(getattr(b, "content", ""))):
                         done["payload"], done["at"] = done.get("candidate"), time.monotonic()
     except Exception as e:  # noqa: BLE001
-        # SDK doc gotcha #19: on an error result (error_max_turns / error_max_budget_usd)
+        # SDK doc gotcha #19: on an error result (error_max_budget_usd)
         # the CLI exits nonzero and the stream raises AFTER yielding the ResultMessage —
         # as a bare Exception("Claude Code returned an error result: ..."), not a
         # ClaudeSDKError (see _internal/query.py receive_messages). Keep everything we
@@ -669,7 +686,8 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 "turn_log": turn_log + ["ended by the harness: the result was handed in; the session was not waited on"],
                 "error": None}
     if result is None:
-        return {"ok": False, "status": "no_result", "result": "", "structured": None,
+        return {"ok": False, "status": "network_blocked" if done.get("blocked") else "no_result",
+                "blockedHost": done.get("blocked"), "result": "", "structured": None,
                 "structured_attempts": structured_attempts,
                 "session_id": session_id, "num_turns": turn, "turns": turns, **metered,
                 "denials": denials, "denied_writes": [], "turn_log": turn_log,
@@ -712,13 +730,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
     }
 
 
-async def _hand_in_after_turn_limit(first: dict, options, on_turn=None) -> dict:
-    """A session that runs out of turns still hands in its result: the same session is resumed for a few turns
-    to answer from what it knows. A failed task retried from scratch repeated the same investigation and ran out
-    again, three times (run R074's round review, $4.8 for nothing)."""
-    import dataclasses as _dc
-    more = await _drive(HAND_IN_PROMPT, _dc.replace(options, resume=first["session_id"], max_turns=HAND_IN_TURNS),
-                        on_turn=on_turn)
+def _combine_sessions(first, more, note):
     cost = (first.get("cost_usd") or 0.0) + (more.get("cost_usd") or 0.0)
     merged = {}
     for part in (first, more):
@@ -728,23 +740,15 @@ async def _hand_in_after_turn_limit(first: dict, options, on_turn=None) -> dict:
                 entry["basis"] = "estimated"
             for key in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "costUSD"):
                 entry[key] = entry.get(key, 0) + (data.get(key) or 0)
-    if more.get("structured") is None:
-        return {**first, "cost_usd": cost, "model_usage": merged, "tokens": first.get("tokens", 0) + more.get("tokens", 0)}
     return {**more, "cost_usd": cost, "model_usage": merged,
             "num_turns": (first.get("num_turns") or 0) + (more.get("num_turns") or 0),
             "tokens": (first.get("tokens") or 0) + (more.get("tokens") or 0),
             "turns": (first.get("turns") or []) + (more.get("turns") or []),
-            "turn_log": (first.get("turn_log") or []) + ["turn limit reached: resumed to hand in the result"]
+            "turn_log": (first.get("turn_log") or []) + [note]
                         + (more.get("turn_log") or [])}
 
 
 RESULT_GRACE_S = 20.0
-HAND_IN_TURNS = 3
-HAND_IN_PROMPT = ("You have reached your turn limit. Hand in your result NOW with the StructuredOutput tool, from what "
-                  "you know so far: no more reading, commands or edits. Where you did not finish, say so in your answer "
-                  "and hand the rest out (as items, when your answer has items).")
-
-
 async def _until_result(stream, done: dict):
     """The session's messages until it ends, or until ``RESULT_GRACE_S`` after its result was accepted."""
     it = stream.__aiter__()
@@ -759,6 +763,8 @@ async def _until_result(stream, done: dict):
                 log.info("session handed in its result %.0f s ago and is still running: ending it", RESULT_GRACE_S)
                 return
             yield msg
+            if done.get("blocked"):
+                return
     finally:
         aclose = getattr(it, "aclose", None)
         if aclose is not None:
@@ -776,7 +782,7 @@ SESSION_MESSAGE_BUFFER_BYTES = 64 * 1024 * 1024
 SERVE_INTERVAL_S = 2.0
 
 
-async def _serve_docker(worktree: str, session: "asyncio.Future") -> None:
+async def _serve_docker(worktree: str, session: "asyncio.Future", readiness) -> None:
     """Run what the session asks to run with Docker (common/docker_relay.py) while it waits for the answer: every
     session, with a board watcher or without (a verifier, a reviewer, a lead)."""
     from . import docker_relay
@@ -784,7 +790,7 @@ async def _serve_docker(worktree: str, session: "asyncio.Future") -> None:
     while not session.done():
         await asyncio.sleep(SERVE_INTERVAL_S)
         try:
-            await asyncio.to_thread(docker_relay.serve, tree)
+            await asyncio.to_thread(docker_relay.serve, tree, readiness)
         except Exception:  # noqa: BLE001 - the next tick tries again
             log.warning("serving the session's docker requests failed", exc_info=True)
 
@@ -818,21 +824,38 @@ async def run_coding_agent(*args, **kwargs) -> dict:
     an agent started in the background outlives its shell, and a Codex session's `start.sh` held the
     app's ports for the rest of run R067. The session is over, so this is cleanup, not a deadline."""
     marker = check_execution.new_launch_marker()
+    kwargs.pop("max_turns", None)  # Pre-upgrade Python callers may still supply the retired option.
     feedback = kwargs.get("feedback")
     usage_run = kwargs.pop("usage_run", "") or getattr(feedback, "run", "") or ""
     trace_run = await asyncio.to_thread(turn_history.current_run)
-    token = _SESSION_MARKER.set(marker)
     worktree = kwargs.get("worktree") or (args[1] if len(args) > 1 else "")
     endpoint = kwargs.get("endpoint")
     backend_name = _infer_backend(kwargs.get("backend"), kwargs.get("model"), endpoint)
+    # Chore, sizing and architect decisions can enter without the coding_agent task.
+    # Resolve at the last shared boundary. A deliberately empty list stays closed.
+    from . import capabilities
+    inputs = kwargs.pop("session_inputs", {})
+    run = inputs.get("feedbackRunId") or inputs.get("spendRunId") or inputs.get("runId") or usage_run
+    if kwargs.get("allowed_domains") is None:
+        domains, roots = await asyncio.to_thread(capabilities.session, {**inputs, "feedbackRunId": run}, worktree)
+        kwargs["allowed_domains"] = domains
+        kwargs.setdefault("granted_roots", roots)
+        if inputs.get("allowedDomains") != []:
+            kwargs["permission_run"] = run
+    token = _SESSION_MARKER.set(marker)
     with turn_history.session(trace_run, backend_name, worktree), local_model.priced(endpoint, kwargs.get("model")):
-        session = asyncio.ensure_future(_run_session(*args, **kwargs))
+        readiness = capabilities.Readiness(run, worktree, marker)
+        session = asyncio.ensure_future(_run_session(*args, **kwargs, readiness=readiness))
     watchdog = asyncio.ensure_future(_stop_with_run(feedback, session)) \
         if feedback is not None and getattr(feedback, "run", "") else None
     server = asyncio.ensure_future(_serve_requests(feedback, session)) if hasattr(feedback, "serve") else None
-    docker = asyncio.ensure_future(_serve_docker(worktree, session)) if worktree else None
+    docker = asyncio.ensure_future(_serve_docker(worktree, session, readiness)) if worktree else None
     try:
         result = await session
+        if readiness.blocked:
+            result.update(ok=False, status="capability_blocked", error=readiness.blocked, structured=None)
+        result["domainCount"] = len(kwargs["allowed_domains"])
+        result["grantedRootCount"] = len(kwargs.get("granted_roots") or [])
         from common import usage
         await asyncio.to_thread(usage.record, marker, usage_run, backend_name, kwargs.get("model"), result)
         return result
@@ -850,6 +873,7 @@ async def run_coding_agent(*args, **kwargs) -> dict:
             watchdog.cancel()
         if server is not None:
             server.cancel()
+        readiness.closed.set()
         if docker is not None:
             docker.cancel()
         _SESSION_MARKER.reset(token)
@@ -865,7 +889,6 @@ async def _run_session(
     model: str | None = None,
     fallback_model: str | None = None,
     effort: str | None = None,
-    max_turns: int = 50,
     max_budget_usd: float | None = 50.0,
     resume_session_id: str | None = None,
     output_schema: dict | None = None,
@@ -877,6 +900,9 @@ async def _run_session(
     planning: bool = False,
     measure_only: bool = False,
     allowed_domains: list[str] | None = None,
+    permission_run: str = "",
+    permission_ended=None,
+    readiness=None,
     session_store: Any = None,
     on_turn=None,
     include_file_tree: bool = True,
@@ -926,8 +952,7 @@ async def _run_session(
 
     ``sandbox_enabled`` (default True) wraps every Bash command in the OS sandbox
     (Seatbelt on macOS, bubblewrap on Linux): writes confined to the workspace and
-    NO network unless ``allowed_domains`` opens specific hosts (e.g.
-    ["registry.npmjs.org"] for a task that must npm-install). This closes the
+    network restricted to the hosts resolved at session entry. This closes the
     interpreter-escape hole the guard hook can't see — ``python -c`` writing outside
     the tree or opening sockets fails at the OS level, not by convention.
     ``fallback_model`` picks up when the primary model is overloaded.
@@ -1082,6 +1107,9 @@ async def _run_session(
     # cannot be displaced by either.  It prevents agents from burning turns on
     # futile sandbox workarounds such as disabling Gradle's cache-lock listener.
     prompt += VERIFICATION_BOUNDARY + SCOPE_BOUNDARY
+    if not planning and (tools is None or "Bash" in tools):
+        prompt += ("\nFor a missing executable run require-tool NAME once and wait for its result. "
+                   "This requests installation on the worker. Never try to bypass a denial.")
     if measure_only:
         prompt += ("\nMeasurement owns every declared command and fixCommand in .cc/checks.json. "
                    "Read those scripts but never execute them. Use a different, focused development probe if needed.")
@@ -1115,7 +1143,7 @@ async def _run_session(
             on_command=on_command, response_only=tools == [], planning=planning, write=_is_write_surface(tools), effort=effort,
             output_schema=output_schema, resume_session_id=resume_session_id, on_turn=on_turn,
             extra_env=await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, _is_write_surface(tools) and not planning, measure_only),
-            max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, skill_dirs=skill_dirs,
+            max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, skill_dirs=skill_dirs, readiness=readiness, write_roots=write_roots,
             endpoint=endpoint, host=host,
         )
         if feedback is not None:
@@ -1180,10 +1208,9 @@ async def _run_session(
         "tools": tools if tools is not None else DEFAULT_TOOLS,
         "allowed_tools": allowed_tools if allowed_tools is not None else DEFAULT_ALLOWED_TOOLS,
         "disallowed_tools": disallowed_tools if disallowed_tools is not None else DEFAULT_DISALLOWED_TOOLS,
-        "hooks": {"PreToolUse": [_worktree_guard(worktree_abs, write_roots, measure_only=measure_only)],
+        "hooks": {"PreToolUse": [_worktree_guard(worktree_abs, write_roots, measure_only=measure_only, readiness=readiness)],
                   **({"PostToolUse": [_feedback_hook(feedback)], "Stop": [_feedback_stop_hook(feedback)]}
                      if feedback is not None and feedback.active else {})},
-        "max_turns": max_turns,
         "stderr": stderr_lines.append,
         # Claude's own skill listing (and its Skill tool) off: the run's skills are listed in the prompt
         # for every backend and read from their folder (common/skills.py).
@@ -1196,6 +1223,11 @@ async def _run_session(
         # the model cannot run a command unsandboxed (dangerouslyDisableSandbox is
         # refused) and sandboxing does NOT auto-approve Bash — the explicit
         # allowlist above still gates which commands run at all.
+        if "JAVA_TOOL_OPTIONS" in opts["env"] and "Bash" in opts["tools"]:
+            from . import jvm_profile, stacks
+            packs = set(stacks.chosen(worktree_abs) or stacks.detect(worktree_abs))
+            if packs & {"jvm", "android", "flutter", "react-native"} or os.path.isfile(os.path.join(worktree_abs, "gradlew")):
+                opts["env"]["JAVA_TOOL_OPTIONS"] += await asyncio.to_thread(jvm_profile.sandbox_proxy)
         opts["sandbox"] = {
             "enabled": True,
             "autoAllowBashIfSandboxed": False,
@@ -1215,7 +1247,7 @@ async def _run_session(
     if effort:
         opts["effort"] = effort
     # The CLI stops a session at ITS price for the model, and for one it does not know that is a guess: a local
-    # session costs nothing and is given no cap (its turn limit bounds it).
+    # session costs nothing and is given no cap.
     if max_budget_usd is not None and not local:
         opts["max_budget_usd"] = max_budget_usd
     if resume_session_id:
@@ -1247,9 +1279,39 @@ async def _run_session(
     err_base = {"result": "", "structured": None, "num_turns": 0, "turns": [],
                 "tokens": 0, "cost_usd": 0.0, "denials": [], "turn_log": []}
     try:
-        res = await _drive(prompt, options, on_turn=on_turn)
-        if output_schema and res.get("status") == "error_max_turns" and res.get("session_id"):
-            res = await _hand_in_after_turn_limit(res, options, on_turn)
+        res = await _drive(prompt, options, on_turn=on_turn, pause_network=bool(permission_run))
+        # A sandbox's domain list is fixed at launch. Close the denied session before
+        # waiting, then resume the same transcript with only its remaining budget.
+        while res.get("blockedHost"):
+            import dataclasses
+            host = res["blockedHost"]
+            if host in (allowed_domains or []):
+                res["error"] = f"Sandbox refused already permitted host {host}. Check worker networking."
+                return _attach(res)
+            if host in DEFAULT_ALLOWED_DOMAINS:
+                res["error"] = f"Task network policy excludes {host}"
+                return _attach(res)
+            granted = await capabilities.request_network(permission_run, worktree_abs, host, on_turn, permission_ended)
+            if not granted:
+                res["error"] = f"Network permission denied for {host}"
+                return _attach(res)
+            budget = None if local or max_budget_usd is None else max_budget_usd - res["cost_usd"]
+            # Message counts include partial responses. Only accumulated spend limits continuation.
+            if budget is not None and budget <= 0:
+                res["status"] = "error_max_budget_usd"
+                res["error"] = f"Access granted for {host}, but the session exhausted its spending budget"
+                return _attach(res)
+            if not res["session_id"]:
+                res["error"] = f"Access granted for {host}, but the SDK supplied no session ID to resume"
+                return _attach(res)
+            allowed_domains.append(host)
+            options = dataclasses.replace(options, resume=res["session_id"], max_budget_usd=budget,
+                                          sandbox={**options.sandbox, "network": {"allowedDomains": allowed_domains,
+                                                                                  "allowLocalBinding": True}})
+            more = await _drive(f"Network access to {host} was granted. Retry the blocked operation and continue.",
+                                options, on_turn=on_turn, pause_network=True)
+            res = _combine_sessions(res, more, f"Network permission granted for {host}")
+
         if output_schema and res.get("status") == "error_max_structured_output_retries":
             # The agent wrote its answer; the CLI's validator rejected the mangled tool input (the
             # payload as tagged text inside one string, or raw input it could not parse — runs

@@ -13,26 +13,39 @@ def uses_host_profile() -> bool:
     return policy.use_host_credentials and worker_domain.enabled() and not worker_domain.drain_shared()
 
 
-def gradle_home(tree: str) -> str:
+def gradle_home(tree: str, *, sandbox=False) -> str:
     cache = Path(tree).resolve() / ".cc-cache" / "gradle"
-    if not uses_host_profile():
-        return str(cache)
     profile = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle").expanduser().resolve()
     configs = ("gradle.properties", "init.gradle", "init.gradle.kts", "init.d")
-    if not any((profile / name).exists() for name in configs):
-        return str(cache)
+    if not uses_host_profile() or not any((profile / name).exists() for name in configs):
+        configs = ()
+        if not sandbox:
+            return str(cache)
 
     # Gradle reads settings (including plugin credentials) before it evaluates project init hooks.
     # Put its native configuration links outside the checkout; docker build contexts and archives
     # of the project must never contain links to the worker account's credentials.
     key = hashlib.sha256(os.fsencode(str(cache)) + b"\0" + os.fsencode(str(profile))).hexdigest()
+    links = {name: profile / name for name in configs}
+    if sandbox:
+        # Never install scripts through the host profile's init.d symlink. A distinct
+        # home also keeps measurement and device checks on their native JVM settings.
+        init = links.pop("init.d", None)
+        if init and init.is_dir():
+            links.update({f"init.d/{p.name}": p for p in init.iterdir()
+                          if p.name.endswith((".gradle", ".gradle.kts"))})
+        hook = Path(__file__).with_name("sandbox-tests.gradle").resolve()
+        key = hashlib.sha256(repr((key, sorted(links.items()), hook)).encode()).hexdigest()
+        links[f"init.d/csf-{key}.gradle"] = hook
     home = csf_home.home() / "cache" / "gradle-homes" / key
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
-    for name in (*configs, "caches", "daemon", "native", "wrapper", "jdks", "workers", ".tmp",
+    if sandbox:
+        (home / "init.d").mkdir(exist_ok=True)
+    for name in (*links, "caches", "daemon", "native", "wrapper", "jdks", "workers", ".tmp",
                  "notifications", "kotlin-profile", "android"):
-        target = profile / name if name in configs else cache / name
-        if name not in configs:
+        target = links.get(name, cache / name)
+        if name not in links:
             target.mkdir(exist_ok=True)
         link = home / name
         try:
@@ -120,3 +133,30 @@ def java_env(tree: str) -> dict[str, str]:
         return {}
     from .check_execution import JAVA_VERSION_VAR
     return {JAVA_VERSION_VAR: str(need["release"]), "JAVA_HOME": need["home"]}
+
+
+def sandbox_proxy():
+    """Build once outside the checkout. No proxy address or credentials go in the jar or command line."""
+    import shutil
+    import tempfile
+    import zipfile
+    from .exec import run
+
+    source = Path(__file__).with_name("SandboxProxy.java")
+    key = hashlib.sha256(source.read_bytes()).hexdigest()
+    cache = Path(csf_home.cache("jvm"))
+    jar = cache / f"proxy-{key}.jar"
+    if not jar.exists():
+        compiler = shutil.which("javac")
+        if not compiler:
+            return ""
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            if run([compiler, "--release", "8", "-d", tmp, str(source)], check=False).code:
+                return ""
+            staged = Path(tmp) / "proxy.jar"
+            with zipfile.ZipFile(staged, "w") as archive:
+                archive.writestr("META-INF/MANIFEST.MF", "Premain-Class: SandboxProxy\n\n")
+                archive.write(Path(tmp) / "SandboxProxy.class", "SandboxProxy.class")
+            staged.replace(jar)
+    return f' "-javaagent:{jar}"'

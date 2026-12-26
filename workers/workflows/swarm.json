@@ -835,7 +835,6 @@
                   "spendAuthor": "architect",
                   "writableRoots": "${fold.output.writableRoots}",
                   "allowedDomains": "${fold.output.allowedDomains}",
-                  "maxTurns": 25,
                   "reuse": {
                     "kind": "lead-review",
                     "tree": "${measure.output.tree}",

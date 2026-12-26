@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import tool_shims
 
 DIR_REL = os.path.join(".cc-cache", "docker")
-NAMES = ("docker", "with-docker", "with-network")
+NAMES = ("docker", "with-docker", "with-network", "require-tool")
 # Set in an agent session's environment only (common/coding_agent.py), never in the harness's: there the shim asks.
 ASK_ENV = "DOCKER_BY_HARNESS"
 # The file a harness check's failing docker calls are written to (one per check run): shown under the check.
@@ -46,7 +46,7 @@ import json, os, signal, subprocess, sys, time, uuid
 here = os.path.dirname(os.path.realpath(__file__))
 root = os.path.abspath(os.path.join(here, "..", ".."))
 name = os.path.basename(sys.argv[0])
-cmd = sys.argv[1:] if name in ("with-docker", "with-network") else ["docker", *sys.argv[1:]]
+cmd = sys.argv[1:] if name != "docker" else ["docker", *sys.argv[1:]]
 if not cmd:
     print(f"usage: {name} <command> [args...]  (runs it outside the sandbox, in this tree)", file=sys.stderr)
     sys.exit(2)
@@ -59,7 +59,7 @@ if os.environ.get("DOCKER_BY_HARNESS") == "1":
     rid = uuid.uuid4().hex[:16]
     base = os.path.join(folder, rid)
     cwd = os.path.relpath(os.getcwd(), root)
-    req = {"argv": cmd, "cwd": "." if cwd.startswith("..") else cwd, "env": dict(os.environ), "ts": time.time()}
+    req = {"wrapper": name, "argv": cmd, "cwd": "." if cwd.startswith("..") else cwd, "env": dict(os.environ), "ts": time.time()}
     with open(base + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(req, fh)
     os.replace(base + ".tmp", base + ".json")
@@ -97,6 +97,8 @@ if os.environ.get("DOCKER_BY_HARNESS") == "1":
                 print(f"{name}: waiting for the harness to start it ({waited // 5} s)", file=sys.stderr, flush=True)
         time.sleep(0.2)
 
+if name == "require-tool":
+    sys.exit(0 if len(cmd) == 1 and real_tool(cmd[0]) else 127)
 if name in ("with-docker", "with-network"):
     os.execvp(cmd[0], cmd)
 docker = real_tool("docker")
@@ -153,12 +155,23 @@ def _carried(asked: dict, base: dict) -> dict:
     return out
 
 
-def _run(work: str, base: str, req: dict) -> None:
+def _run(work: str, base: str, req: dict, readiness=None) -> None:
     from . import check_execution
     from .coding_agent import _tool_cache_env
     code = 1
     out_path = base + ".out"
     try:
+        wrapper = req.get("wrapper")
+        args = req.get("argv") or []
+        if wrapper == "require-tool":
+            if len(args) != 1 or not readiness:
+                raise ValueError("require-tool needs a worker session and one executable name")
+            readiness.require(args[0], base)
+            _finish(base, 0)
+            return
+        # Client-only operations must work even on a machine without a daemon.
+        if readiness and wrapper in ("docker", "with-docker"):
+            readiness.require("docker", base, daemon=wrapper == "with-docker" or needs_daemon(args[1:]))
         env = check_execution.inherited_environment(_tool_cache_env(work))
         env.pop(ASK_ENV, None)
         env.update(_carried(req.get("env") or {}, env))
@@ -181,12 +194,16 @@ def _run(work: str, base: str, req: dict) -> None:
     except Exception as e:  # noqa: BLE001 - the agent is told why instead of waiting forever
         with open(out_path, "a", encoding="utf-8") as fh:
             fh.write(f"with-docker: the harness could not run it: {e}\n")
+    _finish(base, code)
+
+
+def _finish(base, code):
     with open(base + ".exit.tmp", "w", encoding="utf-8") as fh:
         fh.write(str(code))
     os.replace(base + ".exit.tmp", base + ".exit")
 
 
-def serve(work: str) -> int:
+def serve(work: str, readiness=None) -> int:
     """Start every command this tree's agents asked to run with Docker; how many were started. Called from an agent
     session's poll (common/feedback.serve), so it only reads a folder and hands the work to a pool. Teammates share
     a tree and each session polls it: a request is claimed by renaming it, so it runs once."""
@@ -199,12 +216,16 @@ def serve(work: str) -> int:
     for n in names:
         base = os.path.join(folder, n[:-len(".json")])
         try:
-            os.replace(base + ".json", base + ".claimed")
-            with open(base + ".claimed", encoding="utf-8") as fh:
+            with open(base + ".json", encoding="utf-8") as fh:
                 req = json.load(fh)
+            if not isinstance(req, dict) or not isinstance(req.get("env", {}), dict):
+                continue
+            if readiness and req.get("env", {}).get("CONDUCTOR_LAUNCH_ID") != readiness.marker:
+                continue
+            os.replace(base + ".json", base + ".claimed")
         except (OSError, ValueError):
             continue
-        _POOL.submit(_run, work, base, req)
+        _POOL.submit(_run, work, base, req, readiness)
         started += 1
     return started
 
@@ -258,3 +279,23 @@ ANSWER = ("Docker works on this machine ({detail}). Your sandbox cannot open its
           "needs Docker with `with-docker <command>` (a test that uses Testcontainers, `docker compose up`, a "
           "script) or plain `docker ...`. The harness runs it outside the sandbox, in your tree, and its output "
           "and exit code come back to you.")
+
+
+def needs_daemon(args):
+    """Check engine readiness before dispatch, without replaying a command after a partial failure."""
+    if not args or "--help" in args or "-h" in args:
+        return False
+    if args[0] in {"--version", "-v", "help", "context", "completion", "manifest", "login", "logout"}:
+        return False
+    if args[0] in {"compose", "buildx"}:
+        # Skip option values such as the file name in compose -f <file> config.
+        values = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory",
+                  "--parallel", "--progress", "--ansi", "--builder"}
+        options = iter(args[1:])
+        for word in options:
+            if word in values:
+                next(options, None)
+            elif not word.startswith("-"):
+                return word not in {"config", "convert", "version", "help", "completion"}
+        return False
+    return True
