@@ -18,6 +18,7 @@ import os
 import shutil
 import socket
 import time
+import threading
 from urllib.parse import urlparse
 
 from . import check_execution
@@ -35,19 +36,29 @@ _SCENARIO_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bro
 
 
 def _install_scenario() -> bool:
+    return install_readiness(HOME) and _copy_helper(_SCENARIO_SOURCE, SCENARIO)
+
+
+def install_readiness(directory: str) -> bool:
+    return _copy_helper(os.path.join(os.path.dirname(__file__), "readiness.mjs"),
+                        os.path.join(directory, "readiness.mjs"))
+
+
+def _copy_helper(source: str, destination: str) -> bool:
     try:
-        with open(_SCENARIO_SOURCE, encoding="utf-8") as fh:
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        with open(source, encoding="utf-8") as fh:
             want = fh.read()
         try:
-            with open(SCENARIO, encoding="utf-8") as fh:
+            with open(destination, encoding="utf-8") as fh:
                 if fh.read() == want:
                     return True
         except OSError:
             pass
-        tmp = f"{SCENARIO}.{os.getpid()}.tmp"
+        tmp = f"{destination}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(want)
-        os.replace(tmp, SCENARIO)
+        os.replace(tmp, destination)
         return True
     except OSError:
         return False

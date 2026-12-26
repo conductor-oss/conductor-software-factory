@@ -181,8 +181,8 @@ def with_web(tools, allowed_tools, disallowed_tools):
     taken off the refused list (an empty or missing one means the defaults, which refuse them)."""
     from .tool_policy import DEFAULT_DISALLOWED_TOOLS as _refused
     add = lambda xs: [*xs, *[t for t in WEB_TOOLS if t not in xs]]  # noqa: E731
-    return (add(list(tools)) if tools else None,
-            add(list(allowed_tools)) if allowed_tools else None,
+    return (add(list(DEFAULT_TOOLS if tools is None else tools)),
+            add(list(DEFAULT_ALLOWED_TOOLS if allowed_tools is None else allowed_tools)),
             [t for t in (disallowed_tools if disallowed_tools is not None else _refused) if t not in WEB_TOOLS])
 
 # The tool that starts a sub-agent (Claude Code named it Task before Agent). Off unless a required skill starts
@@ -214,6 +214,9 @@ WORKER_SYSTEM_APPEND = (
 # so keeping the boundary here makes it non-optional across all coding workers.
 VERIFICATION_BOUNDARY = (
     "\n\n## Verification boundary (non-negotiable)\n"
+    "Search the repository only. For browser work use the harness browser service via PLAYWRIGHT_SCENARIO. "
+    "Request a missing tool by its executable name. Report a session restriction as kind sandbox. "
+    "Preserve every acceptance check for the harness even when this session cannot run it. "
     "Run only build/test commands evidenced by the repository. If such a command "
     "fails because this execution sandbox denies networking, sockets, file locks, "
     "or other OS facilities (for example 'Operation not permitted'), that is not "
@@ -318,14 +321,21 @@ def _tool_cache_env(worktree_abs: str) -> dict[str, str]:
             **({check_execution.LAUNCH_MARKER: m} if (m := _SESSION_MARKER.get()) else {})}
 
 
-def _session_tool_env(worktree_abs: str, feedback) -> dict[str, str]:
-    """A Claude session's tool environment, PATH included. The SDK merges ``env`` over the worker's own environment,
+def _session_tool_env(worktree_abs: str, feedback, write: bool = True, measure_only: bool = False) -> dict[str, str]:
+    """An agent session's tool environment, PATH included. The SDK merges ``env`` over the worker's own environment,
     and only check_execution.install_runtime_environment reads CONDUCTOR_PATH_PREPEND, so the tree's bin never came
     first on a Claude session's PATH: its `docker` was the real one, refused the socket (live proof, 2026-11-30), and
     the test-runner and npm wrappers (common/test_budget.py) never ran in a Claude session. Codex builds its
     environment with inherited_environment and always had them."""
-    tools = {**_tool_cache_env(worktree_abs), **_docker_ask(feedback)}
-    return {**tools, "PATH": check_execution.inherited_environment(tools)["PATH"]}
+    tools = {**_tool_cache_env(worktree_abs), **_docker_ask(feedback)} if write else {}
+    if measure_only:
+        tools["CSF_MEASURE_ONLY"] = "1"
+    # Restrict agent searches only. Measurement also uses _tool_cache_env.
+    guard = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_bin")
+    tools["CONDUCTOR_PATH_PREPEND"] = os.pathsep.join(filter(None, [guard, tools.get("CONDUCTOR_PATH_PREPEND")]))
+    from . import capabilities
+    return {**capabilities.agent_environment(worktree_abs), **tools,
+            "PATH": check_execution.inherited_environment(tools)["PATH"]}
 
 
 def _docker_ask(feedback=None) -> dict[str, str]:
@@ -365,8 +375,28 @@ QA_RUN_CUT_SHORT_REFUSAL = ("Refused: `timeout` around `qa-run`. Run it as it is
                           "An external deadline can stop a shared build before the test even starts.")
 
 
-def refused_command(command: str) -> str:
-    """Why a shell command is refused ("" when it is not): a long sleep, or the QA runner started in the background."""
+def refused_command(command: str, *, measure_root: str = "") -> str:
+    """Preflight explicit commands, including an absolute find outside PATH."""
+    import shlex
+    if "find" in command:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        searching = False
+        try:
+            for token in lexer:
+                if token in (";", "&&", "||", "|", "&"):
+                    searching = False
+                elif os.path.basename(token) == "find":
+                    searching = True
+                elif searching and token.startswith("/") and os.path.realpath(token) == "/":
+                    return "Refused filesystem-wide find. Search the repository instead."
+        except ValueError:
+            return "Cannot parse the search command. Use an explicit repository path."
+
+    if measure_root:
+        from . import test_budget
+        if test_budget.reserved_invocation(measure_root, command):
+            return test_budget.RESERVED
     waited = long_sleep(command)
     if waited:
         return SLEEP_REFUSAL.format(seconds=waited)
@@ -385,11 +415,11 @@ def long_sleep(command: str) -> float:
     return worst if worst > MAX_SLEEP_S else 0.0
 
 
-def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None) -> sdk.HookMatcher:
-    """A PreToolUse hook that denies Write/Edit escaping the worktree.
+def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None, *, measure_only=False) -> sdk.HookMatcher:
+    """Guard Bash commands and deny Write/Edit escaping the worktree.
 
     This is the inner-layer guard the doc calls the only check that runs on EVERY
-    tool call. It denies out-of-scope writes and passes everything else through
+    tool call. It denies refused commands and out-of-scope writes, passing other calls through
     ({} == no decision) so the permission flow (dontAsk + allowed_tools) decides.
     """
     root = os.path.realpath(worktree_abs)
@@ -405,7 +435,8 @@ def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None) -> 
     async def guard(input_data, tool_use_id, context):  # noqa: ANN001
         try:
             tool_input = input_data.get("tool_input") or {}
-            refused = refused_command(str(tool_input.get("command") or "")) if input_data.get("tool_name") == "Bash" else ""
+            refused = (refused_command(str(tool_input.get("command") or ""), measure_root=root if measure_only else "")
+                       if input_data.get("tool_name") == "Bash" else "")
             if refused:
                 return {
                     "hookSpecificOutput": {
@@ -442,11 +473,12 @@ def _worktree_guard(worktree_abs: str, write_roots: list[str] | None = None) -> 
                         }
                     }
         except Exception as e:  # noqa: BLE001 — a hook must never crash the agent
-            log.warning("worktree guard error (allowing): %s", e)
+            log.warning("worktree guard error (denying): %s", e)
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "Could not validate the tool call."}}
         return {}
 
-    # Matcher is an exact-name alternation (doc §7.1): fires only for file writers.
-    return sdk.HookMatcher(matcher="Write|Edit|NotebookEdit", hooks=[guard])
+    return sdk.HookMatcher(matcher="Bash|Write|Edit|NotebookEdit", hooks=[guard])
 
 
 def _feedback_hook(watcher) -> sdk.HookMatcher:
@@ -561,7 +593,8 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                     # priced per message (the CLI's final cost never arrives when the stream is closed early)
                     message_id = getattr(msg, "message_id", None) or getattr(msg, "id", None) or turn
                     done["cost"][message_id] = (getattr(msg, "model", None) or options.model or "Unknown", msg.usage)
-                commands = [_summarize_tool(b) for b in tool_blocks]
+                commands = [("Tool unavailable: " if b.name == "Bash" and "Bash" not in (options.tools or []) else "")
+                            + _summarize_tool(b) for b in tool_blocks]
                 # A short slice of the assistant's prose that accompanied the tool calls,
                 # so a turn with no commands (thinking / final summary) still says something.
                 text = " ".join(
@@ -594,6 +627,10 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 result = msg
             elif isinstance(msg, getattr(sdk, "UserMessage", ())):
                 for b in (msg.content if isinstance(msg.content, list) else []):
+                    from .capabilities import violations
+                    for denial in violations(getattr(b, "content", "")):
+                        if denial not in denials:
+                            denials.append(denial)
                     receipt = trace_calls.pop(getattr(b, "tool_use_id", ""), None)
                     if receipt:
                         turn_history.event(*receipt, "failed" if getattr(b, "is_error", False) else "completed", call_id=b.tool_use_id)
@@ -639,7 +676,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 "error": stream_error or "no ResultMessage from agent"}
 
     refused = [d if isinstance(d, dict) else {} for d in (getattr(result, "permission_denials", None) or [])]
-    denials = [f"{d.get('tool_name', '?')}: {d.get('tool_input', '')}" for d in refused]
+    denials += [f"{d.get('tool_name', '?')}: {d.get('tool_input', '')}" for d in refused]
     # The files the worktree guard refused to let the agent write, kept structured (not only as the
     # log line above) so the Lead can act on them: an implementer denied a file outside its write
     # roots is the signal that its scope was sliced too narrowly (st-lru / store.go, run face0287).
@@ -837,6 +874,8 @@ async def _run_session(
     disallowed_tools: list[str] | None = None,
     setting_sources: list[str] | None = None,
     sandbox_enabled: bool = True,
+    planning: bool = False,
+    measure_only: bool = False,
     allowed_domains: list[str] | None = None,
     session_store: Any = None,
     on_turn=None,
@@ -915,7 +954,13 @@ async def _run_session(
     already has the tree).
     """
     import collections
-    if web:
+    from . import capabilities
+    if planning:
+        setting_sources = []
+        write_roots = write_roots or ["design", ".cc"]
+        tools = [t for t in capabilities.PLANNING_TOOLS if tools is None or t in tools]
+        allowed_tools = [t for t in tools if allowed_tools is None or t in allowed_tools]
+    if web and tools != []:
         tools, allowed_tools, disallowed_tools = with_web(tools, allowed_tools, disallowed_tools)
     # realpath canonicalizes symlinks (on macOS /tmp -> /private/tmp) so the guard
     # hook compares like-for-like paths. Create the working dir if missing — a
@@ -1017,7 +1062,7 @@ async def _run_session(
     if required:
         prompt += "\n\n" + kit["requiredText"]
     output_schema = _skills.with_findings(output_schema, required)
-    if _skills.needs_subagents(kit["required"]):
+    if not planning and _skills.needs_subagents(kit["required"]):
         tools, allowed_tools, disallowed_tools = with_subagents(tools, allowed_tools, disallowed_tools)
 
     def _with_skills(res: dict[str, Any]) -> dict[str, Any]:
@@ -1037,6 +1082,9 @@ async def _run_session(
     # cannot be displaced by either.  It prevents agents from burning turns on
     # futile sandbox workarounds such as disabling Gradle's cache-lock listener.
     prompt += VERIFICATION_BOUNDARY + SCOPE_BOUNDARY
+    if measure_only:
+        prompt += ("\nMeasurement owns every declared command and fixCommand in .cc/checks.json. "
+                   "Read those scripts but never execute them. Use a different, focused development probe if needed.")
 
     on_command = getattr(feedback, "record_completed_command", None) if "Bash" in (tools or []) else None
     if be == "codex":
@@ -1045,13 +1093,12 @@ async def _run_session(
         # worker thread). Passes `effort` through — honored by the SDK driver.
         res = await run_codex_agent(
             prompt, worktree=worktree_abs, model=model,
-            on_command=on_command, response_only=tools == [],
+            on_command=on_command, response_only=tools == [], planning=planning,
             disable_subagents=any(t in (disallowed_tools or ()) for t in SUBAGENT_TOOLS),
             write=_is_write_surface(tools), effort=effort,
             output_schema=output_schema, resume_session_id=resume_session_id,
             on_turn=on_turn,
-            extra_env=({**await asyncio.to_thread(_tool_cache_env, worktree_abs), **_docker_ask(feedback)}
-                       if _is_write_surface(tools) else None),
+            extra_env=await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, _is_write_surface(tools) and not planning, measure_only),
             steer=(feedback.poll_text if feedback is not None and getattr(feedback, "active", False) else None),
             max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, endpoint=endpoint, host=host,
         )
@@ -1065,10 +1112,9 @@ async def _run_session(
         from .antigravity import run_antigravity_agent
         res = await run_antigravity_agent(
             prompt, worktree=worktree_abs, model=model,
-            on_command=on_command, response_only=tools == [], write=_is_write_surface(tools), effort=effort,
+            on_command=on_command, response_only=tools == [], planning=planning, write=_is_write_surface(tools), effort=effort,
             output_schema=output_schema, resume_session_id=resume_session_id, on_turn=on_turn,
-            extra_env=({**await asyncio.to_thread(_tool_cache_env, worktree_abs), **_docker_ask(feedback)}
-                       if _is_write_surface(tools) else None),
+            extra_env=await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, _is_write_surface(tools) and not planning, measure_only),
             max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, skill_dirs=skill_dirs,
             endpoint=endpoint, host=host,
         )
@@ -1101,7 +1147,7 @@ async def _run_session(
         "setting_sources": setting_sources if setting_sources is not None else ["project"],
         # env MERGES on top of the inherited env in Python (doc gotcha #17), so this
         # keeps ANTHROPIC_API_KEY/PATH while disabling auto-memory for reproducibility.
-        "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "env": {**capabilities.agent_environment(), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
                 # No claude.ai connector is ever loaded. On a claude.ai login the CLI loads the operator
                 # account's claude.ai MCP connectors (Gmail, Slack, HubSpot, Google Drive/Docs/Sheets/...)
                 # into every session after its first tool call — ~250k cache-write tokens/call for tools the
@@ -1127,14 +1173,14 @@ async def _run_session(
                 # After the credential: a local session's requests go to the local server with its own token, and
                 # the API key is blank whatever CLAUDE_AUTH decided (common/local_model.py).
                 **local_env,
-                **(await asyncio.to_thread(_session_tool_env, worktree_abs, feedback) if sandbox_enabled else {})},
+                **(await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, not planning, measure_only) if sandbox_enabled else {})},
         "permission_mode": "dontAsk",
         "cli_path": claude_cli(),
         # Availability trim: only these built-ins exist in context (doc §6).
         "tools": tools if tools is not None else DEFAULT_TOOLS,
         "allowed_tools": allowed_tools if allowed_tools is not None else DEFAULT_ALLOWED_TOOLS,
         "disallowed_tools": disallowed_tools if disallowed_tools is not None else DEFAULT_DISALLOWED_TOOLS,
-        "hooks": {"PreToolUse": [_worktree_guard(worktree_abs, write_roots)],
+        "hooks": {"PreToolUse": [_worktree_guard(worktree_abs, write_roots, measure_only=measure_only)],
                   **({"PostToolUse": [_feedback_hook(feedback)], "Stop": [_feedback_stop_hook(feedback)]}
                      if feedback is not None and feedback.active else {})},
         "max_turns": max_turns,

@@ -34,7 +34,11 @@ def main():
         (root / "price.cjs").write_text("module.exports = 10;\n")
         check = {"id": "unit", "command": "node --test", "fixCommand": "node --test regression.test.cjs"}
         manifest = root / ".cc/checks.json"
-        manifest.write_text(json.dumps([check, {"id": "other", "command": "node --test unrelated.test.cjs"}]))
+        # The sentinel is part of the broad suite. A separately registered obligation
+        # must be accounted for as well, even if the repair does not name it (below).
+        manifest.write_text(json.dumps([check]))
+        (root / ".cc-cache").mkdir(exist_ok=True)
+        (root / ".cc-cache/targeted-repair").touch()
         (root / ".cc/build.json").write_text(json.dumps({"command": "node --test unrelated.test.cjs"}))
         blackboard.post_fact(domain, "harness", "swarm_round", {"round": 1, "compiled": True,
                              "items": [{"id": "repair-price", "kind": "fix", "fixes": ["unit"]}]})
@@ -65,7 +69,8 @@ def main():
                     if name in workers and task["status"] == "SCHEDULED":
                         claimed = api.poll(name, workerid=domain, domain=domain)
                         if claimed and claimed.task_id:
-                            assert claimed.task_id == task["taskId"]
+                            # Fork siblings can be polled in any order.
+                            assert claimed.workflow_instance_id == task["workflowInstanceId"]
                             api.update_task(workers[name](claimed))
                 time.sleep(.15)
 
@@ -86,6 +91,11 @@ def main():
         assert missing["allGreen"] is False and "Test target unresolved" in missing["summary"]
         assert log.read_text().splitlines() == ["regression", "regression"]
         print("Target ran twice (red, green). Unrelated local tests during repair: 0.")
+        check["fixCommand"] = "node --test regression.test.cjs"
+        manifest.write_text(json.dumps([check, {"id": "other", "command": "node --test unrelated.test.cjs"}]))
+        both = execute("additional mandatory check", previous=missing)
+        assert not both["allGreen"] and any(r["id"] == "other" and r["exitCode"] for r in both["results"])
+        assert "unrelated" in log.read_text().splitlines()[2:]
 
 
 if __name__ == "__main__":

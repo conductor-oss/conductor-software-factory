@@ -1324,9 +1324,9 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
             else:
                 ran = checked.get(tid) or prerun.get(tid) or []
                 entry["runsBefore"] = len(before.get(tid) or [])
-            entry["runs"] = ([{"exitCode": r["exitCode"], "stalled": False, "seconds": r["seconds"],
+            entry["runs"] = ([{"outcome": r.get("outcome"), "exitCode": r["exitCode"], "stalled": False, "seconds": r["seconds"],
                                "by": "the harness" if r.get("own") else "its tester or challenger"} for r in before.get(tid) or []]
-                             + [{"exitCode": r["exitCode"], "stalled": r.get("stalled", False), "seconds": r.get("seconds")}
+                             + [{"outcome": r.get("outcome"), "exitCode": r["exitCode"], "stalled": r.get("stalled", False), "seconds": r.get("seconds")}
                                 for r in ran])
             entry["status"] = qa.classify(test, entry["runs"], entry["verdict"])
             measured_numbers = _mapping(entry.get("performance")).get("numbers") or {}

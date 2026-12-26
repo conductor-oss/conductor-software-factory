@@ -67,15 +67,31 @@ A check that passed last time and fails now runs once more, alone, and that run 
 run is INTERMITTENT: it counts as a pass, the run's output lists it with its failing output (`intermittent`), and the
 next run (a QA run) gets it in its starting pack. One run's platform-server failed 2 runs in 6 from a real race.
 
-When the architect leaves the measured tree unchanged, `decide` and the verifiers use the original green status
-and brief. The existing measurement also stands when the direct build skips review. Otherwise `review_edits`
-starts `remeasure` and its results govern delivery. Required work, red checks and verification can still reopen a round.
+### When a round needs the architect
 
-For a follow-up that only verifies the spec, the evaluator can answer from current proof and replay results without
-a model session. It still starts a session for implementation changes, required skills, open exceptions, human
-directives or disputed work. In one verification round the architect spent 364 seconds and added a design note.
+Before accepting the round, the harness matches each item's review to the checks in `checks`
+and `fixes`. Each citation identifies an assertion in the actual script and explains a counterexample.
+The harness fingerprints the file and definition at item release. The reviewer judges whether the
+assertion distinguishes the wrong result. A citation alone proves neither execution nor correctness.
 
-In that run nine API clients shared one Maven queue. Publish one read-only jar from `.cc/build.json`, give
+After measurement, `measure_finish` checks those fingerprints again and compares the working tree
+with the measured tree. It uses the same required check IDs and command matching as delivery.
+Open work, unresolved feedback, restored files, missing coverage, required skills and visual
+acceptance still go to the architect. The workflow exposes the reason in `measure.output.reviewReason`
+and a `round_review` board fact. Only an explicit `review: none` skips the session.
+
+The first measurement stands when review is skipped or the architect leaves the tree unchanged.
+When the architect makes edits, the existing planner decides what to rerun. See
+[the verifier settings](workflow-inputs.md#independent-verification) for independent probes.
+
+For a live routing evaluation, register the workflows on a disposable local Conductor server
+on a separate port. Set `CONDUCTOR_SERVER_URL` to that server and run
+`workers/.venv/bin/python scripts/prove_verification.py`. It supplies known item reports, executes
+real checks and stops cases requiring a model once the requested agent is scheduled.
+
+### Earlier measurement observations
+
+In one run nine API clients shared one Maven queue. Publish one read-only jar from `.cc/build.json`, give
 each client its own port and data directory, and keep packaging in the build script. The nine clients then ran
 concurrently in 11.4 seconds, versus 26.6 seconds in sequence, first start to last end.
 Verification findings run in parallel in private copies. A rejected probe waits for its verifier's correction.

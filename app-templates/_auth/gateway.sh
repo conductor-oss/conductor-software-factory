@@ -5,11 +5,13 @@ gateway_start() {
   case "${AUTH_MODE:-local}" in
     local)
       if [[ -n ${OIDC_ISSUER:-}${APP_ORIGIN:-}${OIDC_CLIENT_ID:-}${OIDC_CLIENT_SECRET:-} ]]; then
-        echo 'Set AUTH_MODE=auth0 or AUTH_MODE=oidc to use configured credentials; refusing to start the mock issuer.' >&2; return 1
+        echo 'Set AUTH_MODE=auth0 or AUTH_MODE=oidc to use configured credentials; refusing to start the local issuer.' >&2; return 1
       fi
       [[ $port =~ ^[0-9]+$ && $DEX_PORT =~ ^[0-9]+$ && $port != "$DEX_PORT" ]] || return 1
       export APP_ORIGIN="http://localhost:$port" OIDC_ISSUER="http://localhost:$DEX_PORT/dex" OIDC_CLIENT_ID=factory-local
-      export AUTH_COOKIE_NAME="_factory_${gateway_project#factory-}"
+      . scripts/dex-user.sh
+      dex_user "$gateway_project"
+      export AUTH_COOKIE_NAME="_factory_dex_${gateway_project#factory-}"
       local keydir="${XDG_STATE_HOME:-$HOME/.local/state}/$gateway_project"
       (umask 077; mkdir -p "$keydir"; for key in cookie client; do [ -s "$keydir/$key" ] || openssl rand -base64 32 > "$keydir/$key"; done)
       export OIDC_CLIENT_SECRET="$(cat "$keydir/client")" AUTH_COOKIE_SECRET="$(tr '/+' '_-' < "$keydir/cookie")"

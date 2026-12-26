@@ -14,7 +14,7 @@ import time
 
 from conductor.client.worker.worker_task import worker_task
 
-from common import git, github, github_attachments, links
+from common import delivery, forge, git, github, github_attachments, links
 from common.worker_policy import policy
 from common.results import fail, ok
 
@@ -50,40 +50,51 @@ def workspace_for(slug: str, run_id: str) -> str:
     return os.path.join(tempfile.gettempdir(), "conductor-harness", f"{slug.replace('/', '-')}-{run_id[:8]}")
 
 
-def _remote_slugs(repo: str) -> set[str]:
-    out = set()
+def _remote_keys(repo):
     for line in git.git(repo, "remote", "-v", check=False).stdout.splitlines():
         parts = line.split()
         if len(parts) >= 2:
-            out.add(github.repo_slug(parts[1]).lower())
-    return out
+            try:
+                yield links.parse(parts[1]).key
+            except links.LinkError:
+                continue
 
 
-def _checkout(slug: str, repo_path: str, run_id: str) -> tuple[str, bool]:
-    """``(path, temporary)``: the given checkout (which must be a clone of the repository), else a
-    temporary clone (reused when this run already made it)."""
-    if repo_path:
-        path = os.path.abspath(os.path.expanduser(repo_path))
-        if not os.path.exists(os.path.join(path, ".git")):
-            raise InputError(f"{path} is not a git checkout; leave the repository path empty to work in a "
-                             "temporary checkout")
-        if slug.lower() not in _remote_slugs(path):
-            raise InputError(f"{path} is not a clone of {slug} (none of its remotes points there); leave the "
-                             "repository path empty to work in a temporary checkout")
-        return path, False
-    path = workspace_for(slug, run_id)
-    if not os.path.exists(os.path.join(path, ".git")):
+def _checkout(ref, repo_path, run_id, clone):
+    path = (os.path.abspath(os.path.expanduser(repo_path)) if repo_path
+            else workspace_for(ref.host + "/" + ref.slug, run_id))
+    if not repo_path and not os.path.exists(os.path.join(path, ".git")):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        git.clone(github.clone_url(slug), path)
-    return path, True
+        git.clone(clone, path)
+    if not os.path.exists(os.path.join(path, ".git")) or ref.key not in _remote_keys(path):
+        raise InputError(f"Checkout does not have a remote for {ref.host}/{ref.slug}")
+    return path, not repo_path
 
 
-def _start_ref(work: str, slug: str, source_ref: str, run_id: str) -> str:
-    """Fetch the commit the run starts from (a base branch's tip or a pull request's head) into a ref of
-    the checkout's own, without touching its branches; the swarm's clone starts from that ref."""
+def _start_ref(work, clone, source_ref, run_id):
     ref = f"refs/conductor/{run_id[:8]}/start"
-    git.git(work, "fetch", "--quiet", "--no-tags", github.clone_url(slug), f"+{source_ref}:{ref}")
+    git.git(work, "fetch", "--quiet", "--no-tags", clone, f"+{source_ref}:{ref}")
     return ref
+
+
+def _project(target):
+    if target.get("host", "github.com") == "github.com":
+        if target.get("provider", "github") != "github":
+            raise InputError("Repository provider does not match its host")
+        return None
+    return forge.Project(target)
+
+
+def _intake_result(task, inputs, out, log):
+    target = out["target"]
+    if target:
+        target.setdefault("host", "github.com")
+        target["repositoryKey"] = links.repository_key(target["provider"], target["host"], target["slug"])
+    if out["ready"] not in {"ci", "never", "keep", "trigger"}:
+        raise InputError("Choose ci, trigger, keep or never for readiness")
+    out["issueNumber"] = inputs.get("closesIssue") or (target.get("number") if target.get("kind") == "issue" else None)
+    out["contract"] = delivery.contract(inputs, out)
+    return ok(task, out, log)
 
 
 def _comments(slug: str, number: int) -> tuple[str, list[str]]:
@@ -201,6 +212,23 @@ def swarm_intake(task):
         if publish not in ("pr", "branch", "none"):
             raise InputError(f"publish must be pr, branch or none, not {publish!r}")
         branch_name = str(i.get("branchName") or "").strip()
+        # A repository link in prose supplies evidence only. Preserve the chosen local branch.
+        contextual = False
+        if not link and repo_path and policy.use_host_credentials and i.get("resolveChange"):
+            ref = links.linked_change(asked)
+            if not ref and i.get("continueFrom"):
+                from common import conductor_config
+                prior = conductor_config.api("GET", f"/workflow/{i['continueFrom']}?includeTasks=false")
+                url = ((prior.get("output") or {}).get("pullRequest") or {}).get("url")
+                if url:
+                    ref = links.parse(url)
+            if ref and ref.kind in ("pull", "ci_run"):
+                link, contextual = ref.url, True
+        if not link and publish != "none" and repo_path:
+            remote = git.git(repo_path, "remote", "get-url", "origin", check=False).stdout.strip()
+            if not remote:
+                raise InputError("Publication requires a known origin")
+            link, contextual = links.parse(remote).url, True
         if branch_name == "chore-team":
             _inherit_chore_owner(run_id)
         if not link:
@@ -213,39 +241,41 @@ def swarm_intake(task):
                    "startFrom": str(i.get("base") or "").strip() if publish == "none" else "",
                    "publish": publish, "ready": str(i.get("ready") or "ci"), "target": {},
                    "restoreHarnessFrom": str(i.get("restoreHarnessFrom") or "")}
-            if publish != "none":
-                origin = git.git(out["repoPath"], "remote", "get-url", "origin", check=False).stdout.strip()
-                if not origin:
-                    raise InputError(f"publish={publish} needs a remote named origin in {out['repoPath']}")
-                # repo_slug strips any host, so a GitLab origin went on to `gh` and was retried: publishing is to GitHub,
-                # and an origin on a known other host fails the same way on every attempt. Only a known other host is
-                # refused: an SSH alias (git@github.com-work:o/r) is a GitHub origin that links.parse would refuse.
-                other = links.foreign_host(origin)
-                if other:
-                    shown = re.sub(r"//[^/@]*@", "//", origin)  # credentials stay out of the error and the task log
-                    raise InputError(f"publish={publish} publishes to GitHub, but origin in {out['repoPath']} is a "
-                                     f"{other} repository ({shown}); use publish=none for a checkout hosted elsewhere")
-                slug = github.repo_slug(origin)
-                base = str(i.get("base") or "") or github.repo_info(slug)["defaultBranch"]
-                out["target"] = {"provider": "github", "slug": slug, "kind": "repo", "number": 0, "base": base,
-                                 "url": f"https://github.com/{slug}", "title": asked.splitlines()[0][:100]}
-            return ok(task, out, [f"[swarm_intake] local run in {out['repoPath']}"])
+            return _intake_result(task, i, out, [f"[swarm_intake] local run in {out['repoPath']}"])
 
+        if not policy.use_host_credentials:
+            raise InputError("Public executions require an admitted local checkout")
         ref = links.parse(link)
-        github.ensure_git_auth()
-        info = github.repo_info(ref.slug)
-        slug, kind, number = info["slug"], ref.kind, ref.number
+        if ref.host != "github.com" and not str(i.get("publish") or "").strip():
+            publish = "none"
+        project = _project(ref.as_dict())
+        if project:
+            if project.kind == "git" and publish == "pr":
+                raise InputError("Plain Git supports branch or local delivery")
+            if project.kind in ("azure", "bitbucket-server") and ref.kind != "pull" and publish == "pr":
+                raise InputError("Give an existing change request or select branch publication")
+            slug, clone, info = ref.slug, project.clone, {}
+        else:
+            github.ensure_git_auth()
+            info = github.repo_info(ref.slug)
+            slug, clone = info["slug"], github.clone_url(info["slug"])
+            if slug.casefold() != ref.slug.casefold():
+                raise InputError("Repository identity changed during resolution")
+        kind, number = ref.kind, ref.number
         if kind == "number":
             kind = github.issue_or_pull(slug, number)
-        work, temporary = _checkout(slug, repo_path, run_id)
-        target = {"provider": ref.provider, "slug": slug, "kind": kind, "number": number}
+        work, temporary = _checkout(ref, repo_path, run_id, clone)
+        target = {**ref.as_dict(), "slug": slug, "kind": kind}
         uploads = []
+        _failing = []
         ci_failed = kind == "ci_run"
         if kind == "ci_run":
             # A failing Actions run on a branch with no pull request (e.g. main went red after a merge): start from
             # the branch tip and open a fix PR against it. The run's conclusion and branch are read once here;
             # the failed-log evidence comes through the same Actions path as a PR's failing CI (linked_context),
             # not a second log fetcher.
+            if project:
+                raise InputError("Use a change request for this provider")
             meta = github.run_view(slug, number)
             conclusion = str(meta.get("conclusion"))
             if conclusion.lower() != "failure":
@@ -257,7 +287,7 @@ def swarm_intake(task):
             branch = str(meta.get("headBranch") or "").strip()
             if not branch:
                 raise InputError(f"GitHub Actions run {number} in {slug} has no head branch")
-            start = _start_ref(work, slug, f"refs/heads/{branch}", run_id)
+            start = _start_ref(work, clone, f"refs/heads/{branch}", run_id)
             run_url = f"https://github.com/{slug}/actions/runs/{number}"
             from common import linked_context
             refs, _warnings, _chars = linked_context.resolve([run_url], github)
@@ -267,28 +297,40 @@ def swarm_intake(task):
             branch_name = branch_name or f"conductor/ci-{number}"
             ready = str(i.get("ready") or "ci")
         elif kind == "pull":
-            pr = github.pr_view(slug, number)
-            if str(pr.get("state") or "").upper() != "OPEN":
-                raise InputError(f"pull request #{number} in {slug} is {str(pr.get('state')).lower()}, not open")
-            discussion = github.pr_comments(slug, number)
-            uploads = (discussion.get("attachments") or {}).get("urls", [])
-            feedback = discussion.get("feedback") or ""
-            _failing, ci_text = ci_failures(slug, number)
+            if project:
+                pr = project.pull(number)
+                feedback = project.discussion(number)
+                _failing, ci_text = project.failures(project.checks(pr), pr["headSha"])
+            else:
+                pr = github.pr_view(slug, number)
+                if str(pr.get("state") or "").upper() != "OPEN":
+                    raise InputError(f"pull request #{number} is not open")
+                discussion = github.pr_comments(slug, number)
+                uploads = (discussion.get("attachments") or {}).get("urls", [])
+                feedback = discussion.get("feedback") or ""
+                _failing, ci_text = ci_failures(slug, number)
             ci_failed = bool(_failing)
-            start = _start_ref(work, slug, f"refs/pull/{number}/head", run_id)
+            start = _start_ref(work, clone, f"refs/heads/{pr['head']}" if project else f"refs/pull/{number}/head", run_id)
+            if git.git(work, "rev-parse", start).stdout.strip() != pr["headSha"]:
+                raise InputError("Change request moved during intake. Refresh the revision.")
+            if contextual:
+                if not git.git(work, "merge-base", "--is-ancestor", pr["headSha"], "HEAD", check=False).code:
+                    start = ""
+                elif git.git(work, "merge-base", "--is-ancestor", "HEAD", pr["headSha"], check=False).code:
+                    raise InputError("The checkout and the change request diverged. Choose the intended revision.")
             description = compose_pull(slug, pr, feedback, ci_text, asked)
             target.update(base=pr["base"], url=pr["url"], title=pr["title"], headBranch=pr["head"],
                           headRepo=pr["headRepo"], headSha=pr["headSha"])
             branch_name = branch_name or f"conductor/pr-{number}"
             ready = str(i.get("ready") or "keep")
         else:
-            base = str(i.get("base") or "") or ref.base or info["defaultBranch"]
-            start = _start_ref(work, slug, f"refs/heads/{base}", run_id)
+            base = str(i.get("base") or "") or ref.base or (project.default() if project else info["defaultBranch"])
+            start = "" if contextual or not base else _start_ref(work, clone, f"refs/heads/{base}", run_id)
             if kind == "issue":
-                issue = github.issue_fetch(slug, number)
-                if str(issue.get("state") or "").upper() != "OPEN":
+                issue = project.issue(number, ref.url) if project else github.issue_fetch(slug, number)
+                if not project and str(issue.get("state") or "").upper() != "OPEN":
                     raise InputError(f"issue #{number} in {slug} is {str(issue.get('state')).lower()}, not open")
-                comments, comment_uploads = _comments(slug, number)
+                comments, comment_uploads = (project.discussion(number, issue=True), []) if project else _comments(slug, number)
                 uploads = list(dict.fromkeys((issue.get("attachments") or {}).get("urls", []) + comment_uploads))
                 description = compose_issue(slug, issue, comments, asked, base)
                 target.update(url=issue["url"], title=issue["title"])
@@ -297,19 +339,22 @@ def swarm_intake(task):
                 if not asked:
                     raise InputError(f"{link} is a repository: say what to build or fix in it.")
                 description = compose_repo(slug, asked, base)
-                target.update(url=f"https://github.com/{slug}", title=asked.splitlines()[0][:100])
+                target.update(url=ref.url, title=asked.splitlines()[0][:100])
                 branch_name = branch_name or git.branch_slug(asked, prefix="conductor")
             target["base"] = base
             ready = str(i.get("ready") or "ci")
         if uploads:
             description += "\n\n" + github_attachments.NOTE
-        return ok(task, {"ciFailed": ci_failed, "repoPath": work, "temporary": temporary, "description": description,
+        if publish == "none":
+            description += "\n\nLocal execution only. Publication is disabled. The harness owns any remote operations."
+        return _intake_result(task, i, {"ciFailed": ci_failed, "failing": [c["name"] for c in _failing],
+                         "repoPath": work, "temporary": temporary, "description": description,
                          "attachments": {"repo": slug, "urls": uploads} if uploads else {},
                          "branchName": branch_name, "startFrom": start, "publish": publish, "ready": ready,
                          "target": target, "restoreHarnessFrom": str(i.get("restoreHarnessFrom") or "")},
                   [f"[swarm_intake] {kind} {slug}{'#' + str(number) if number else ''} in "
                    f"{'a temporary checkout' if temporary else 'the given checkout'} {work}"])
-    except (InputError, links.LinkError) as e:
+    except ValueError as e:
         return fail(task, "swarm_intake", e, terminal=True)
     except Exception as e:  # noqa: BLE001 - GitHub, git and the network may answer on another try
         return fail(task, "swarm_intake", e)
@@ -369,7 +414,11 @@ def swarm_publish(task):
             reason = ("publishing is off" if publish == "none" or not target else "the run did not deliver")
             return ok(task, {"published": False, "reason": reason, "pullRequest": {}},
                       [f"[swarm_publish] nothing published: {reason}"])
-        github.ensure_git_auth()
+        project = _project(target)
+        if not project:
+            github.ensure_git_auth()
+        elif publish == "pr" and target.get("kind") != "pull":
+            project.require_writer()
         repo, branch, slug = str(i["repoPath"]), str(i["branch"]), str(target["slug"])
         summary = _summary(i, target)
         # Push exactly the commit the run delivered (finish's head), and report that commit: without it the
@@ -385,30 +434,39 @@ def swarm_publish(task):
         if target.get("kind") == "pull":
             # Push to the pull request's own branch (in the fork, for a pull request from one). A plain push:
             # if someone pushed to it meanwhile, git refuses and the run reports it rather than overwrite.
-            pushed = git.push(repo, branch_name=branch, remote=github.clone_url(str(target["headRepo"])),
+            current = project.pull(target["number"]) if project else github.pr_view(slug, target["number"])
+            if (current["headSha"] not in (target.get("headSha"), delivered_head)
+                    or current["head"] != target["headBranch"] or current["headRepo"] != target["headRepo"]):
+                raise InputError("Change request moved after intake. Refresh before publishing.")
+            remote = project.clone if project else github.clone_url(str(target["headRepo"]))
+            pushed = git.push(repo, branch_name=branch, remote=remote,
                               destination_branch=str(target["headBranch"]), set_upstream=False,
                               expected_head=delivered_head)
+            if publish == "branch":
+                return ok(task, {"published": True, "sourceHead": i["head"], "pullRequest": {}, "pushed": pushed,
+                                 "harnessRef": harness_ref}, ["[swarm_publish] branch pushed"])
             number = int(target["number"])
-            github.pr_comment(repo, number, f"Pushed {pushed['head'][:12]} to this pull request. {summary}",
-                              repo_ref=slug)
             pr = {"number": number, "url": target.get("url"), "head": pushed["head"], "created": False}
-            return ok(task, {"published": True, "pullRequest": pr, "pushed": pushed, "harnessRef": harness_ref},
+            return ok(task, {"published": True, "sourceHead": i.get("head"), "pullRequest": pr, "pushed": pushed, "harnessRef": harness_ref},
                       [f"[swarm_publish] pushed {pushed['head'][:12]} to #{number}"])
-        info = github.repo_info(slug)
-        owner_repo = slug if info["canPush"] else github.ensure_fork(slug)
-        pushed = git.push(repo, branch_name=branch, remote=github.clone_url(owner_repo), set_upstream=False,
+        info = {} if project else github.repo_info(slug)
+        owner_repo = slug if project or info["canPush"] else github.ensure_fork(slug)
+        pushed = git.push(repo, branch_name=branch, remote=project.clone if project else github.clone_url(owner_repo), set_upstream=False,
                           expected_head=delivered_head)
         if publish == "branch":
-            return ok(task, {"published": True, "pullRequest": {}, "pushed": pushed, "pushedTo": owner_repo,
+            return ok(task, {"published": True, "sourceHead": i.get("head"), "pullRequest": {}, "pushed": pushed, "pushedTo": owner_repo,
                              "harnessRef": harness_ref},
                       [f"[swarm_publish] pushed {branch} to {owner_repo}"])
         head_ref = branch if owner_repo == slug else f"{owner_repo.split('/')[0]}:{branch}"
         closes = int(target.get("number") or 0) if target.get("kind") == "issue" else 0
         title = str(target.get("title") or branch)[:120]
         try:
-            created = github.pr_create(repo, title=title, summary=summary, base=str(target.get("base") or ""),
-                                       head_branch=head_ref, draft=True, closes=closes, repo_ref=slug)
+            created = (project.create(branch, target["base"], title, "## Summary\n\n" + " ".join(summary.split())[:500])
+                       if project else github.pr_create(repo, title=title, summary=summary, base=str(target.get("base") or ""),
+                                       head_branch=head_ref, draft=True, closes=closes, repo_ref=slug))
         except Exception as e:  # noqa: BLE001 - an existing PR for the branch is reused, anything else fails
+            if project:
+                raise
             from gitops.tasks import _existing_pr
             existing = _existing_pr(e)
             if not existing:
@@ -416,7 +474,7 @@ def swarm_publish(task):
             created = {"created": False, "number": existing[0], "url": existing[1]}
         pr = {"number": created.get("number"), "url": created.get("url"), "head": pushed["head"],
               "created": bool(created.get("created")), "draft": True, "fork": owner_repo != slug}
-        return ok(task, {"published": True, "pullRequest": pr, "pushed": pushed, "pushedTo": owner_repo,
+        return ok(task, {"published": True, "sourceHead": i.get("head"), "pullRequest": pr, "pushed": pushed, "pushedTo": owner_repo,
                          "harnessRef": harness_ref},
                   [f"[swarm_publish] {pr['url']} (draft) from {owner_repo}:{branch}"])
     except Exception as e:  # noqa: BLE001
@@ -424,7 +482,7 @@ def swarm_publish(task):
 
 
 def _decide(state: str, round_no: int, rounds: int, remaining: float) -> str:
-    if state in ("green", "none"):
+    if state == "green":
         return "ready"
     if state == "red" and round_no < rounds and remaining >= 1.0:
         return "followup"
@@ -458,84 +516,110 @@ def _sleep_until_asked(seconds: float, run: str, task) -> None:
 
 @worker_task(task_definition_name="swarm_ci")
 def swarm_ci(task):
-    """Wait for the repository's own CI on the published head. Green (or no CI): the pull request can be
-    marked ready. Red: the failing checks and their logs become the request of a follow-up run."""
+    """Track only the pushed head. Readiness can itself schedule CI, so observe again afterwards."""
     i = task.input_data or {}
-    pr = i.get("pullRequest") or {}
-    target = i.get("target") or {}
+    pr, target = i.get("pullRequest") or {}, i.get("target") or {}
     if not pr.get("number") or not target.get("slug"):
         return ok(task, {"state": "skipped", "next": "none"}, ["[swarm_ci] no pull request to watch"])
     from common.progress import ProgressReporter
     reporter = ProgressReporter(task, heartbeat_s=15.0).start()
     try:
         slug, number = str(target["slug"]), int(pr["number"])
+        project = _project(target)
+        run, head = str(i.get("runId") or ""), str(pr.get("head") or "")
+        required = (i.get("contract") or {}).get("requiredCi") or []
+        ready = i.get("ready") or "keep"
         wait_s = float(i.get("waitMinutes") or 45) * 60
-        started = time.monotonic()
-        state, checks = "timeout", []
-        head = str(pr.get("head") or "")
+        started = registered = time.monotonic()
+        state, checks, reason = "timeout", [], "CI observation expired"
+        view = {}
+        def read():
+            return project.pull(number) if project else github.pr_view(slug, number)
         while time.monotonic() - started < wait_s:
-            # GitHub settles a push a moment after it lands: until the pull request's head is the pushed
-            # commit, the checks it reports are the previous head's. Bounded: past the grace period the
-            # checks of whatever head GitHub shows are what the pull request has.
-            if head and time.monotonic() - started < CI_GRACE_S and github.pr_view(slug, number)["headSha"] != head:
-                reporter.update({"progress": f"CI on #{number}: waiting for GitHub to see {head[:12]}"})
-                time.sleep(5)
+            if _ci_continue_asked(run, task):
+                state, reason = "stopped", "CI monitoring stopped before verification"
+                break
+            view = read()
+            if not head or view.get("headSha") != head:
+                if time.monotonic() - started >= CI_GRACE_S:
+                    state, reason = "stale", "Published head no longer matches the change request"
+                    break
+                reporter.update({"progress": f"Waiting for revision {head[:12]}"})
+                _sleep_until_asked(CI_POLL_S, run, task)
                 continue
-            checks = github.pr_checks(slug, number)
-            pending = [c for c in checks if c["bucket"] == "pending"]
-            waited = int(time.monotonic() - started)
-            reporter.update({"progress": f"CI on #{number}: {len(checks) - len(pending)} of {len(checks)} checks "
-                                         f"finished ({waited}s)" if checks else
-                             f"CI on #{number}: no checks reported yet ({waited}s)"})
-            if checks and not pending:
-                state = "red" if any(c["bucket"] in ("fail", "cancel") for c in checks) else "green"
+            if view.get("state", "OPEN").upper() != "OPEN" or (target.get("base") and view["base"] != target["base"]):
+                state, reason = "stale", "Change request closed or retargeted"
                 break
-            if not checks and waited >= CI_GRACE_S:
-                state = "none"
+            checks = project.checks(view) if project else github.pr_checks(slug, number)
+            result = delivery.classify_ci(checks, required)
+            elapsed = time.monotonic() - registered
+            reporter.update({"progress": f"CI #{number} at {head[:12]}: {result}, {len(checks)} checks"})
+            if result == "red" or (result == "green" and elapsed >= CI_GRACE_S):
+                current = read()
+                if any(current.get(k) != view.get(k) for k in ("headSha", "base", "draft", "state")):
+                    state, reason = "stale", "Change request moved during CI observation"
+                    break
+                if result == "red" or not view.get("draft") or ready in ("keep", "never"):
+                    state, reason = result, "" if result == "green" else "Published checks failed"
+                    break
+            # trigger explicitly permits leaving draft before CI. ci requires positive pre-ready evidence.
+            if view.get("draft") and (ready == "trigger" or
+                                      (ready == "ci" and result == "green" and elapsed >= CI_GRACE_S)):
+                if project:
+                    project.mark_ready(view)
+                else:
+                    github.pr_mark_ready(slug, number)
+                registered = time.monotonic()
+                ready = "transitioned"
+            elif result in ("skipped", "unknown", "missing") and elapsed >= CI_GRACE_S:
+                state, reason = result, f"CI {result}. Required passing checks are unavailable"
+                if view.get("draft"):
+                    reason += ". This repository may require an authorized ready-for-review transition"
                 break
-            asked = _ci_continue_asked(str(i.get("runId") or ""), task)
-            if asked:
-                # A person stopped the wait (console: Stop waiting for CI): what has finished decides, now. A failed
-                # check is still a follow-up; the checks still running are named and not waited for.
-                state = "red" if any(c["bucket"] in ("fail", "cancel") for c in checks) else "green"
-                still = [c["name"] for c in pending]
-                reporter.update({"progress": f"CI on #{number}: {asked} stopped the wait; going on as {state}"
-                                             + (f", {len(still)} check(s) still running" if still else "")})
+            elif ready == "transitioned" and view.get("draft") and elapsed >= CI_GRACE_S:
+                state, reason = "unknown", "Provider did not confirm readiness"
                 break
-            _sleep_until_asked(CI_POLL_S, str(i.get("runId") or ""), task)
-        failing, logs = ci_failures(slug, number, checks) if state == "red" else ([], "")
+            _sleep_until_asked(CI_POLL_S, run, task)
+        failing, logs = [], ""
+        if state == "red":
+            failing, logs = (project.failures(checks, head) if project else ci_failures(slug, number, checks))
         round_no = int(i.get("ciRound") or 0)
-        rounds = int(i["ciRounds"]) if str(i.get("ciRounds", "")).strip() else 2
+        rounds = int(i["ciRounds"]) if i.get("ciRounds") not in (None, "") else 2
         from common import permissions
         # With any money an approver added while the run built (swarm_round's budget request).
         remaining = permissions.ceiling(str(i.get("runId") or ""), i.get("ceilingUsd")) - float(i.get("spentUsd") or 0)
         nxt = _decide(state, round_no, rounds, remaining)
         request = ("The repository's CI failed on this pull request. Make it pass; do not weaken, skip or delete "
                    f"checks.\n\n{logs}") if state == "red" else ""
-        return ok(task, {"state": state, "next": nxt, "checks": checks, "failing": [c["name"] for c in failing],
+        return ok(task, {"requiredCi": delivery.names(list(required) + [c["name"] for c in failing]),
+                         "state": state, "head": head, "reason": reason, "draft": view.get("draft"), "next": nxt, "checks": checks, "failing": [c["name"] for c in failing],
                          "notWaitedFor": [c["name"] for c in checks if c["bucket"] == "pending"],
                          "request": request, "nextRound": round_no + 1, "remainingUsd": round(max(remaining, 0), 2)},
                   [f"[swarm_ci] #{number}: CI {state}; next {nxt}"])
-    except Exception as e:  # noqa: BLE001
-        return fail(task, "swarm_ci", e)
+    except Exception as e:  # unavailable CI cannot authorize success or a speculative repair
+        reason = f"CI evidence unavailable ({type(e).__name__})"
+        if isinstance(e, links.LinkError):
+            reason += f" {e}"
+        return ok(task, {"state": "blocked", "next": "stop", "reason": reason}, [reason])
     finally:
         reporter.stop()
 
 
 @worker_task(task_definition_name="swarm_pr_ready")
 def swarm_pr_ready(task):
-    """CI passed: take the pull request out of draft (unless asked to keep it), and, when asked, tell the
-    issue."""
+    """Report the verified readiness transition and optionally tell the issue."""
     i = task.input_data or {}
     try:
         target, pr = i.get("target") or {}, i.get("pullRequest") or {}
         slug, number = str(target["slug"]), int(pr["number"])
-        ready = str(i.get("ready") or "ci") == "ci"
-        if ready:
+        ready = i.get("draft") is False
+        # In-flight workflows registered before settlement have no ciState field.
+        if "ciState" not in i and i.get("ready") == "ci" and not _project(target):
             github.pr_mark_ready(slug, number)
+            ready = True
         issue = int(i.get("closesIssue") or (target.get("number") if target.get("kind") == "issue" else 0) or 0)
         commented = False
-        if issue and _truthy(i.get("commentOnIssue")):
+        if issue and not _project(target) and i.get("ciState") == "green" and _truthy(i.get("commentOnIssue")):
             github.post_issue_comment(slug, issue, f"Pull request {pr.get('url')} resolves this; its CI passes."
                                                    f"\n\n{github.HARNESS_MARKER}")
             commented = True
@@ -543,3 +627,26 @@ def swarm_pr_ready(task):
                   [f"[swarm_pr_ready] #{number} {'ready for review' if ready else 'left as draft'}"])
     except Exception as e:  # noqa: BLE001
         return fail(task, "swarm_pr_ready", e)
+
+
+@worker_task(task_definition_name="swarm_delivery")
+def swarm_delivery(task):
+    """Join the local handoff, actual publication and terminal CI repair before reporting success."""
+    i = task.input_data or {}
+    try:
+        d = delivery.settle(i["contract"], i.get("local") or {}, i.get("publication") or {},
+                            i.get("ci") or {}, i.get("child") or {})
+        child = i.get("child") or {}
+        final = bool(d["delivered"] and child.get("delivery"))
+        head = d.get("publishedHead") or d["localHead"]
+        handoff = child.get("sourceHandoff") if final else i.get("handoff")
+        if handoff and head:
+            handoff = {**handoff, "commit": head}
+        return ok(task, {**d, "delivery": d,
+                         "head": head, "sourceHandoff": handoff,
+                         "branch": child.get("branch") if final else i.get("branch"),
+                         "ready": child.get("readyForReview") if final else i.get("ready"),
+                         "spendUsd": round(float(i.get("spent") or 0) + float(child.get("spendUsd") or 0), 6)},
+                  [f"[delivery] {d['verdict']} {d['reason']}"])
+    except Exception as e:
+        return fail(task, "swarm_delivery", e)

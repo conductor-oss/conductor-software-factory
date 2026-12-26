@@ -44,12 +44,10 @@ A run moves through these phases; the run page in the console names the phase it
    dependency finished). A fork is as wide as its items: Conductor queues what the worker fleets cannot take yet until a
    session slot frees. A fleet runs one agent session per GB of its host's memory (three quarters of it, at least 32;
    `common/polling.py` `host_sessions`), and more worker machines add more. What every item shares (the request, the model policy, the skills) is in the graph's input once, so a round of hundreds of items stays far under the server's payload limit. Only the items the budget pays for join the graph (with what depends on them); the run asks for more at once. Each
-   `swarm_item` is a loop of build and review: an implementer builds the item in the shared clone. A build or design
-   item's first attempt has no review session of its own: the lead's round review (a design's: the design review) is
-   its review, and the item is accepted unless the harness rejects it (a red own check, `done: false`, a file outside
-   what it owns). In 205 item runs on this host the item reviewer accepted 110 of 110, at 33 s and $0.17
-   on every item's path. A rework, a QA or product item, and a run that requires a review skill keep their reviewer
-   (`team.lead_reviews`). One not accepted is reworked once within its item, a tier higher when the cause is its own.
+   `swarm_item` has an implementer and a reviewer. A reviewer inspects each finished implementation,
+   including the first attempt. It checks the public behavior, design and code quality. For each assigned
+   check the reviewer cites the assertion and describes a wrong implementation it would catch.
+   A rejected implementation can be reworked in its item. The design lead still integrates design parts.
    An implementer starts with its files given (`swarm_item_prep` `given_files`, at most 24): the item's own, the scripts
    of the checks it `fixes` or drives (`checks`, which the plan names per item), and what the items it depends on and
    the round's core item reported. The implementers in one build read `model.go` 13 times between them. A fix (an item that names
@@ -64,24 +62,24 @@ A run moves through these phases; the run page in the console names the phase it
    work ends, when a measurement ends, and, by the workers' recovery loop, once the run is not running
    (`common/compose_sweep.py`). Two builds had left 26 stacks up for as long as 20 hours, until
    Docker's address pools ran out and an item could not create a network.
-4. **Measure and review.** The `measure` sub-workflow commits the tree and runs every check once, each as a task of
-   its own (several side by side; a check that fails runs again alone, and that run is its result); the round
-   review (`swarm_evaluate`) hands each failing check to the part that owns it and names the next
-   round's items, or declares the request delivered. A round that brought no work, on a tree the lead already
-   reviewed with the same check results, request and people's feedback, reuses that review: no session starts
-   (`common/memo.py`, kind `lead-review`; a review that edited files is never replayed).
-5. **Verification gate.** Independent verifiers check the result when the lead asks for it.
+4. **Measure and resolve exceptions.** The [measurement workflow](MEASUREMENT.md) commits the combined
+   tree and runs the checks that still need results. With complete item reviews, current passing evidence
+   and no open questions, Conductor goes straight to the round decision. Otherwise the architect sees
+   `measure.output.reviewReason`, the affected reports and measured results. The architect resolves
+   the gap or assigns repairs. An unchanged tree keeps the original measurement.
+5. **Independent verification.** Automatic probes need a specific unanswered requirement. An explicit
+   [verifier count](workflow-inputs.md) also requests probes. A broad focus label alone starts none.
    Only a reproduced finding counts. A defect tied to an explicit clause of the current request goes
    straight to repair. The lead rules on uncertain scope and proposed stronger checks. A reproduction that
    runs with a program this host lacks asks for it as a `tool` request and waits until it is installed
    (docs/PERMISSIONS.md). A finding whose reproduction still could not run (the tool was denied, it does
    not import, it stalls) blocks nothing and never ends the run: it is in the run's follow-ups with the
    reason.
-6. **Finish.** `swarm_finish` fetches the branch into `repoPath` and reports `DELIVERED` or
-   `INCOMPLETE`, the spend and the branch. With a link, `swarm_publish` pushes and opens a draft pull
-   request and `swarm_ci` follows the repository's CI.
+6. **Finish.** `swarm_finish` checks the measured tree and required commands again at handoff.
+   `swarm_delivery` gives the final verdict after any required publication and CI checks.
+   A local pass cannot satisfy a required remote check.
 
-Delivery requires passing checks and the lead's delivery decision. If remaining work requires
+If remaining work requires
 more budget or rounds, the run asks for [permission](PERMISSIONS.md) and waits. A refusal
 ends the run with the work completed so far.
 
@@ -94,9 +92,9 @@ prompts, also used by the product team), and the harness reads the size from wha
 | | Direct | Standard | System |
 |---|---|---|---|
 | Example | hello world, one utility, a one-file fix | a React app on a template, CRUD resources, a static site | a workflow engine: a decider, queues, persistence, an SDK |
-| What the plan declares | no items and what the lead `built`, or one item; no spec, design documents or verifiers | several items; no spec, design documents or verifiers | a team of architects, a spec, design documents, or verifiers |
+| What the plan declares | one item; no spec, design documents or verifiers | several items; no spec, design documents or verifiers | a team of architects, a spec, design documents, or verifiers |
 | Checks | one, a few lines, written by the lead | retained checks and parallel authors for implementation work | an author session per check |
-| Review of round 1 | none when the lead built it; else once, by the lead's round review | the same, for a round of up to 5 items | each item's own review, then the lead's, then the verification gate |
+| Review | Item review | Parallel item reviews | Item reviews plus any required skills or independent probes |
 
 - **Spend reasoning effort where the decisions are made.** One build used `xhigh` throughout
   a 22-minute planning session. The architect wrote seven scripts before any implementation started.
@@ -166,31 +164,19 @@ prompts, also used by the product team), and the harness reads the size from wha
   check written by the lead. A lead whose project is too large to give whole gets every source file's definitions by line instead
   (`context_pack.outline_part`), scoped to the folders the person named in `contextFiles`, else the whole repository
   when it fits, else none: one game lives beside an operating system in one repository.
-- **The lead builds a direct request itself.** It writes the contract, the check and the code in its planning
-  session and returns no items and `built` (what it built). `swarm_formal` keeps that code (any other
-  plan's writes outside `design/` and `.cc/` are put back, and a plan that says `built` beside items or a spec is sent
-  back). Round 1 has no items; its fold answers `review: none` (`swarm_round`, only in round 1 of a recorded size with
-  `built` and an empty graph), `lead_review` skips the lead's review session, and `decide` reads that as a review asking
-  for nothing more: green is delivered, a red is handed out to round 2 under the full rules. The implementer's session and
-  the lead's review after a plan took 25 s of a cloud Go hello world's 76, and 183 s of 308 on a local
-  Ollama model.
+- **Planning defines the contract.** The lead assigns implementation work, including small changes,
+  and links each item to the checks that prove it. A separate author can write a check beside the implementer.
 - **A person asks for more with the inputs that exist**: `specs`, `design`, `architects`, `verifiers`. A run with a
   spec or verifiers is a system, whatever its plan says.
 - **A check the lead wrote gets no author.** The lead marks a complete script at its `file` as
   `written: true` for direct work or a repair. The author of a hello world's one check took 290 s to write 70
   lines.
-- **Every round is reviewed once, by the lead.** A first attempt has no review session of its own
-  (`swarm_item_reviewing`, `team.lead_reviews`), and its report tells the lead it was not reviewed. When the round's
-  measurement is all green, the lead's review is one completion (`completion: true` from `measure.output.allGreen`) on
-  the round's diff, reports and measurement, a session otherwise: on a passing round it gave the same verdict
-  for $0.111 as the session's $0.17 to $0.20.
+- **The same review rules apply at every size.** A missing review, an uninspected assertion,
+  a changed script, a red or missing result, pending board work, a required skill or a visual
+  judgment sends the round to the architect. The board records the reason under `round_review`.
 - **A one-item plan needs no `core` item.** The plan gate asks a new project in a compiled language for one `core`
   item that the others wait for; with one item there are no others. Two hello worlds each paid a second planning
   session for the mark.
-- **Light until shown otherwise.** Only round 1 is marked, and only an item's first attempt. A red check or a lead
-  review that hands out work makes round 2, which runs under the full rules, as does a run resumed at its build.
-
-A static React gallery build formed a team of four architects and ran 84 sessions; a Go hello world ran six. Neither plan was read by the stages after it.
 
 ## Learning across runs
 

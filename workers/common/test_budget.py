@@ -44,6 +44,72 @@ LOG_REL = os.path.join(".cc-cache", "test-runs.jsonl")
 # and are recorded so an agent reuses the harness's result instead of re-running the same check on the same tree.
 HARNESS_ENV = {"CONDUCTOR_HARNESS_RUN": "1", "TEST_RERUN": "1"}
 
+
+def acceptance_command(root, argv):
+    """Also embedded in the standalone runner below. Leave unrelated development commands available."""
+    import json
+    import os
+    import shlex
+
+    if not argv:
+        return False
+    tool = os.path.basename(argv[0])
+    script = ""
+    if tool in ("bash", "sh", "zsh", "node", "bun", "deno", "python", "python3", "ruby"):
+        for arg in argv[1:]:
+            if arg in ("-e", "-c", "--eval", "-m"):
+                break
+            if not arg.startswith("-"):
+                if tool != "node" or "--test" not in argv:
+                    script = os.path.realpath(os.path.join(root, arg))
+                break
+    elif "/" in argv[0]:
+        script = os.path.realpath(os.path.join(root, argv[0]))
+    try:
+        with open(os.path.join(root, ".cc", "checks.json"), encoding="utf8") as stream:
+            checks = json.load(stream)
+    except (OSError, ValueError):
+        return False
+    for check in checks if isinstance(checks, list) else []:
+        if not isinstance(check, dict):
+            continue
+        if script and check.get("file") and script == os.path.realpath(os.path.join(root, str(check["file"]))):
+            return True
+        for key in ("command", "fixCommand"):
+            try:
+                target = shlex.split(str(check.get(key) or ""))
+            except ValueError:
+                continue
+            if target and tool == os.path.basename(target[0]) and argv[1:] == target[1:]:
+                return True
+    return False
+
+
+RESERVED = ("The harness runs this acceptance check. Read the script and existing results, then continue "
+            "your own work. Do not retry it or request a permission.")
+
+
+def reserved_invocation(root, command):
+    """Recognize direct calls in chained agent commands while leaving reads and other tests alone."""
+    import shlex
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    args = []
+    try:
+        for token in lexer:
+            if token[0:1] in (";", "|", "&", "(", ")", ">", "<"):
+                if acceptance_command(root, args):
+                    return True
+                args = []
+            elif not args and (token in ("env", "command", "exec") or "=" in token):
+                continue
+            else:
+                args.append(token)
+    except ValueError:
+        return False
+    return acceptance_command(root, args)
+
+
 RUNNER = r'''#!/usr/bin/env python3
 """A test runner wrapper of the coding harness (workers/common/test_budget.py). Every test run is logged; one
 already run on exactly this tree is not run again (its result is shown); one that goes far past how long it
@@ -55,6 +121,10 @@ cache = os.path.join(root, ".cc-cache")
 tool = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
 ''' + tool_shims.LOOKUP + r'''
+__ACCEPTANCE_COMMAND__
+if os.environ.get("CSF_MEASURE_ONLY") == "1" and acceptance_command(root, [tool, *args]):
+    sys.stderr.write(__RESERVED__ + "\n")
+    sys.exit(2)
 real = real_tool(tool)
 if not real:
     sys.stderr.write(f"{tool}: not found on PATH\n")
@@ -270,7 +340,9 @@ sys.exit(code)
 
 
 def runner_text() -> str:
-    return (RUNNER.replace("__DEFAULTS__", repr(DEFAULTS)).replace("__PACK_TESTS__", repr(PACK_TESTS)).replace("__FACTOR__", str(BUDGET_FACTOR))
+    import inspect
+    return (RUNNER.replace("__ACCEPTANCE_COMMAND__", inspect.getsource(acceptance_command))
+            .replace("__RESERVED__", repr(RESERVED)).replace("__DEFAULTS__", repr(DEFAULTS)).replace("__PACK_TESTS__", repr(PACK_TESTS)).replace("__FACTOR__", str(BUDGET_FACTOR))
             .replace("__MARGIN__", str(BUDGET_MARGIN_S)).replace("__FLOOR__", str(MIN_BUDGET_S))
             .replace("__KEEP__", str(HISTORY)).replace("__CHECK__", str(CHECK_DEFAULT_S)))
 

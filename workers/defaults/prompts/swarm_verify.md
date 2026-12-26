@@ -15,6 +15,9 @@ Your working directory is a throwaway copy of the delivered tree: run it, probe 
 
 {{focusBrief}}
 
+Stay within the specified question. Leave acceptance commands on the original tree to measurement.
+Use its result as evidence and probe only the untested case. For a weak check submit the mutation
+and stronger client. Only the checks verifier may run a registered check against a deliberate mutation.
 Start with a targeted probe of the requested behaviour, not a repository tour. For fidelity, use the product as a user first. For seams, trace one requested flow across its actual boundaries and probe the handoffs. Read additional files only to answer a concrete question from that trace or probe. Do not run a general build, typecheck or test suite for reassurance. When the relevant paths have been exercised, report the result; if a probe could not run, say exactly what was not verified. Do not turn an unavailable probe into a pass.
 
 {{measurement}}

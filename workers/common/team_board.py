@@ -229,6 +229,12 @@ def active_directives(directives: list, *, wave_ts: list | None = None) -> list[
     return out
 
 
+def obsolete_install_lesson(text: str) -> bool:
+    """Exclude the previous installer's automatic advice, including on resumed runs."""
+    return (text.startswith("`") and "` could not be installed: " in text
+            and "Make the work and its checks run without it." in text)
+
+
 def live_lessons(lessons: list, *, repo: str | None = None) -> list[dict]:
     """Lessons safe to feed agents (H10/H15): drop retracted ones (swarm-wide) and, when the shared repo
     is given, any whose refs no longer resolve there (file gone, or ``path::symbol`` symbol gone)."""
@@ -237,7 +243,7 @@ def live_lessons(lessons: list, *, repo: str | None = None) -> list[dict]:
     retracted = {str(x.get("text")) for x in ls if x.get("op") == "retract"}
     out = []
     for x in ls:
-        if x.get("op") == "retract" or str(x.get("text")) in retracted:
+        if obsolete_install_lesson(str(x.get("text"))) or x.get("op") == "retract" or str(x.get("text")) in retracted:
             continue
         if repo and lesson_refs.stale_refs(repo, x.get("refs")):
             continue
@@ -315,8 +321,9 @@ def fold_board(correlation_id: str, *, backend=None) -> dict:
     ``{id: current item}``; the others are oldest-first lists of their fact data."""
     item_facts = bb.read_facts(correlation_id, kind=ITEM_KIND, backend=backend)
     state_facts = bb.read_facts(correlation_id, kind=STATE_KIND, backend=backend)
-    lessons = [{**(f.get("data") or {}), "ts": f.get("ts")}
-               for f in bb.read_facts(correlation_id, kind=LESSON_KIND, backend=backend)]
+    lessons = [{**(f.get("data") or {}), "author": f.get("author"), "ts": f.get("ts")}
+               for f in bb.read_facts(correlation_id, kind=LESSON_KIND, backend=backend)
+               if not obsolete_install_lesson(str((f.get("data") or {}).get("text")))]
     reviews = [{**(f.get("data") or {}), "ts": f.get("ts")}
                for f in bb.read_facts(correlation_id, kind=REVIEW_KIND, backend=backend)]
     directives = [{**(f.get("data") or {}), "ts": f.get("ts")}

@@ -10,5 +10,7 @@ DEFAULT_ALLOWED_DOMAINS = [
     "crates.io", "static.crates.io", "index.crates.io",
     "rubygems.org", "index.rubygems.org",
     "playwright.download.prss.microsoft.com", "cdn.playwright.dev", "playwright.azureedge.net",
+    "api.github.com", "gitlab.com", "bitbucket.org", "api.bitbucket.org", "dev.azure.com",
+    "release-assets.githubusercontent.com", "downloads.gradle.org", "maven-central.storage-download.googleapis.com",
     "github.com", "codeload.github.com", "objects.githubusercontent.com", "raw.githubusercontent.com",
 ]

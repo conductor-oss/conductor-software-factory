@@ -15,9 +15,13 @@ The supplied product contract takes precedence over an incomplete example in thi
 
 The architect's brief `.cc/design.md` (above all THE CONTRACT THE CHECKS USE) and the design documents it names are in your starting pack: do not read them again; when the check `covers` OpenSpec scenarios, read them in `.cc/openspec/specs/` and assert exactly what each scenario's THEN says: the check drives the program through exactly those words (labels, routes, commands, response shapes, environment variables, the start command). Other authors are writing the other checks beside you; a shared helper they might also write is not shared: keep your check self-contained in its own file.
 
-Turn the scenario into an executable client. Include the positive and control assertions in this same
+Turn the scenario into an executable client. Identify the plausible wrong implementation first.
+Exercise the public behavior that distinguishes it. For a default, omit the setting for the first
+call and override it for the control. A metadata declaration alone cannot prove a runtime default. Include the positive and control assertions in this same
 script. Check the public call against the supplied requirement before using the designed signature.
 If the design conflicts, drive the requested interface and flag the exact correction for the architect.
+Resolve relative imports from the script directory. From `.cc/checks/` reach a root module with
+`../../`. Use the real product file. Never create a second implementation under `.cc/`.
 {{checkRules}}
 
 {{learnings}}

@@ -1,6 +1,12 @@
 # Sign in to this app
 
-With Docker Compose running, use `./start.sh` and open the **localhost** URL it prints. This signs you in through a loopback-only development Dex identity, without needing an external account. `DEX_PORT` changes the identity server's port. `./stop.sh` removes both services, not your data. Never use the local mock connector in production.
+Run `./start.sh` with Docker Compose available and open the **localhost** URL it prints.
+Dex requires the email `developer@example.test` and the random password in the file named at startup.
+Read that file locally. Keep its contents out of logs, screenshots and source control.
+The password persists across starts. To rotate it, stop the app, delete the password file and restart.
+The launcher uses `htpasswd` locally or from the Apache Docker image to hash the password.
+`DEX_PORT` changes the local identity server port. `./stop.sh` removes the services and preserves app data.
+Use the local account only on your development machine.
 
 ## Auth0
 

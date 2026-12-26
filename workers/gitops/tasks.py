@@ -84,9 +84,10 @@ def git_clone(task):
     """Clone a remote repo. Input: repoUrl, dest?, branch?, depth?."""
     i = task.input_data or {}
     try:
-        github.ensure_git_auth()
         # Accept a bare owner/name slug (like the gh-based tasks) — git clone needs a real URL.
         url = github.clone_url(i["repoUrl"])
+        if url.startswith(("https://github.com/", "git@github.com:")):
+            github.ensure_git_auth()
         out = git.clone(url, i.get("dest") or None,
                         branch=i.get("branch") or None, depth=_int(i.get("depth")))
         return ok(task, out, [f"[git_clone] {url} -> {out['repoPath']} "
@@ -101,7 +102,10 @@ def git_push(task):
     remote?/remoteUrl?, setUpstream?, forceWithLease?. Never a bare --force."""
     i = task.input_data or {}
     try:
-        github.ensure_git_auth()
+        remote = i.get("remoteUrl") or i.get("remote") or "origin"
+        url = i.get("remoteUrl") or git.git(i["repoPath"], "remote", "get-url", remote, check=False).stdout.strip()
+        if url.startswith(("https://github.com/", "git@github.com:")):
+            github.ensure_git_auth()
         out = git.push(i["repoPath"], branch_name=i.get("branch") or None,
                        remote=i.get("remoteUrl") or i.get("remote") or "origin",
                        destination_branch=i.get("destinationBranch") or None,

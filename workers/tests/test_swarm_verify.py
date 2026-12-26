@@ -59,7 +59,10 @@ MUTATION = """--- a/app.py
 
 
 def test_which_verifiers_run():
-    assert verify.plan_focuses("auto", ["seams", "bogus", "seams"]) == ["seams"]
+    assert verify.plan_focuses("auto", ["seams", "bogus", "seams"]) == []
+    gap = {"focus": "data", "requirement": "Retain updates", "gap": "Concurrent writers", "coveredBy": "writers"}
+    assert verify.plan_focuses("auto", ["seams"], verify.risks([gap])) == ["data"]
+    assert not verify.risks([gap], passed={"writers"})
     assert verify.plan_focuses("auto", []) == [] and verify.plan_focuses(0, ["fidelity"]) == []
     assert verify.plan_focuses(3, ["security"]) == ["security", "fidelity", "seams"]
     assert len(verify.plan_focuses(9, list(verify.FOCUSES))) == verify.MAX_VERIFIERS
@@ -242,7 +245,8 @@ def test_the_gate_runs_once_and_only_on_a_green_delivery(tmp_path, fake_task_inp
 
     def decide(**kw):
         base = dict(runId=run, round=1, repoPath=work, allGreen=True, ceilingUsd=0, verifiers="auto",
-                    verification={"focuses": ["fidelity", "seams"], "why": "parts"},
+                    verification={"risks": [{"focus": "fidelity", "requirement": "Export data", "gap": "Empty input"},
+                                            {"focus": "seams", "requirement": "Sync changes", "gap": "Reconnect"}]},
                     evaluation={"structured": {"delivered": True, "assessment": "done", "items": []}})
         return swarm_round(fake_task_input(**{**base, **kw})).output_data
 

@@ -98,8 +98,9 @@ Useful inputs (all optional; see [the input reference](workflow-inputs.md)):
 
 - `ceilingUsd` (default 60) sets the initial dollar budget. Remaining work may trigger a request for more budget or rounds.
 - `maxRounds` (default 8) and `maxWidth` (default 10: how many repair items the harness hands out in a round; it no longer limits how many items run at once).
-- `architects`, `verifiers`, `specs`, `design`: the design team, the verification gate, the spec kind
-  and whether design documents are written; `auto` lets the lead decide.
+- Use `architects`, `specs` and `design` to configure planning.
+- Leave `verifiers` on `auto` to probe specific unresolved requirements. Use `0` to disable optional
+  probes or `1` through `4` to request a count. Required acceptance checks still apply.
 
 ## Review a pull request
 

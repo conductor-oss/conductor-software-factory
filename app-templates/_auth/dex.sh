@@ -19,6 +19,8 @@ auth_start() {
   esac
   [ "${DJANGO_SETTINGS_MODULE:-}" != config.settings.prod ] && [ "${HOST:-127.0.0.1}" = 127.0.0.1 ] || { echo 'Local Dex is for loopback development only' >&2; return 1; }
   local folder="$RUN_DIR/dex" name; name=$(auth_name)
+  . scripts/dex-user.sh
+  dex_user "$name"
   mkdir -p "$folder"; chmod 700 "$folder"
   export DEX_PORT="${DEX_PORT:-18956}" WEB_PORT="${WEB_PORT:-18120}"
   for port in "$DEX_PORT" "$WEB_PORT"; do [[ "$port" =~ ^[0-9]+$ ]] && (( port > 0 && port < 65536 )) || return 1; done
@@ -45,10 +47,12 @@ staticClients:
   name: Local factory app
   secret: '$OIDC_CLIENT_SECRET'
   redirectURIs: ['$OIDC_REDIRECT_URI']
-connectors:
-- type: mockCallback
-  id: local
-  name: Local development identity
+enablePasswordDB: true
+staticPasswords:
+- email: developer@example.test
+  username: developer
+  userID: "00000000-0000-4000-8000-000000000001"
+  hash: '$DEX_PASSWORD_HASH'
 EOF
   )
   if ! cmp -s "$folder/config.yaml.next" "$folder/config.yaml"; then auth_stop; mv "$folder/config.yaml.next" "$folder/config.yaml"; else rm "$folder/config.yaml.next"; fi

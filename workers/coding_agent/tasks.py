@@ -923,6 +923,10 @@ def coding_agent(task):
 
 def _verification_only(i: dict) -> bool:
     """R121 round 7 paid for another project review after a spec verification with no edits."""
+    # Legacy runs could reach this worker without a routing decision. Never override a
+    # measured exception, a required skill or a new message the round needs resolved.
+    if (i.get("promptContext") or {}).get("reviewReason"):
+        return False
     if i.get("templateKey") != "swarm_evaluate" or i.get("completion") is not True:
         return False
     from common import git, skills, team_board
@@ -1256,12 +1260,14 @@ async def _coding_agent(task):
         )
         prompt = _append_context_paths(prompt, agent_context_paths)
 
-        domains = i.get("allowedDomains")
-        if isinstance(domains, str):
-            domains = [d.strip() for d in domains.split(",") if d.strip()]
-        if not domains:
-            from common.coding_agent import DEFAULT_ALLOWED_DOMAINS
-            domains = list(DEFAULT_ALLOWED_DOMAINS)
+        from common import capabilities
+        domains, granted_roots = capabilities.session(i, wt)
+        planning = i.get("templateKey") in capabilities.PLANNERS
+        read_only_plan = i.get("templateKey") in capabilities.READ_ONLY_PLANNERS
+        plan_tools = capabilities.READ_TOOLS if read_only_plan else capabilities.PLANNING_TOOLS
+        if planning and not read_only_plan and not packet_only:
+            prompt += await asyncio.to_thread(capabilities.planning_history, wt)
+            write_roots = write_roots or ["design", ".cc"]
         # Campaign runs can stay active for days; a 10-second heartbeat keeps task
         # ownership visible through worker restarts and long model turns.
         reporter = ProgressReporter(task, heartbeat_s=10.0).start()
@@ -1326,16 +1332,16 @@ async def _coding_agent(task):
                     resume_session_id=i.get("resumeSessionId") or None,
                     output_schema=output_schema,
                     allowed_domains=domains or None,
-                    setting_sources=_resolve_setting_sources(i.get("settingSources")),
+                    setting_sources=[] if planning else _resolve_setting_sources(i.get("settingSources")),
                     session_store=_SESSION_STORE,
                     on_turn=reporter.update,
                     # Optional tightening: restrict the tool surface (e.g. a read-only
                     # planner passes tools=["Read","Grep","Glob"]). `tools` is an
                     # availability gate — it can only remove built-ins, never add.
-                    tools=[] if packet_only else _as_list(i.get("tools")),
+                    tools=[] if packet_only else plan_tools if planning else _as_list(i.get("tools")),
                     # Web search and fetch for this session (a product team's research); off by default.
                     web=not packet_only and str(i.get("web") or "").strip().lower() in ("true", "1", "yes"),
-                    allowed_tools=[] if packet_only else _as_list(i.get("allowedTools")),
+                    allowed_tools=[] if packet_only else plan_tools if planning else _as_list(i.get("allowedTools")),
                     disallowed_tools=_as_list(i.get("disallowedTools")),
                     # Prime the prompt with the dir listing (skips the agent's first
                     # ls/Glob turn). Default on; set includeFileTree:false to disable.
@@ -1355,7 +1361,9 @@ async def _coding_agent(task):
                     host=model_tier.get("host") or None,
                     write_roots=write_roots,
                     # Paths the run's approvers or its policy granted (docs/PERMISSIONS.md).
-                    granted_roots=_as_list(i.get("writableRoots")),
+                    granted_roots=granted_roots,
+                    planning=planning,
+                    measure_only=capabilities.measure_only(i),
                     context_paths=[entry["path"] for entry in agent_context_paths],
                     feedback=watcher if watcher.active else None,
                     # The run's skills (common/skills.py): all, none or names; unset = the worker's default.
@@ -1510,6 +1518,8 @@ async def _coding_agent(task):
             "interruptedBy": res.get("interruptedBy"),
             "checkpoints": res.get("checkpoints") or [],
             "restoredCheckpoint": res.get("restoredCheckpoint"),
+            "execution": {"planning": planning, "packetOnly": packet_only, "domainCount": len(domains),
+                          "grantedRootCount": len(granted_roots)},
             "contextPaths": context_paths,
             "promptTemplate": {
                 "requestedSource": str(i.get("promptTemplateSource") or "auto"),

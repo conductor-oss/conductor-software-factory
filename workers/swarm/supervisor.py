@@ -42,7 +42,9 @@ def _snapshot(state, run: str) -> tuple[dict, dict]:
         st, body = app._conductor("GET", f"/workflow/{wid}?includeTasks=true")
         return body if st == 200 and isinstance(body, dict) else None
     live = live_mod.collect({**wf, "workflowId": run}, fetch) if wf else {}
-    return state.snapshot(run, wf=wf or None, live=live or None), live
+    snap = state.snapshot(run, wf=wf or None, live=live or None)
+    snap["measurement"] = state.measuring(wf)
+    return snap, live
 
 
 def _title(row: dict) -> str:

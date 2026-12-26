@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -230,27 +231,40 @@ class DeviceUnavailable(RuntimeError):
 DEVICES_AT_ONCE = max(1, min(4, (os.cpu_count() or 4) // 6))
 DEVICE_REFUSED = 78            # the exit code a job gets when a build measurement asked for it
 REFUSED_MARK = "[end-to-end]"  # and the words that say so
-# A build measurement runs no device job, whatever script, kit or helper asks for one: it gives each check (but a smoke
-# check) a token of this form instead of the host's, and the service refuses a job carrying it and records that it did,
-# so the measurement knows the check was end-to-end whatever the check printed. Run R181's baseline waited minutes
-# on a QA test adopted as a build check whose own helper posted to the service directly.
+# Non-smoke checks share the dependency service with device jobs. Bind permission to
+# this checkout and this invocation. A prefix alone must never authorize a host build.
 BUILD_TOKEN_PREFIX = "build-measurement:"
+
+
+def build_token(secret: str, tree: str, nonce: str) -> str:
+    data = (nonce + "\0" + os.path.realpath(tree)).encode()
+    mac = hmac.digest(secret.encode(), data, "sha256").hex()
+    return f"{BUILD_TOKEN_PREFIX}{nonce}:{mac}"
 
 
 def _refused_path(token: str) -> str:
     return os.path.join(HOME, "refused", hashlib.sha256(token.encode()).hexdigest()[:32])
 
 
-def was_refused(token: str) -> bool:
-    """Whether a device job carrying this build-measurement token was refused (and forget it)."""
+def _record_failure(token: str, reason: str) -> None:
     path = _refused_path(token)
-    if os.path.exists(path):
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        return True
-    return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(reason)
+
+
+def take_failure(token: str) -> str:
+    """Even a wrapper swallowing the exit code cannot turn a refused job into a pass."""
+    path = _refused_path(token)
+    try:
+        with open(path, encoding="utf-8") as f:
+            reason = f.read()
+        os.unlink(path)
+        return reason or "device operation refused"
+    except FileNotFoundError:
+        return ""
+
+
 _SLOTS = {"ios": threading.BoundedSemaphore(DEVICES_AT_ONCE), "android": threading.BoundedSemaphore(DEVICES_AT_ONCE)}
 _POOL_LOCK = threading.Lock()
 _WARM: dict[tuple, list[dict]] = {}
@@ -691,14 +705,18 @@ def _electron(tree: str, args: list[str], env: dict) -> tuple[int, str, str]:
 
 def handle(job: dict, token: str, sent_token: str) -> dict:
     """One job: check it, run it, answer ``{exit, stdout, stderr}``."""
-    if str(sent_token or "").startswith(BUILD_TOKEN_PREFIX):
-        os.makedirs(os.path.dirname(_refused_path(str(sent_token))), exist_ok=True)
-        open(_refused_path(str(sent_token)), "w").close()
-        return {"exit": DEVICE_REFUSED,
-                "stderr": f"device: {REFUSED_MARK} a build measurement runs no device job: the QA team runs this check\n"}
-    if not secrets.compare_digest(str(sent_token or ""), token):
-        return {"exit": 1, "stderr": "device: refused (not this host's token)\n"}
     driver, tree = str(job.get("driver") or ""), os.path.realpath(str(job.get("tree") or ""))
+    restricted = str(sent_token or "").startswith(BUILD_TOKEN_PREFIX)
+    if restricted:
+        nonce = sent_token[len(BUILD_TOKEN_PREFIX):].partition(":")[0]
+        if not token or not secrets.compare_digest(sent_token, build_token(token, tree, nonce)):
+            return {"exit": 1, "stderr": "device: invalid build token or checkout\n"}
+        if driver not in ("gradle", "maven"):
+            reason = "device operation refused during a non-smoke build check"
+            _record_failure(sent_token, reason)
+            return {"exit": DEVICE_REFUSED, "stderr": reason + "\n"}
+    elif not secrets.compare_digest(str(sent_token or ""), token):
+        return {"exit": 1, "stderr": "device: refused (not this host's token)\n"}
     if driver not in DRIVERS:
         return {"exit": 2, "stderr": f"device: unknown driver {driver!r}\n"}
     if not os.path.isdir(os.path.join(tree, ".cc-cache")):
@@ -714,6 +732,8 @@ def handle(job: dict, token: str, sent_token: str) -> dict:
             tree, [str(a) for a in job.get("args") or []], env)
     except (OSError, ValueError, RuntimeError) as e:
         code, out, err = 1, "", f"device {driver}: {e}\n"
+    if restricted and code:
+        _record_failure(sent_token, f"{driver} dependency preparation failed (exit {code}). " + err[-600:])
     return {"exit": code, "stdout": out, "stderr": err}
 
 

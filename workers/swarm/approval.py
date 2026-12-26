@@ -27,7 +27,10 @@ def _structured(evaluation) -> dict:
 
 def repo_key(target: dict | None, repo_path: str) -> str:
     slug = str((target or {}).get("slug") or "").strip()
-    return f"github:{slug}" if slug else os.path.abspath(repo_path or ".")
+    if not slug:
+        return os.path.abspath(repo_path or ".")
+    from common import links
+    return links.repository_key(target.get("provider") or "github", target.get("host") or "github.com", slug)
 
 
 @worker_task(task_definition_name="swarm_permissions")

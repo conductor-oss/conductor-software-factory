@@ -98,12 +98,13 @@ def run_test(work: str, command: str, *, label: str, env: dict, seconds: int = 0
     except OSError:
         pass
     perf = _read_json(os.path.join(out, "perf.json"), {})
-    return {"exitCode": r.exit_code, "stalled": bool(r.stalled), "seconds": round(r.duration_seconds or 0, 1),
+    from common import check_outcomes as verification
+    return verification.annotate({"command": command, "exitCode": r.exit_code, "stalled": bool(r.stalled), "seconds": round(r.duration_seconds or 0, 1),
             "output": check_execution.failure_output(docker_relay.with_errors((r.stdout or "") + (r.stderr or ""),
                                                                               failed_calls if r.exit_code else ""),
                                                      r.exit_code != 0, TAIL),
             "out": out, "signals": signals,
-            "perf": perf if isinstance(perf, dict) else {}, **({"stoppedBy": r.limited} if r.limited else {})}
+            "perf": perf if isinstance(perf, dict) else {}, **({"stoppedBy": r.limited} if r.limited else {})})
 
 
 def read_ledger(work: str) -> list[dict]:
@@ -131,11 +132,25 @@ def earlier_runs(ledger: list[dict], work: str, charter: str, command: str, shar
     except ValueError:
         return []
     sha = test_hash(work, charter, want)
-    return [{"exitCode": e.get("exitCode"), "stalled": False, "seconds": e.get("seconds") or 0.0, "own": e.get("by") == "harness",
-             "out": str(e.get("out") or "")}
-            for e in ledger if e.get("charter") == charter and e.get("sha") == sha and e.get("command") == want
-            and bool(e.get("shared")) == bool(shared) and e.get("exitCode") not in qa.NOT_RUN_CODES
-            and not str(e.get("label") or "").startswith(("probe-", "kept-"))]
+    from common import check_outcomes as verification
+    rows = []
+    for e in ledger:
+        if (e.get("charter") != charter or e.get("sha") != sha or e.get("command") != want
+                or bool(e.get("shared")) != bool(shared) or e.get("exitCode") in qa.NOT_RUN_CODES
+                or str(e.get("label") or "").startswith(("probe-", "kept-"))):
+            continue
+        folder = str(e.get("out") or "")
+        row = {"exitCode": e.get("exitCode"), "stalled": False, "seconds": e.get("seconds") or 0.0,
+               "own": e.get("by") == "harness", "out": folder}
+        if row["exitCode"] != 0:
+            try:
+                with open(os.path.join(folder, "output.txt"), "rb") as fh:
+                    fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL))
+                    row["output"] = fh.read().decode(errors="replace")
+            except OSError:
+                pass
+        rows.append(verification.annotate(row))
+    return rows
 
 
 def test_hash(work: str, charter: str, command: str) -> str:

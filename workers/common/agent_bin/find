@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Check expanded search roots before delegating to the system find."""
+import os
+import sys
+
+for arg in sys.argv[1:] or ["."]:
+    if arg == "-files0-from":
+        sys.exit("Use explicit repository paths for find.")
+    if os.path.realpath(arg) == "/":
+        sys.exit("Refused filesystem-wide find. Search the repository instead.")
+os.execv("/usr/bin/find", ["find", *sys.argv[1:]])

@@ -4,7 +4,7 @@ The web app requires a session; health probes stay public. Visit `/auth/login` t
 
 ## Local development: Dex in Docker
 
-With Docker running, execute `./start.sh` and open the **localhost** login URL it prints. The app and Dex use HTTPS; trust the development certificate `.run/dex/cert.pem` in your **development browser only**. Dex's loopback-only mock connector supplies a development identity with no external account. Override `WEB_PORT` or `DEX_PORT` before launch if needed. `./stop.sh` stops both; the private client secret and key stay in `.run/dex/`. Stop both and remove that directory to renew the 30-day certificate. Never publish this mock connector, share its key, or use this CA in production.
+With Docker running, execute `./start.sh` and open the **localhost** login URL it prints. The app and Dex use HTTPS; trust the development certificate `.run/dex/cert.pem` in your **development browser only**. Sign in to Dex with `developer@example.test` and the random password in the private file named at startup. Keep it out of logs and source control. Override `WEB_PORT` or `DEX_PORT` before launch if needed. `./stop.sh` stops both; the private client secret and key stay in `.run/dex/`. Stop both and remove that directory to renew the 30-day certificate. Never deploy this local account, share its key, or use this CA in production.
 
 ## Production: Auth0
 

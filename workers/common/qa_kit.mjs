@@ -15,6 +15,7 @@
 // silent wait looks stalled to the harness), faults that can only ever hit the app the kit itself started,
 // and what a test's assertions do not look at: errors in the app's log, memory and open files, processes
 // and ports left behind. Those are written to $QA_SIGNALS and reach the QA lead.
+import { waitForApp } from './readiness.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import http from 'node:http';
@@ -28,7 +29,6 @@ const RUN_DIR = process.env.QA_RUN_DIR || process.cwd();
 export const TARGET = process.env.QA_TARGET_URL || '';
 export const SECONDS = Number(process.env.QA_SECONDS || 30);
 export const NOT_RUN = 69; // the exit code of a test that could not run (qa.NOT_RUN_CODES)
-const READY_ATTEMPTS = 240; // x 0.5 s: a cold Maven or npm start included
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -157,7 +157,7 @@ class App {
     for (const s of [child.stdout, child.stderr]) {
       s.on('data', (c) => { for (const l of String(c).split('\n')) if (l) this.lines.push(l); if (this.lines.length > 2000) this.lines.splice(0, 500); });
     }
-    child.on('error', (e) => this.lines.push(`could not start ${start.join(' ')}: ${e.message}`));
+    child.on('error', error => { child.spawnError = error; });
     this.child = child;
     // The runner reads this when the test ends: an app whose test was cut off before it could stop it is not
     // left running (qa_run.py).
@@ -167,20 +167,8 @@ class App {
   }
 
   async _ready() {
-    let last = '';
-    for (let i = 1; i <= READY_ATTEMPTS; i += 1) {
-      if (this.child && this.child.exitCode !== null) {
-        throw new Error(`the app exited (code ${this.child.exitCode}) before ${this.readyUrl} answered:\n${this.log()}`);
-      }
-      try {
-        const { status, selfSigned } = await answers(this.readyUrl);
-        if (status < 500) { this.selfSigned = selfSigned; return; }
-        last = `HTTP ${status}`;
-      } catch (e) { last = e.code || e.message; }
-      if (i % 20 === 0) console.log(`waiting for the app at ${this.readyUrl}: attempt ${i} of ${READY_ATTEMPTS} (${last})`);
-      await sleep(500);
-    }
-    throw new Error(`${this.readyUrl} never answered (${last}); app log:\n${this.log()}`);
+    const response = await waitForApp(this.readyUrl, this.child, () => this.log(), answers, true);
+    this.selfSigned = response.selfSigned;
   }
 
   log(chars = 1500) { return this.lines.join('\n').slice(-chars); }

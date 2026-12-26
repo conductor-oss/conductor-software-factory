@@ -22,7 +22,8 @@
     "modelPolicySource",
     "modelPolicySha256",
     "modelsConfig",
-    "modelOverrides"
+    "modelOverrides",
+    "reviewContext"
   ],
   "inputTemplate": {
     "workdir": "",
@@ -39,7 +40,8 @@
     "modelPolicySource": "",
     "modelPolicySha256": "",
     "modelsConfig": "",
-    "modelOverrides": {}
+    "modelOverrides": {},
+    "reviewContext": {}
   },
   "outputParameters": {
     "results": "${finish.output.results}",
@@ -53,7 +55,9 @@
     "qaOnly": "${finish.output.qaOnly}",
     "sharedBuild": "${finish.output.sharedBuild}",
     "skipped": "${finish.output.skipped}",
-    "reds": "${finish.output.reds}"
+    "reds": "${finish.output.reds}",
+    "review": "${finish.output.review}",
+    "reviewReason": "${finish.output.reviewReason}"
   },
   "tasks": [
     {
@@ -185,7 +189,8 @@
       "inputParameters": {
         "workdir": "${workflow.input.workdir}",
         "joined": "${held_join.output}",
-        "alone": "${alone_later_join.output}"
+        "alone": "${alone_later_join.output}",
+        "reviewContext": "${workflow.input.reviewContext}"
       }
     }
   ]

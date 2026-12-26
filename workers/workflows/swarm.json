@@ -1,10 +1,16 @@
 {
-  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "build"]},
+  "metadata": {
+    "a2a.enabled": true,
+    "a2a.tags": [
+      "software-factory",
+      "build"
+    ]
+  },
   "name": "swarm",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",
-  "description": "The simple swarm: an architect agent designs, writes acceptance checks and splits the work; a team of agents builds the items in parallel in ONE shared private clone, committing and combining their own work and reasoning about any conflict; the harness measures the architect's checks and the architect judges each round and names the next items, until delivered or the budget is spent. The harness provisions, fans out, measures and loops; it makes no judgments.",
+  "description": "The architect defines the plan and checks. Agents implement and review each item. The harness measures the combined tree, routes gaps to the architect, probes unresolved risks and verifies delivery.",
   "inputParameters": [
     "descriptionImages",
     "repoPath",
@@ -43,7 +49,10 @@
     "mobilePlatform",
     "template",
     "authentication",
-    "theme"
+    "theme",
+    "requiredCi",
+    "requiredChecks",
+    "requireCi"
   ],
   "timeoutPolicy": "ALERT_ONLY",
   "timeoutSeconds": 0,
@@ -69,6 +78,8 @@
       "type": "SIMPLE",
       "inputParameters": {
         "link": "${workflow.input.link}",
+        "resolveChange": true,
+        "closesIssue": "${workflow.input.closesIssue}",
         "repoPath": "${workflow.input.repoPath}",
         "description": "${workflow.input.description}",
         "branchName": "${workflow.input.branchName}",
@@ -76,7 +87,13 @@
         "publish": "${workflow.input.publish}",
         "ready": "${workflow.input.ready}",
         "runId": "${workflow.workflowId}",
-        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}"
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "requiredCi": "${workflow.input.requiredCi}",
+        "requiredChecks": "${workflow.input.requiredChecks}",
+        "requireCi": "${workflow.input.requireCi}",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "ciRound": "${workflow.input.ciRound}",
+        "repair": "${workflow.input.repair}"
       }
     },
     {
@@ -119,7 +136,8 @@
         "mobilePlatform": "${workflow.input.mobilePlatform}",
         "template": "${workflow.input.template}",
         "authentication": "${workflow.input.authentication}",
-        "theme": "${workflow.input.theme}"
+        "theme": "${workflow.input.theme}",
+        "target": "${intake.output.target}"
       }
     },
     {
@@ -205,7 +223,13 @@
                           "design",
                           ".cc"
                         ],
-                        "allowedTools": "${setup.output.allowedTools}",
+                        "allowedTools": [
+                          "Read",
+                          "Grep",
+                          "Glob",
+                          "Edit",
+                          "Write"
+                        ],
                         "disallowedTools": "${setup.output.disallowedTools}",
                         "feedbackCorrelationId": "${workflow.workflowId}",
                         "feedbackRunId": "${workflow.workflowId}",
@@ -236,7 +260,14 @@
                         "promptTemplate": "",
                         "promptTemplateSource": "",
                         "spendRunId": "${workflow.workflowId}",
-                        "spendAuthor": "architect"
+                        "spendAuthor": "architect",
+                        "tools": [
+                          "Read",
+                          "Grep",
+                          "Glob",
+                          "Edit",
+                          "Write"
+                        ]
                       }
                     },
                     {
@@ -313,7 +344,10 @@
                 "taskReferenceName": "investigate_join",
                 "type": "JOIN",
                 "joinMode": "SYNC",
-                "joinOn": ["designs_join", "readers_join"]
+                "joinOn": [
+                  "designs_join",
+                  "readers_join"
+                ]
               },
               {
                 "name": "swarm_design_fold",
@@ -366,7 +400,13 @@
                         "design",
                         ".cc"
                       ],
-                      "allowedTools": "${setup.output.allowedTools}",
+                      "allowedTools": [
+                        "Read",
+                        "Grep",
+                        "Glob",
+                        "Edit",
+                        "Write"
+                      ],
                       "disallowedTools": "${setup.output.disallowedTools}",
                       "feedbackCorrelationId": "${workflow.workflowId}",
                       "feedbackRunId": "${workflow.workflowId}",
@@ -402,7 +442,14 @@
                       "promptTemplate": "",
                       "promptTemplateSource": "",
                       "spendRunId": "${workflow.workflowId}",
-                      "spendAuthor": "architect"
+                      "spendAuthor": "architect",
+                      "tools": [
+                        "Read",
+                        "Grep",
+                        "Glob",
+                        "Edit",
+                        "Write"
+                      ]
                     }
                   },
                   {
@@ -472,8 +519,17 @@
                     "worktreePath": "${setup.output.workdir}",
                     "modelRole": "design",
                     "sharedTree": true,
-                    "allowedWriteRoots": [],
-                    "allowedTools": "${setup.output.allowedTools}",
+                    "allowedWriteRoots": [
+                      "design",
+                      ".cc"
+                    ],
+                    "allowedTools": [
+                      "Read",
+                      "Grep",
+                      "Glob",
+                      "Edit",
+                      "Write"
+                    ],
                     "disallowedTools": "${setup.output.disallowedTools}",
                     "feedbackCorrelationId": "${workflow.workflowId}",
                     "feedbackRunId": "${workflow.workflowId}",
@@ -517,7 +573,14 @@
                     "promptTemplate": "",
                     "promptTemplateSource": "",
                     "spendRunId": "${workflow.workflowId}",
-                    "spendAuthor": "architect"
+                    "spendAuthor": "architect",
+                    "tools": [
+                      "Read",
+                      "Grep",
+                      "Glob",
+                      "Edit",
+                      "Write"
+                    ]
                   }
                 }
               ]
@@ -699,17 +762,24 @@
             "modelPolicySource": "${workflow.input.modelPolicySource}",
             "modelPolicySha256": "${workflow.input.modelPolicySha256}",
             "modelsConfig": "${workflow.input.modelsConfig}",
-            "modelOverrides": "${workflow.input.modelOverrides}"
+            "modelOverrides": "${workflow.input.modelOverrides}",
+            "reviewContext": {
+              "run": "${workflow.workflowId}",
+              "round": "${rounds.output.iteration}",
+              "skills": "${setup.output.skills}",
+              "planned": "${authoring.output.obligations}",
+              "required": "${intake.output.contract.requiredChecks}"
+            }
           }
         },
         {
           "name": "lead_review",
           "taskReferenceName": "lead_review",
           "type": "SWITCH",
-          "evaluatorType": "value-param",
-          "expression": "review",
+          "evaluatorType": "graaljs",
+          "expression": "$.review === 'none' ? 'none' : 'lead'",
           "inputParameters": {
-            "review": "${fold.output.review}"
+            "review": "${measure.output.review}"
           },
           "decisionCases": {
             "lead": [
@@ -750,7 +820,8 @@
                     "spec": "${formal.output.brief}",
                     "precedence": "${setup.output.precedence}",
                     "checkRules": "${setup.output.checkRules}",
-                    "resumeNote": "${fold.output.resumeNote}"
+                    "resumeNote": "${fold.output.resumeNote}",
+                    "reviewReason": "${measure.output.reviewReason}"
                   },
                   "schema": "${setup.output.schemas.evaluate}",
                   "modelsConfig": "${workflow.input.modelsConfig}",
@@ -782,10 +853,10 @@
           "taskReferenceName": "review_edits",
           "type": "SWITCH",
           "evaluatorType": "graaljs",
-          "expression": "($.skip === true || $.tree === 'unchanged') ? 'unchanged' : 'measure'",
+          "expression": "($.review === 'none' || $.tree === 'unchanged') ? 'unchanged' : 'measure'",
           "inputParameters": {
             "tree": "${evaluate.output.reviewTree}",
-            "skip": "${fold.output.skipRemeasure}"
+            "review": "${measure.output.review}"
           },
           "decisionCases": {
             "unchanged": []
@@ -825,7 +896,7 @@
           "inputParameters": {
             "skills": "${setup.output.skills}",
             "evaluation": "${evaluate.output}",
-            "review": "${fold.output.review}",
+            "review": "${measure.output.review}",
             "allGreen": "${remeasure.output.allGreen}",
             "measuredGreen": "${measure.output.allGreen}",
             "measuredBrief": "${measure.output.brief}",
@@ -894,7 +965,8 @@
                   "modelOverrides": "${workflow.input.modelOverrides}",
                   "modelResolution": "${model_policy.output}",
                   "skills": "${setup.output.skills}",
-                  "repoPath": "${intake.output.repoPath}"
+                  "repoPath": "${intake.output.repoPath}",
+                  "questions": "${decide.output.questions}"
                 }
               },
               {
@@ -1081,7 +1153,9 @@
         "branch": "${setup.output.branch}",
         "delivered": "${workflow.variables.delivered}",
         "originalBranch": "${setup.output.originalBranch}",
-        "originalHead": "${setup.output.originalHead}"
+        "originalHead": "${setup.output.originalHead}",
+        "contract": "${intake.output.contract}",
+        "plannedChecks": "${authoring.output.obligations}"
       }
     },
     {
@@ -1116,7 +1190,9 @@
         "ciRound": "${workflow.input.ciRound}",
         "ceilingUsd": "${workflow.input.ceilingUsd}",
         "runId": "${workflow.workflowId}",
-        "spentUsd": "${workflow.variables.spentUsd}"
+        "spentUsd": "${workflow.variables.spentUsd}",
+        "ready": "${intake.output.ready}",
+        "contract": "${intake.output.contract}"
       }
     },
     {
@@ -1139,7 +1215,9 @@
               "pullRequest": "${publish.output.pullRequest}",
               "ready": "${intake.output.ready}",
               "commentOnIssue": "${workflow.input.commentOnIssue}",
-              "closesIssue": "${workflow.input.closesIssue}"
+              "closesIssue": "${workflow.input.closesIssue}",
+              "ciState": "${ci.output.state}",
+              "draft": "${ci.output.draft}"
             }
           }
         ],
@@ -1163,7 +1241,7 @@
               "maxRounds": "${workflow.input.maxRounds}",
               "maxWidth": "${workflow.input.maxWidth}",
               "commentOnIssue": "${workflow.input.commentOnIssue}",
-              "closesIssue": "${intake.output.target.number}",
+              "closesIssue": "${intake.output.issueNumber}",
               "modelProfile": "${workflow.input.modelProfile}",
               "modelPolicy": "${workflow.input.modelPolicy}",
               "modelPolicySource": "${workflow.input.modelPolicySource}",
@@ -1176,12 +1254,56 @@
               "publishHarnessFiles": "${workflow.input.publishHarnessFiles}",
               "restoreHarnessFrom": "${publish.output.harnessRef}",
               "architects": "${workflow.input.architects}",
-              "verifiers": "${workflow.input.verifiers}"
+              "verifiers": "${workflow.input.verifiers}",
+              "requiredCi": "${ci.output.requiredCi}",
+              "requireCi": true,
+              "requiredChecks": "${finish.output.requiredChecks}",
+              "repair": true
             }
           }
         ]
       },
       "defaultCase": []
+    },
+    {
+      "name": "swarm_delivery",
+      "taskReferenceName": "delivery",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "local": {
+          "delivered": "${finish.output.delivered}",
+          "head": "${finish.output.head}",
+          "reason": "${finish.output.reason}",
+          "passedChecks": "${finish.output.passedChecks}"
+        },
+        "publication": {
+          "published": "${publish.output.published}",
+          "sourceHead": "${publish.output.sourceHead}",
+          "pushed": "${publish.output.pushed}",
+          "pullRequest": "${publish.output.pullRequest}"
+        },
+        "ci": {
+          "state": "${ci.output.state}",
+          "head": "${ci.output.head}",
+          "checks": "${ci.output.checks}",
+          "next": "${ci.output.next}",
+          "reason": "${ci.output.reason}",
+          "failing": "${ci.output.failing}",
+          "draft": "${ci.output.draft}"
+        },
+        "contract": "${intake.output.contract}",
+        "child": {
+          "delivery": "${followup.output.delivery}",
+          "sourceHandoff": "${followup.output.sourceHandoff}",
+          "branch": "${followup.output.branch}",
+          "readyForReview": "${followup.output.readyForReview}",
+          "spendUsd": "${followup.output.spendUsd}"
+        },
+        "handoff": "${finish.output.sourceHandoff}",
+        "branch": "${finish.output.branch}",
+        "ready": "${pr_ready.output.ready}",
+        "spent": "${workflow.variables.spentUsd}"
+      }
     },
     {
       "name": "retrospective",
@@ -1195,7 +1317,7 @@
             "runId": "${workflow.workflowId}",
             "repoPath": "${intake.output.repoPath}",
             "workdir": "${setup.output.workdir}",
-            "verdict": "${finish.output.verdict}",
+            "verdict": "${delivery.output.verdict}",
             "report": "${workflow.variables.assessment}",
             "modelProfile": "${workflow.input.modelProfile}",
             "modelPolicy": "${workflow.input.modelPolicy}",
@@ -1209,18 +1331,18 @@
     }
   ],
   "outputParameters": {
-    "verdict": "${finish.output.verdict}",
-    "delivered": "${finish.output.delivered}",
-    "sourceHandoff": "${finish.output.sourceHandoff}",
-    "branch": "${finish.output.branch}",
-    "head": "${finish.output.head}",
+    "verdict": "${delivery.output.verdict}",
+    "delivered": "${delivery.output.delivered}",
+    "sourceHandoff": "${delivery.output.sourceHandoff}",
+    "branch": "${delivery.output.branch}",
+    "head": "${delivery.output.head}",
     "assessment": "${workflow.variables.assessment}",
-    "spendUsd": "${workflow.variables.spentUsd}",
+    "spendUsd": "${delivery.output.spendUsd}",
     "rounds": "${rounds.output.iteration}",
-    "pullRequest": "${publish.output.pullRequest}",
-    "ci": "${ci.output.state}",
-    "readyForReview": "${pr_ready.output.ready}",
-    "followUp": "${followup.output}",
+    "pullRequest": "${delivery.output.pullRequest}",
+    "ci": "${delivery.output.ci}",
+    "readyForReview": "${delivery.output.ready}",
+    "followUp": "${followup.output.delivery}",
     "target": "${intake.output.target}",
     "spec": {
       "kind": "${formal.output.kind}",
@@ -1235,7 +1357,8 @@
     "phases": "${finish.output.phases}",
     "intermittent": "${finish.output.intermittent}",
     "size": "${authoring.output.size}",
-    "sizeWhy": "${authoring.output.sizeWhy}"
+    "sizeWhy": "${authoring.output.sizeWhy}",
+    "delivery": "${delivery.output.delivery}"
   },
   "inputTemplate": {
     "descriptionImages": [],
@@ -1275,7 +1398,10 @@
     "mobilePlatform": "",
     "template": "",
     "authentication": false,
-    "theme": ""
+    "theme": "",
+    "requireCi": false,
+    "requiredCi": [],
+    "requiredChecks": []
   },
   "failureWorkflow": "run_retrospective"
 }

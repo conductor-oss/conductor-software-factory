@@ -62,8 +62,9 @@ All optional; every input and default is in [`docs/workflow-inputs.md`](docs/wor
 
 - `ceilingUsd` (60) and `maxRounds` (8) set initial allowances. The team requests extensions
   when needed. `maxWidth` (10) limits repair assignments in a round.
-- `architects`, `verifiers`, `specs`, `design`: `auto` lets the lead decide the design team, the
-  verification gate, the spec (`tla`, `openspec`, `none`) and design documents.
+- With `auto`, the lead chooses the design team, spec and design documents.
+- `verifiers: auto` probes unresolved requirements only. Set `0` to disable optional probes
+  or `1` through `4` to request a count.
 - `publish` (`pr` by default with a link, `none` without), `ready` (`ci`), `ciRounds` (2).
 - `modelProfile`: a named model profile ([`docs/model-profiles.md`](docs/model-profiles.md)).
 - `continueFrom`: a finished run to build on (the console's **Continue this work**).

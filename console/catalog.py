@@ -200,7 +200,7 @@ _MODEL_PROFILE = Field("modelProfile", "Model profile", "text", "", advanced=Tru
 CATALOG: dict[str, WorkflowSpec] = {
     "chore": WorkflowSpec("chore", "Start a chore", "Run a tool or describe a task for this repository.", (
         Field("repoPath", "Repository folder", "text", "", help="Existing checkout or a new folder on the selected worker. Chores start from committed files."),
-        Field("link", "GitHub repository", "text", "", help="Use a repository URL instead of a local folder."),
+        Field("link", "Repository", "text", "", help="Use a repository URL instead of a local folder."),
         Field("category", "Category", "text", ""),
         Field("tool", "Tool", "text", ""),
         Field("description", "What needs doing?", "multiline", ""),
@@ -216,8 +216,7 @@ CATALOG: dict[str, WorkflowSpec] = {
               "agents builds it in parallel in one shared clone and works out conflicts themselves; the "
               "architect judges each round until the checks pass. The result is a branch in your repo.",
         fields=(
-            Field("link", "Link", "text", "", help="a GitHub issue, pull request or repository; the result "
-                  "is a pull request"),
+            Field("link", "Link", "text", "", help="Repository, issue or change request. Choose Publish for non-GitHub providers."),
             Field("repoPath", "Repo path", "text", "", help="local checkout; with a link, leave empty to work in "
                   "a temporary checkout"),
             Field("description", "What to build", "multiline", "", help="the whole request; with an issue or "
@@ -238,15 +237,18 @@ CATALOG: dict[str, WorkflowSpec] = {
                   help="auto: the lead architect decides whether to hand deep parts' designs to designers (none for "
                   "a small change); 1: the lead alone; N: the lead and at most N-1 designers"),
             Field("verifiers", "Verifiers", "text", "auto", advanced=True,
-                  help="auto: the lead picks independent verifiers for the green build (none for a small change); "
-                  "0: off; N: that many (at most 4); only what the harness reproduces can block delivery"),
+                  help="Auto probes specific unresolved questions only. "
+                  "Use 0 to disable probes or 1–4 to request a count. Required checks still run."),
             Field("publishHarnessFiles", "Include the harness's files (.cc/) in the pull request", "bool", False,
                   advanced=True, help="off: the pull request carries only the project's own changes"),
             Field("publish", "Publish", "enum", "", choices=("", "pr", "branch", "none"), advanced=True,
-                  help="pr (default with a link): push and open a draft pull request; branch: push only; none"),
+                  help="GitHub links default to pr. Other providers and local runs default to none."),
             Field("base", "Base branch", "text", "", advanced=True, help="default: the repository's default branch"),
-            Field("ready", "Mark ready", "enum", "", choices=("", "ci", "never"), advanced=True,
-                  help="ci (default): take the pull request out of draft once the repository's CI passes"),
+            Field("ready", "Mark ready", "enum", "", choices=("", "ci", "never", "trigger"), advanced=True,
+                  help="Use trigger only when authorized to leave draft before checks run. CI is verified again after readiness."),
+            Field("requireCi", "Require published CI evidence", "bool", False, advanced=True),
+            Field("requiredCi", "Required CI check names, comma separated", "text", "", advanced=True),
+            Field("requiredChecks", "Required local check IDs, comma separated", "text", "", advanced=True),
             Field("ciRounds", "Follow-up runs for failing CI", "int", 2, advanced=True),
             Field("commentOnIssue", "Comment on the issue when ready", "bool", False, advanced=True),
             Field("contextFiles", "Context files", "multiline", "", advanced=True,

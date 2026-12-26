@@ -255,6 +255,7 @@ async def _run_codex_sdk(
     granted_roots: list[str] | None = None,
     web: bool = False,
     response_only: bool = False,
+    planning: bool = False,
     disable_subagents: bool = False,
     on_command=None,
     endpoint: str | None = None,
@@ -279,7 +280,7 @@ async def _run_codex_sdk(
     # specific restriction buys here, only false test failures.
     session_config: dict[str, Any] = {**NATIVE_SKILLS_OFF, **({"sandbox_workspace_write": {"network_access": True, **(
         {"writable_roots": roots} if (roots := writable_roots(worktree, granted_roots)) else {})}} if write else {})}
-    if response_only:
+    if response_only or planning:
         session_config.update({"features": {"shell_tool": False, "unified_exec": False, "multi_agent": False},
                                "web_search": "disabled", "mcp_servers": {}})
     elif disable_subagents:
@@ -501,6 +502,7 @@ def _run_codex_cli(
     granted_roots: list[str] | None = None,
     web: bool = False,
     response_only: bool = False,
+    planning: bool = False,
     disable_subagents: bool = False,
     on_command=None,
     endpoint: str | None = None,
@@ -527,9 +529,9 @@ def _run_codex_cli(
         args += ["resume", resume_session_id]
     args += [prompt, "-C", worktree, "--skip-git-repo-check", "--json", "-s", sandbox]
     args += ["-c", "skills.include_instructions=false"]  # NATIVE_SKILLS_OFF
-    if response_only or disable_subagents:
+    if response_only or planning or disable_subagents:
         args += ["-c", "features.multi_agent=false"]
-    if response_only:
+    if response_only or planning:
         for config in ("features.shell_tool=false", "features.unified_exec=false",
                        'web_search="disabled"', "mcp_servers={}"):
             args += ["-c", config]
@@ -708,6 +710,7 @@ async def run_codex_agent(
     granted_roots: list[str] | None = None,
     web: bool = False,
     response_only: bool = False,
+    planning: bool = False,
     disable_subagents: bool = False,
     on_command=None,
     endpoint: str | None = None,
@@ -735,7 +738,7 @@ async def run_codex_agent(
                 text, worktree=worktree, model=model, write=write, effort=effort,
                 output_schema=schema, resume_session_id=resume,
                 on_turn=on_turn, extra_env=extra_env, steer=steer, max_budget_usd=max_budget_usd,
-                granted_roots=granted_roots, web=web, on_command=on_command, response_only=response_only,
+                granted_roots=granted_roots, web=web, on_command=on_command, response_only=response_only, planning=planning,
                 disable_subagents=disable_subagents, endpoint=endpoint, host=host), schema)
         log.info("codex driver: CLI fallback (%s)",
                  "CODEX_DRIVER=cli" if CODEX_DRIVER == "cli" else "openai_codex not installed")
@@ -744,7 +747,7 @@ async def run_codex_agent(
             text, worktree=worktree, model=model, write=write,
             output_schema=schema, resume_session_id=resume,
             on_turn=on_turn, extra_env=extra_env, granted_roots=granted_roots, web=web, on_command=on_command,
-            response_only=response_only, disable_subagents=disable_subagents,
+            response_only=response_only, planning=planning, disable_subagents=disable_subagents,
             endpoint=endpoint, host=host, effort=effort), schema)
 
     res = await session(prompt + (local_model.schema_text(asked) if asked else ""), resume_session_id)

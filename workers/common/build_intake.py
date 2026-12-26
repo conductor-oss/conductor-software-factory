@@ -56,7 +56,7 @@ def authenticated_page_clients(client: Client, admin_client: Client) -> None:
     replace('.env.example', 'WEB_PORT=18120', 'WEB_PORT=18120\nDEX_PORT=18956')
     replace('start.sh', '"http://127.0.0.1:$WEB_PORT/"', '"${AUTH_READY_URL:-http://127.0.0.1:$WEB_PORT/healthz}"')
     replace('stop.sh', '\nlaunch_env\n', '\nlaunch_env\n. scripts/dex.sh\nauth_stop\n')
-    targets = {'scripts/dex.sh': 'dex.sh', 'auth_config.md': 'auth_config.md',
+    targets = {'scripts/dex.sh': 'dex.sh', 'scripts/dex-user.sh': 'dex-user.sh', 'auth_config.md': 'auth_config.md',
                'templates/sign_in.html': 'sign_in.html', 'tests/signed_in.py': 'signed_in.py', 'tests/test_login_required.py': 'login_contract.py'}
     for name in ('factory_auth', *targets, '.app-template/oidc-enabled'):
         dest = root / name

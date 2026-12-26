@@ -23,7 +23,7 @@ import time
 
 from . import github_attachments, linked_context, pr_description
 
-from .exec import run
+from .exec import run as _run
 from .pr_review import STATE_NOT_OPEN
 
 log = logging.getLogger("gitops.github")
@@ -110,6 +110,13 @@ def post_issue_comment(repo_or_url: str, number: int, body: str) -> dict:
         return json.loads(result.stdout or "{}")
     finally:
         os.unlink(path)
+
+
+def run(cmd, **kwargs):
+    if cmd[0] == "gh" and not kwargs.get("clean_env"):
+        from .capabilities import git_credentials
+        kwargs["env"] = {**git_credentials(), **(kwargs.get("env") or {})}
+    return _run(cmd, **kwargs)
 
 
 def ensure_git_auth() -> bool:

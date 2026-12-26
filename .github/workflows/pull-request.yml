@@ -105,3 +105,5 @@ jobs:
           done
           test -s "$CSF_HOME/factory.sqlite3"
           make smoke | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[execution]/g'
+      - name: Model-check runtime safety and require all six counterexamples
+        run: workers/.venv/bin/python formal/runtime/prove.py

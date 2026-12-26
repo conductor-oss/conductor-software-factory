@@ -34,6 +34,26 @@ def mode() -> str:
     return "auto" if str(os.environ.get("TOOL_INSTALL") or "ask").strip().lower() == "auto" else "ask"
 
 
+# A grant authorizes one command. It cannot turn a description, option, path or
+# sandbox diagnosis into an installer argument.
+COMMAND = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+RESTRICTED = re.compile(r"\bsandbox(?:ed)?\b|operation not permitted|permission denied|access denied|"
+                        r"shmget|mach_port|\b(?:eperm|eacces)\b", re.I)
+
+
+def installable(command: str, why: str = "") -> bool:
+    return bool(COMMAND.fullmatch(command) and not RESTRICTED.search(why))
+
+
+def requested_command(kind: str, target: str, why: str) -> str:
+    if kind not in ("tool", "harness"):
+        return ""
+    name = target if kind == "tool" else tool_of(target, why)
+    if name.startswith("`") and name.endswith("`"):
+        name = name[1:-1]
+    return name if installable(name, f"{target} {why}") else ""
+
+
 def tool_of(target: str, why: str = "") -> str:
     """The command a request says is missing ("`rg` on PATH for …", "ripgrep (`rg`) availability"), or ""."""
     text = f"{target} {why}"
@@ -60,6 +80,8 @@ def on_path(tool: str) -> str:
 
 def install_command(tool: str) -> list[str] | None:
     """How this host installs ``tool``: Homebrew where it is (macOS, Linuxbrew); None when no installer is known."""
+    if not installable(tool):
+        return None
     brew = shutil.which("brew", path=_path())
     formula = FORMULAS.get(tool, tool)
     if not brew or not formula:
@@ -69,6 +91,8 @@ def install_command(tool: str) -> list[str] | None:
 
 def install(tool: str, *, runner=None) -> tuple[bool, str]:
     """Install ``tool`` on this host and check it is on the PATH now: (installed, what happened)."""
+    if not installable(tool):
+        return False, "expected one executable name"
     if on_path(tool):
         return True, f"{tool} is on this host already: {on_path(tool)}"
     cmd = install_command(tool)
