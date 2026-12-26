@@ -51,6 +51,8 @@ def _has(package: str) -> bool:
 def install_kit() -> bool:
     """The kit beside the scenario helper, rewritten only when it changed."""
     try:
+        if not browser_service.install_readiness(os.path.dirname(KIT)):
+            return False
         with open(_KIT_SOURCE, encoding="utf-8") as fh:
             want = fh.read()
         try:

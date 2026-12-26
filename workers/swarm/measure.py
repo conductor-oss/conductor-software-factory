@@ -29,6 +29,7 @@ import time
 from conductor.client.worker.worker_task import worker_task
 
 from swarm import fix_targets
+from common import check_outcomes as verification
 from common import experience, git, polling
 from common.results import fail, ok
 
@@ -95,6 +96,22 @@ def _slug(text: str) -> str:
 
 # ─────────────────────────────── one check ───────────────────────────────
 def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=None) -> dict:
+    from common import measure_plan
+    problem = verification.preflight(work, c)
+    if problem and not (c.get("fixTarget") and not fix_targets.runnable(c)):
+        row = {"exitCode": 2, "invalidCheck": True, "output": problem, "seconds": 0}
+    else:
+        row = _execute(work, tree, env, c, alone=alone, stop_if=stop_if)
+    result = verification.annotate({"id": c.get("id"), "command": c.get("command"),
+                                    "fixTarget": bool(c.get("fixTarget")), **row})
+    if tree and result["outcome"] == "PASS":
+        _t()._checkpoint(work, tree, result)
+    if tree and result["outcome"] in ("INVALID_CHECK", "PERMISSION_BLOCKED"):
+        measure_plan.checkpoint(work, tree, result)
+    return result
+
+
+def _execute(work, tree, env, c, *, alone, stop_if):
     """Run one check on the committed tree, as swarm_measure did: the progress and overrun rules, a device token for a
     smoke check, docker errors under a failure, its pass recorded the moment it finishes, its time in the history."""
     from common import check_execution, device_service as _devices, docker_relay as _docker
@@ -121,7 +138,7 @@ def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=No
         qa_env = _qa_tools.env()
     times = t._read_check_times(work)
     expected, typical = t._check_budget(times, c)
-    token = "" if _spec.level(c) == "smoke" else _devices.BUILD_TOKEN_PREFIX + _uuid.uuid4().hex
+    token = "" if _spec.level(c) == "smoke" else _devices.build_token(env.get("DEVICE_TOKEN", ""), work, _uuid.uuid4().hex)
     errors = _docker.errors_file(work)
     env_c = {**env, **qa_env, _docker.ERRORS_ENV: errors, **({"DEVICE_TOKEN": token} if token else {})}
     # Record the rendered state inside the existing smoke. Never borrow a prior attempt's images.
@@ -136,6 +153,10 @@ def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=No
         return {"id": c.get("id"), "command": c.get("command"), "exitCode": None, "output": str(e), "alone": alone}
     out = (r.stdout or "") + (r.stderr or "")
     calls = _docker.take_errors(errors)
+    failure = _devices.take_failure(token) if token else ""
+    if failure:
+        return {"exitCode": r.exit_code or 1, "serviceFailure": failure, "seconds": r.duration_seconds,
+                "output": failure + "\n" + t._check_output(out, True), "alone": alone}
     # Go exits successfully when an exact -run expression selects no test (including a renamed one).
     if c.get("fixTarget") and str(c.get("command")).startswith("go test ") and r.exit_code == 0 and (
             "[no tests to run]" in out or "[no test files]" in out):
@@ -143,9 +164,6 @@ def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=No
                 "fixTarget": True, "output": f"{fix_targets.UNRESOLVED}: Go found no matching test."}
     if r.exit_code != 0:
         out = _docker.with_errors(out, calls)
-    if token and _devices.was_refused(token):
-        return {"id": c.get("id"), "command": c.get("command"), "exitCode": r.exit_code, "qaOnly": True,
-                "seconds": r.duration_seconds, "output": out[-600:], "alone": alone}
     k = _key(c)
     with _FILES_LOCK:
         times = t._read_check_times(work)
@@ -170,8 +188,6 @@ def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=No
                                   if not p.is_symlink()}
     if c.get("fixTarget"):
         res["fixTarget"] = True
-    if tree and r.exit_code == 0 and not (r.stalled or r.overran or r.limited):
-        t._checkpoint(work, tree, res)
     return res
 
 
@@ -316,6 +332,8 @@ def alone_groups(checks: list[dict], ran: dict[int, dict], alone: list[int], red
             g = {"mode": "alone", "confirm": green_was}
         else:
             r = ran[n]
+            if verification.blocked(r):
+                continue
             same = bool(red_tails) and last_line(r.get("output")) and \
                 last_line(r.get("output")) == (red_tails or {}).get(str(c.get("id")))
             if not r.get("alone") and not same and t._runs_again_alone(c, r, red_before):
@@ -334,7 +352,7 @@ def alone_groups(checks: list[dict], ran: dict[int, dict], alone: list[int], red
 
 def _confirmable(r: dict) -> bool:
     """A failure worth one more run alone: not a hang, an overrun, a refused device or a stopped run."""
-    return r.get("exitCode") not in (0, None) and not (r.get("stalled") or r.get("overran") or r.get("qaOnly")
+    return not verification.blocked(r) and r.get("exitCode") not in (0, None) and not (r.get("stalled") or r.get("overran") or r.get("qaOnly")
                                                        or r.get("stoppedBy"))
 
 
@@ -366,6 +384,8 @@ def merged(checks: list[dict], ran: dict[int, dict], alone_ran: dict[int, dict])
     for n, c in enumerate(checks, 1):
         r = alone_ran.get(n) or ran.get(n) or {"id": c.get("id"), "command": c.get("command"), "exitCode": None,
                                                "output": "not run: the measurement ended before it"}
+        if r.get("exitCode") is None and not r.get("unmeasured"):
+            r = verification.annotate(r)
         out.append({k: v for k, v in r.items() if k != "n"})
     return out
 
@@ -411,7 +431,7 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
         harness.append({"id": "design-matches-product", "command": "harness: the app uses product/ux's tokens and colours",
                         "exitCode": 0 if design["ok"] else 1, "seconds": 0, "stalled": False,
                         "output": design_check.report(design)})
-    conformance = app_templates.check(work)
+    conformance = app_templates.check(work, run=run)
     if not conformance.get("applies") and os.path.isdir(os.path.join(work, ux_themes.IN_TREE)):
         themed = design_check.check(work, root=ux_themes.IN_TREE)
         if themed.get("applies"):
@@ -462,11 +482,22 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     if targets is not None or follows_targeted or any(r.get("fixTarget") for r in previous.get("results") or []):
         previous = {}
     reusable = measure_plan.reusable(previous, tree, granted)
+    if reusable:
+        from swarm import spec
+        required = [c for c in spec.read_checks(work) if spec.build_runs(work, c)]
+        if (verification.missing(required, previous.get("results") or [])
+                or not verification.green(required, previous.get("results") or [])):
+            reusable = False
+            previous = {}
     if reusable and not since:
         rows = _list(previous.get("results"))
         # Run R009 already had seven passes on this tree. Keep those measurements and replace the old
         # scaffold verdict, including template-conforms when its only complaint was missing packaging.
         current_template = next((r for r in harness if r["id"] == app_templates.CHECK_ID), None)
+        if current_template and current_template["exitCode"] and not any(r.get("id") == app_templates.CHECK_ID for r in rows):
+            rows = [*rows, current_template]
+            previous = t.measured_output(rows, **base, qa_only=previous.get("qaOnly"),
+                                         shared_build=previous.get("sharedBuild"))
         if any(app_launch.legacy_gate(r) or (current_template and r.get("id") == app_templates.CHECK_ID
                and r.get("exitCode") != current_template["exitCode"]) for r in rows):
             rows = [current_template if current_template and r.get("id") == app_templates.CHECK_ID else r
@@ -570,6 +601,7 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     write_state(work, measurement, {
         "done": False, "run": run, "tree": tree, "commit": commit, "changes": changes, "kind": kind,
         "targeted": targets is not None, "reviewOnly": review_only, "decided": decided, "kept": kept,
+        "required": [{"id": c["id"], "command": c.get("command", "")} for c in checks],
         "harness": harness, "qaOnly": qa_only, "first": first, "later": later,
         "firstAlone": alone, "specDecided": spec_decided, "specLater": spec_later,
         "redBefore": red_before, "greenBefore": green_before, "redTails": red_tails, "env": {}, "sharedBuild": None})
@@ -660,6 +692,7 @@ def own_check_tasks(work: str, item: dict, rnd: int, run: str = "") -> dict:
         for e in ([v] if "group" in v else v.values()):   # a lane's chain holds one entry per check
             if isinstance(e, dict) and isinstance(e.get("group"), dict):
                 e["group"]["own"] = True   # run_group: it runs on the working tree, not on a measurement's
+                e["group"]["run"] = run
                 e["group"]["owns"] = item.get("owns") or []
     return {"tasks": [{**t, "optional": True} for t in tasks], "inputs": inputs, "ids": [str(c.get("id")) for c in checks]}
 
@@ -674,6 +707,8 @@ def own_red(r: dict) -> bool:
     """The check gave its own failing answer: it ran to an exit code that is not 0, and was not stopped (stalled, far
     past its history, stopped by its step). A check the harness could not run proves nothing either way."""
     r = _mapping(r)
+    if r.get("outcome"):
+        return verification.repairable(r)
     return (r.get("exitCode") not in (0, None, "") and not r.get("stalled") and not r.get("overran")
             and not r.get("stoppedBy") and not r.get("qaOnly"))
 
@@ -721,6 +756,7 @@ def run_group(work: str, measurement: str, group: dict, *, stop_if=None, progres
                 return [run_one(work, tree, env, fix_targets.selected({"id": "spec-conformance"}), alone=True)]
             group = {**group, "checks": [{**c, **by_id.get(c["id"], fix_targets.selected({"id": c["id"]}))}
                                          for c in group.get("checks") or []]}
+    blocked_results = {}
     if group.get("own"):
         # An item's own check (own_check_tasks): no measurement committed this tree, so the check names what it runs
         # on. Its pass is recorded for that tree (run_one), and the round's measurement keeps or carries it.
@@ -732,6 +768,13 @@ def run_group(work: str, measurement: str, group: dict, *, stop_if=None, progres
         current = {c["id"]: c for c in fix_targets.for_items(work, [item])}
         group = {**group, "checks": [{**current.get(c["id"], fix_targets.selected({"id": c["id"]})), "n": c["n"]}
                                      for c in queued]}
+        from common import measure_plan
+        prior = measure_plan.last_measurement(work).get("results") or []
+        granted = t._granted_since(str(group.get("run") or ""), work)
+        for c in group["checks"]:
+            cached = next((r for r in prior if verification.reuse_blocker(r, c, tree, granted)), None)
+            if cached:
+                blocked_results[c["n"]] = {**cached, "reused": True, "seconds": 0}
     if group.get("spec"):
         results: list[dict] = []
         current = {"tree": tree, "stop_if": stop_if, "progress": progress}
@@ -739,7 +782,7 @@ def run_group(work: str, measurement: str, group: dict, *, stop_if=None, progres
         return results
     if group.get("mode"):
         return [run_alone(work, tree, env, group, stop_if=stop_if)]
-    return [{**run_one(work, tree, env, c, alone=bool(group.get("alone")), stop_if=stop_if), "n": c["n"]}
+    return [{**(blocked_results.get(c["n"]) or run_one(work, tree, env, c, alone=bool(group.get("alone")), stop_if=stop_if)), "n": c["n"]}
             for c in _list(group.get("checks"))]
 
 
@@ -783,7 +826,7 @@ def settle(work: str, measurement: str, joined, *, alone=None) -> dict:
     if kind == "openspec":
         t._run_openspec(results, {"tree": tree}, work)
     results += spec
-    green = all(r.get("exitCode") == 0 for r in results if not r.get("qaOnly") and not app_launch.legacy_gate(r))
+    green = all(r.get("exitCode") == 0 for r in results if not app_launch.legacy_gate(r))
     decided = _mapping(state.get("decided"))
     settled = measure_plan.settle({**decided}, green)
     later = _list(state.get("later"))
@@ -827,9 +870,9 @@ def finish(work: str, measurement: str, joined, *, stop_if=None, alone=None) -> 
     results = [*_list(state.get("firstResults")), *later, *spec, *_list(state.get("held")),
                *_list(state.get("harness"))]   # screens against their mocks are QA's (swarm/spec.py QA_NAMED)
     qa_only = list(_list(state.get("qaOnly")))
-    refused = [r for r in results if r.get("qaOnly")]
-    qa_only += [str(r.get("id")) for r in refused if str(r.get("id")) not in qa_only]
-    results = [r for r in results if not r.get("qaOnly") and not app_launch.legacy_gate(r)]
+    # Only the planner can designate QA work. Refusal during a build is missing evidence.
+    results = [verification.annotate(r) if r.get("qaOnly") else r for r in results if not app_launch.legacy_gate(r)]
+    results.extend(verification.missing(state.get("required") or [], results))
     kept_ids = {str(r.get("id")) for r in _list(state.get("kept"))} | {str(r.get("id")) for r in _list(state.get("held"))}
     for r in results:
         if state.get("targeted"):
@@ -942,6 +985,16 @@ def measure_finish(task):
         # reviewed, and this measurement's results are replaced by the next one's before it decides.
         out = {**out, "reds": [str(_mapping(r).get("id")) for r in _list(out.get("results"))
                                if _mapping(r).get("exitCode") != 0]}
+        context = _mapping(i.get("reviewContext"))
+        if context:
+            from common import blackboard
+            from swarm import verify
+            reason = verify.review_reason(str(i["workdir"]), context, out)
+            out.update(review="lead" if reason else "none",
+                       reviewReason=reason or "Every item independently reviewed and the measured checks passed")
+            blackboard.post_fact(context["run"], "harness", "round_review",
+                                 {"round": context["round"], "review": out["review"], "reason": out["reviewReason"],
+                                  "tree": out.get("tree")})
         green = sum(1 for r in _list(out.get("results")) if _mapping(r).get("exitCode") == 0)
         return ok(task, out, [f"[measure_finish] {green}/{len(_list(out.get('results')))} green"])
     except Exception as e:  # noqa: BLE001

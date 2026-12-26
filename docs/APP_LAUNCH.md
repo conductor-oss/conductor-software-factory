@@ -3,6 +3,13 @@
 Runnable app templates provide these defaults when a project is created. A project may change its launch process or
 remove its scripts and container files. Build acceptance checks cover the requested behavior.
 
+## Readiness
+
+Build scenarios, QA and shared QA keep probing the configured URL after a launcher exits successfully.
+A signal, a nonzero exit or a spawn failure fails startup. An HTTP response below 500 lets the scenario
+begin. Keep application assertions in the scenario. Use the project stop script for services in separate
+process groups. See the [runtime safety model](RUNTIME_SAFETY.md).
+
 ## The contract
 
 - **`./start.sh`** at the repository root, executable (`#!/usr/bin/env bash`, mode 755). It:

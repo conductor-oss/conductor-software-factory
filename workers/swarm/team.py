@@ -100,12 +100,8 @@ def is_design(item: dict) -> bool:
 # (four architects, 13 check authors, 19 item reviews; run R111).
 DIRECT, STANDARD, SYSTEM = "direct", "standard", "system"
 SIZE_KIND = "size"
-# An item's first attempt is reviewed by the lead, not by a session of its own: in 205 item runs on this host the
-# item's own review accepted all 110 attempts it judged (2 made small fixes), and every rework came from the harness or
-# the lead (2026-12-19). It cost ~33 s on each item's path and 45% of a hello world's one item (run R171). A design
-# is read by the lead's design review, after the harness's lint of the part; a build item by the round's review, after
-# the measurement. A second attempt exists because the first was not accepted, and keeps its reviewer; so does any
-# attempt of a run whose review role must apply a skill (common/skills.py `for_role`), which only that session does.
+# The design lead integrates the parts. Implementations need an independent item verdict
+# so a clean round can finish without another agent reading the same changes.
 LEAD_REVIEWS = ("NOT REVIEWED in its own loop: the lead architect's {review} is its review. Read what it changed.")
 
 
@@ -150,10 +146,8 @@ def recorded_size(run: str) -> dict:
 
 
 def lead_reviews(item: dict, required_review_skills: list | None = None) -> bool:
-    """Whether this attempt of a build's item (a part's design or a build item) is the lead's to review, not a session
-    of its own: its first attempt, unless the run's review role must apply a skill. QA charters and product lenses keep their own reviewers."""
-    item = item or {}
-    return (int(item.get("attempt") or 1) == 1 and not required_review_skills
+    """Design still has its own integration review. Every build attempt has a reviewer."""
+    return (is_design(item) and int(item.get("attempt") or 1) == 1 and not required_review_skills
             and str(item.get("flow") or "") in ("", "build"))
 
 

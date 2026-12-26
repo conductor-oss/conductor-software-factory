@@ -41,6 +41,9 @@ _GIT_LOCK_HINTS = ("index.lock", "cannot lock ref", "Unable to create",
 
 def git(repo: str, *args: str, check: bool = True,
         env: dict[str, str] | None = None, clean_env: bool = False):
+    if args and args[0] in {"clone", "push", "fetch", "pull", "ls-remote"} and not clean_env:
+        from .capabilities import git_credentials
+        env = {**git_credentials(), **(env or {})}
     return run(["git", "-C", repo, *args], check=check, env=env, clean_env=clean_env)
 
 
@@ -667,6 +670,9 @@ def clone(repo_url: str, dest: str | None = None, *, branch: str | None = None,
     if dest:
         args += [dest]
     # `git clone` is run from a neutral cwd; -C would need an existing dir.
+    if not clean_env:
+        from .capabilities import git_credentials
+        env = {**git_credentials(), **(env or {})}
     run_res = run(["git", *args], check=True, env=env, clean_env=clean_env)  # noqa: F841 — raises on failure
     if not dest:
         # Derive the directory git created (repo name minus .git).
@@ -934,8 +940,13 @@ def remote_info(repo: str, remote: str = "origin") -> dict | None:
     if not default:
         default = next((b for b in ("main", "master") if git(repo, "rev-parse", "--verify",
                                                                f"refs/remotes/{remote}/{b}", check=False).code == 0), "")
-    github = re.search(r"github\.com[:/](.+?)(?:\.git)?$", url)
-    return {"name": remote, "url": url, "defaultBranch": default, "github": github.group(1) if github else ""}
+    from . import links
+    try:
+        ref = links.parse(url)
+    except links.LinkError:
+        ref = None
+    github = ref.slug if ref and ref.host == "github.com" and ref.kind == "repo" else ""
+    return {"name": remote, "url": url, "defaultBranch": default, "github": github}
 
 
 def main_checkout(repo: str) -> str:

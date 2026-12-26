@@ -126,8 +126,17 @@ $(DEPS): console/requirements.txt workers/requirements.txt
 	@$(UV) pip install -q --prerelease=explicit --python $(PY) -r console/requirements.txt -r workers/requirements.txt pytest
 	@touch $(DEPS)
 
+.PHONY: prove-delivery
+prove-delivery: $(DEPS) ## Exhaustively compare the delivery contract with its bounded model
+	$(PY) formal/delivery/prove.py
+
 prove-measurement: $(DEPS) ## Model-check the measurement rules (TLC, mutants) and replay the model against the real planner (docs/MEASUREMENT.md)
 	$(PY) scripts/prove_measurement.py
+	$(PY) formal/measurement/verification.py
+
+.PHONY: prove-runtime
+prove-runtime: $(DEPS) ## Check startup, permission, supervisor and search policies against the runtime
+	$(PY) formal/runtime/prove.py
 
 prove-rounds: $(DEPS) ## Model-check the round rules (TLC, mutants) and replay the model against workers/common/round_rules.py
 	$(PY) scripts/prove_rounds.py
@@ -167,7 +176,7 @@ test-pg: $(DEPS) ## Run the unit tests with the Postgres tests on, against a scr
 
 test-ci: test ## Alias for `test` (CI unit tests)
 
-ci: validate lint test ## Run the CI quality bar
+ci: validate lint test prove-runtime ## Run the CI quality bar
 
 # ── Cleanup ────────────────────────────────────────────────────────────────────
 

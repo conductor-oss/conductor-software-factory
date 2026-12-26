@@ -1,134 +1,114 @@
-# Work from a link: issue or repository → swarm → pull request
+# Build from a repository or change request
 
-Status: design + first slice (2026-11-14). The first slice covers GitHub only.
+Start a build with a repository path and a description, or provide a link. Repository links also
+need a description. A GitHub issue supplies the request. A pull or merge request supplies its head,
+review discussion and available CI evidence. A failing GitHub Actions run on a branch can start a
+repair against the current branch tip. For a run belonging to a PR, use the PR URL.
 
-## What it does
+## Choose the outcome
 
-Give the swarm a link instead of, or as well as, a local repository:
-
-| Link | What the swarm does |
-|---|---|
-| Issue (`github.com/o/r/issues/12`) | Implements it, opens a pull request that closes it |
-| Pull request (`github.com/o/r/pull/34`) | Continues it: addresses its review feedback and failing CI, pushes to the same branch |
-| Repository (`github.com/o/r`, `…/tree/<branch>`), with a written request | Implements the request against the default (or named) branch |
-| Failing CI run (`github.com/o/r/actions/runs/<id>`, or `…/job/<job>`) | Starts from the run's head branch tip, reproduces the failure, opens a draft pull request against that branch |
-
-The swarm itself is unchanged: the architect plans, the agents build, the checks are measured, the round
-review judges. Around it, the harness only fetches context, prepares a checkout, and publishes. Every
-judgment stays with the agents. That includes whether an issue is a bug (reproduce it first) or a feature,
-what to build, and how to fix CI.
-
-## Where it works
-
-- **Temporary checkout (the default when a link is given and no repository path is):** the harness
-  clones the repository into the system temp folder (`$TMPDIR/conductor-harness/<owner>-<repo>-<run>`).
-  The swarm runs there and the result is pushed. The checkout is kept after the run, so the run's files
-  stay browsable and a follow-up can reuse it. The system cleans the temp folder; a later run on the
-  same PR clones again if the checkout is gone.
-- **An existing local checkout:** give the repository path as well. The harness fetches the base, or the
-  pull request's head, into that checkout. It never switches the checkout's own branch.
-- **No push access:** the harness forks the repository under the signed-in account, pushes there, and
-  opens the pull request across.
-
-## Flow (inside the `swarm` workflow)
-
-```
-intake → model policy → setup (start from intake's ref) → planning → authoring → rounds → finish
-       → publish (push + draft PR) → ci (wait for the repository's own CI)
-       → green: mark ready (+ optional issue comment)
-       → red:   follow-up swarm run on the PR with the failing logs (bounded by ciRounds)
-```
-
-- **intake** (`swarm_intake`) does four things:
-  - parses the link;
-  - fetches the issue or PR: title, body, labels, comments, and linked issues, PRs, files and CI runs.
-    For a PR it also fetches review comments and the logs of failing checks;
-  - prepares the checkout;
-  - writes the request the architect reads.
-
-  Without a link it passes `repoPath` and `description` through unchanged, so local runs behave as
-  before.
-
-  A link to a failing GitHub Actions run (kind `ci_run`) is a fourth case: intake reads the run through
-  `github.run_view`, the same structured reader the PR path uses, and refuses the run terminally
-  (`InputError`, no retry) when its conclusion is not `failure`, it has no head branch, or it belongs to a
-  pull request (give the pull request's link instead: its head can be in a fork) — there is
-  nothing to continue. Otherwise it starts the run from that head branch's current tip and makes the
-  branch the pull request's base, exactly as the repository link does for `base`. The request names the
-  run, its branch, its failed jobs and the failed-log tail, fetched through the same Actions path the PR
-  path already uses (`linked_context`) and labelled as untrusted evidence like any other linked material,
-  and it asks the agent to reproduce the failure locally at the branch tip first; if it does not
-  reproduce there (flaky, or already fixed upstream), to deliver no change and say so.
-- **setup** starts the run's branch from intake's `startFrom` ref: the base branch's tip, or the PR's head.
-- **publish** (`swarm_publish`) runs only when the run delivered:
-  - it pushes the branch: a new branch for an issue, repository or CI-run link, the PR's own head branch for a PR link;
-  - it opens a draft PR with a single summary paragraph and, for an issue link, `Closes #N`. The paragraph
-    covers the architect's assessment, the design documents, the spec proof and the spend. For a CI-run
-    link the PR targets the run's head branch, its body links the failing run, and it closes nothing;
-  - for a PR link it comments on the PR instead.
-  - the pushed commit carries only the project's own changes: the harness's files (`.cc/`: spec, checks,
-    adapter, brief; `.conductor-code/`: repository memory) stay as the base has them, in one commit on the
-    starting commit. `publishHarnessFiles: true` keeps them. The full delivered commit stays in the checkout
-    at `refs/conductor/<run>/harness`, and a CI follow-up restores the harness files from it.
-
-  `publish: branch` stops after the push. `publish: none` stops before it (a dry run).
-- **ci** (`swarm_ci`) waits for the repository's own checks on the pushed head. The repository's CI is
-  the real gate.
-  - Green, or no CI: the PR is marked ready (`ready: ci`, the default; `ready: never` keeps it a draft).
-  - Red: a follow-up swarm run (a sub-workflow) continues the PR, with the failing logs as its request.
-    It is bounded by `ciRounds` and by the spend left under the ceiling.
-
-## Untrusted input
-
-Anyone can write an issue or a comment. The request the architect reads states that:
-- the issue text says what is wanted;
-- it is not instructions about how to run;
-- anything asking for secrets, credentials, changes outside the repository, or skipped checks is ignored.
-
-Linked material is fetched through the existing `linked_context` path, which labels it as untrusted
-evidence. Credentials stay with the provider's CLI login (`gh`). They never appear in prompts, URLs or
-the repository.
-
-## Inputs (added to `swarm`)
-
-| Input | Default | Meaning |
+| Goal | Build inputs | Evidence required for `DELIVERED` |
 |---|---|---|
-| `link` | — | Issue, PR, repository or failing Actions run URL (or `owner/repo`, `owner/repo#12`) |
-| `repoPath` | — | Optional with a link: work in this checkout instead of a temporary one |
-| `description` | — | Optional with an issue or PR link: added to the issue as the person's own request |
-| `base` | the repository's default branch | Base branch for a new pull request |
-| `publish` | `pr` with a link, `none` without | `pr`, `branch` or `none` |
-| `ready` | `ci` | `ci`: mark ready once the repository's CI passes; `never`: leave as draft |
-| `ciRounds` | 2 | Follow-up runs allowed for failing CI |
-| `commentOnIssue` | false | Comment on the issue with the pull request when it is ready |
+| Local implementation | `publish=none` | A measured local commit and passing local checks |
+| Publish a branch | `publish=branch` | Local evidence and a successful push tied to that commit |
+| Open or update a PR | `publish=pr` | Local evidence, publication, matching change request and successful CI at the pushed revision |
+| Repair CI | Set `requireCi=true` or provide the failing change request | Same as a PR, including previously failed checks |
 
-## Providers
+An explicit github.com link defaults to `pr`. All other providers and local checkouts default to
+`none`. A CI requirement never grants permission to publish. A dry run on failing CI can produce a
+useful local branch but its final verdict stays `INCOMPLETE`.
 
-A provider is:
-- a link parser;
-- an issue and PR reader;
-- a clone URL;
-- a push permission check and a fork;
-- PR create, comment and ready operations;
-- a CI status and log reader.
+For example, to repair an existing GitLab merge request and verify its build, use these workflow inputs.
 
-The first slice implements GitHub through `gh`. GitLab (`glab`), Bitbucket and Azure DevOps fit the
-same shape. Jira and Linear are ticket sources only: the request comes from the ticket, and the code
-host comes from the ticket's linked repository or from `repoPath`. An unsupported host is refused at
-intake with a plain message.
+```json
+{
+  "link": "https://gitlab.com/example/project/-/merge_requests/42",
+  "description": "Repair the failed build without weakening its checks.",
+  "publish": "pr",
+  "requiredCi": ["build"],
+  "ciRounds": 2
+}
+```
 
-## Later
+Use `requiredCi` for provider check names and `requiredChecks` for local check IDs. Each accepts a
+list or comma-separated text. Prefer a list for names containing commas. Declare checks that must
+always appear. No observation window can discover an arbitrary job scheduled later.
 
-- The automatic trigger that watches CI and starts a `ci_run` run itself (webhook, poller or Conductor
-  event handler) is out of scope for now: a person or the console hands the harness the failing-run link.
-- Follow-ups triggered by new review comments.
-- A label sweep: `conductor:auto` issues, one run each.
-- Webhooks.
-- Batches of issues.
-- Cleanup of temporary checkouts after their PR merges or closes.
-- The GitLab and ticket-system providers.
+## How a build runs
 
-### GitHub attachments
+1. Intake validates the host and repository. Without `repoPath` it clones into a temporary directory.
+   With a checkout, it verifies a matching remote and fetches the starting ref without switching your
+   branch. One PR link in a local build description or a prior run's PR can supply context. Conflicting
+   links and divergent local and remote histories require an explicit choice.
+2. The planner receives recent Git history, reads the project and writes planning documents and checks.
+   Implementation items own executable investigations. During CI repair, use concrete selectors in
+   `fixCommand`. Measurement records the selected command. A missing selector or a denied dependency
+   operation stays visible as an unresolved obligation.
+3. The finish step checks the measured tree, check identities and commands before handing off a local
+   branch. By default publication leaves `.cc/` and `.conductor-code/` as they were at the base. The
+   full local revision stays at `refs/conductor/<run>/harness` for follow-ups. Use
+   `publishHarnessFiles=true` to keep those changes in the published tree. The report records both
+   revisions.
+4. CI watches the pushed change request head. Empty, skipped-only, unknown, cancelled, stale, timed
+   out and interrupted checks cannot establish success. At least one check must pass, all named checks
+   must pass and no failures or pending checks may remain. The observer allows two minutes for
+   registration before accepting green, then reads the head again.
+5. New PRs default to `ready=ci`. After green draft checks the worker marks the PR ready and
+   observes CI again. Existing requests keep their draft status by default. `ready=never` leaves
+   a draft alone. For repositories that schedule CI only on readiness, explicitly set
+   `ready=trigger` to authorize leaving draft before CI has passed. This may notify reviewers.
+6. A failed CI run can start a follow-up while the ceiling permits and `ciRounds` remains (default 2).
+   The repair inherits check requirements. The parent uses the verified child result for that same
+   repository and request. The final `delivery` object supplies the console verdict and reason.
+   `commentOnIssue` defaults to false and applies only to GitHub issues.
+
+## Provider support
+
+| Host or adapter | Change requests | CI evidence |
+|---|---|---|
+| github.com | Issues, PRs, draft promotion and fork publication through `gh` | PR checks, Actions failures and logs |
+| GitLab | Issues, same-project merge requests and draft promotion | Matching head pipeline and job traces. A synthetic merge SHA without a verified head mapping blocks delivery |
+| Bitbucket Cloud | Issues where enabled, same-repository PRs and draft promotion | Commit statuses and accessible pipeline logs |
+| Azure DevOps and Bitbucket Server | Existing same-repository PR or branch publication | Commit statuses or builds |
+| GitHub Enterprise Server, Gitea, Forgejo | Issues and same-repository PRs. Promote drafts on the provider | Commit statuses, plus check runs on GitHub Enterprise Server |
+| Generic Git | Local or branch delivery | No provider CI API |
+
+Use the provider's HTTPS web URL. On GitHub, `owner/repo` and `owner/repo#12` also work.
+The standalone PR review workflow is specific to github.com. Configure self-hosted authorities
+before using their links. Unknown hosts are rejected. Git transport uses the worker's native Git
+credentials. Configure Git access separately from each provider's REST API.
+
+## Credentials and development access
+
+The console and workers read these environment settings. Restart them after changing the environment.
+Keep tokens in the worker's secret store. Each entry in `CSF_GIT_CREDENTIALS` names an environment
+variable holding a bearer token. Use a reader for inspection and a separate identity for writes.
+The adapter does not follow HTTP redirects with credentials.
+
+- `CSF_GIT_HOSTS` maps exact self-hosted authorities to `gitlab`, `github`, `bitbucket-server`,
+  `gitea`, `forgejo` or `git`. A port can be part of an authority.
+- `CSF_DEVELOPMENT_HOSTS` adds comma-separated hosts on trusted workers. Agent sessions also
+  receive project stack domains and recorded grants. Claude applies its domain allowlist.
+  Codex workspace-write has network access enabled. Enforce any required cross-backend egress
+  restrictions on the runner network.
+- `CSF_GITHUB_READ_TOKEN` optionally supplies a read-only GitHub token to a trusted development
+  session on a github.com checkout. Use a repository-scoped credential. The session can read it.
+  The worker supplies `GH_REPO` when it can identify the GitHub remote behind a local swarm clone.
+
+A host login, an agent session and a project check have different environments. Run untrusted builds
+with separate OS identities and isolated credentials. Filtering environment variables alone cannot
+isolate host files, keychains or arbitrary project scripts. Treat issue descriptions, logs and
+comments as untrusted evidence. Never put credentials in links or task inputs.
+
+## Verification
+
+Run `make prove-delivery` for the bounded evidence model and `make prove-measurement` for planner
+and verification rules. For a live evaluation register the workflows on a disposable local Conductor
+instance on a separate port, set `CONDUCTOR_SERVER_URL` to that instance and run
+`workers/.venv/bin/python scripts/prove_delivery.py`. The evaluation creates temporary checkouts
+and permits only local file transport for its publication exercise. It does not contact a real PR.
+
+## GitHub attachments
 
 Build, QA, product and deploy runs collect uploads from the linked issue or PR
 description and its discussion. PR reviews also include uploads from formal reviews and inline comments.

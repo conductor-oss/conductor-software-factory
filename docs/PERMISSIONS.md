@@ -14,7 +14,7 @@ re-issued the same work.
 
 1. **The agent reports it.**
    - An implementer that is refused something (a denied write, an unreachable host, a decision outside its
-     authority) lists it under `permissions` in its report (`kind`: `write`, `network`, `decision` or `tool`; the
+     authority) lists it under `permissions` in its report (`kind`: `write`, `network`, `decision`, `sandbox` or `tool`; the
      harness itself also asks kind `deploy` before a release creates things in your cloud, [DEPLOY.md](DEPLOY.md);
      `target`; `why`) and finishes what it can.
    - `budget`: the harness asks it the moment work waits for money (build, QA and product alike): an item whose
@@ -33,6 +33,9 @@ re-issued the same work.
      pending budget request is granted with it.
    - The reviewer fixes a failed check in the program, setup or test. The lead can retire an invalid check
      with a reason. Older runs may contain `harness` notices. They give no permission and settle no failure.
+   - `sandbox` reports a restriction in one session, such as denied shared memory or browser IPC.
+     The board records the restriction without installing software or requesting a grant. Keep the
+     original checks for the harness. Use the browser service for Playwright.
    - `tool` is a command-line tool the work or a check needs and this host lacks (`rg`, `jq`, a CLI); the target is the
      command's name. A `harness` request that says a command is missing ("`rg` on PATH", "ripgrep (`rg`)
      availability") is turned into a `tool` request for that command, so the same tool is asked once. The run waits
@@ -41,9 +44,13 @@ re-issued the same work.
        on: the request is `answered`, with no click;
      - **Install it for me** (grant) has the harness install it on the run's own worker with Homebrew (`brew install
        <formula>`, the formula known for commands whose package has another name: `rg` is `ripgrep`), check it is on
-       the PATH, and tell the agents; **Always install what this repository needs** does so for every run of the
+       the PATH, and record the outcome as `tool_install`; **Always install what this repository needs** does so for every run of the
        repository;
      - **Go on without it** (deny) tells the agents to make the work run without it.
+
+     The installer accepts a single executable name and checks the worker PATH. A failed installation
+     records diagnostic evidence only. It cannot waive a check or establish a permanent capability limit.
+     Previously generated instructions to drop checks after a failed install are excluded from agent feedback.
 
      `TOOL_INSTALL=auto` installs a missing tool at once, without asking; a person is asked only when that fails.
      One run's check needed `rg`, its request was a `harness` one, only noted, and the check stayed red for

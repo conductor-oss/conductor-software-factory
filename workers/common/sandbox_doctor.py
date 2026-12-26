@@ -88,27 +88,33 @@ def examine(tree: str, packs: list[str], env: dict, *, runner=None, sandbox: str
         from common import exec as ex
         runner = ex.run
     sandbox = sandbox or codex_bin()
-    problems, checked = [], []
+    problems, checked, skipped = [], [], []
     for pack in packs:
         for tool, needs, command in PROBES.get(pack, []):
             where = project_dir(tree, needs) if needs else tree
-            if not shutil.which(tool, path=env.get("PATH")) or not where:
+            if not sandbox or not where or not shutil.which(tool, path=env.get("PATH")):
+                why = "no sandbox" if not sandbox else "no matching project" if not where else "tool unavailable"
+                skipped.append({"pack": pack, "tool": tool, "reason": why})
                 continue
             # From the tree's root, as an agent's session runs (its writable root is the tree), into the project.
             import shlex
             line = command if where == tree else f"cd {shlex.quote(os.path.relpath(where, tree))} && {{ {command}; }}"
-            argv = ([sandbox, "sandbox", "-c", 'sandbox_mode="workspace-write"', "-c",
-                     "sandbox_workspace_write.network_access=true", "--", "sh", "-c", line] if sandbox
-                    else ["sh", "-c", line])
+            argv = [sandbox, "sandbox", "-c", 'sandbox_mode="workspace-write"', "-c",
+                     "sandbox_workspace_write.network_access=true", "--", "sh", "-c", "set -e; " + line]
             res = runner(argv, cwd=tree, env=env, check=False)
             text = (res.stdout or "") + (res.stderr or "")
-            checked.append({"pack": pack, "tool": tool, "command": command})
+            checked.append({"pack": pack, "tool": tool, "command": command, "exitCode": res.code})
+            if res.code:
+                problems.append({"pack": pack, "tool": tool, "command": command,
+                                 "line": f"probe exited {res.code}", "path": ""})
             for r in refused(text, tree):
                 problems.append({"pack": pack, "tool": tool, "command": command, **r})
             for p in outside(text, tree):
                 problems.append({"pack": pack, "tool": tool, "command": command, "line": f"{tool} writes to {p}",
                                  "path": p})
-    return {"ok": not problems, "checked": checked, "problems": problems}
+    return {"ok": bool(checked) and not problems and not any(s["reason"] != "no matching project" for s in skipped),
+            "backend": "codex sandbox" if sandbox else "unavailable", "scope": "toolchain cache probes only",
+            "skipped": skipped, "checked": checked, "problems": problems}
 
 
 MARKER = os.path.join(".cc-cache", "sandbox-doctor.json")
@@ -122,7 +128,7 @@ def signature(packs: list[str], env: dict) -> str:
     from common import stacks
     keys = {v for p in stacks.PACKS.values() for v in p.caches} | {"GOPROXY", "GOFLAGS", "MAVEN_OPTS", "PATH",
                                                                    "FLUTTER_SUPPRESS_ANALYTICS", "DART_SUPPRESS_ANALYTICS"}
-    blob = json.dumps([sorted(packs), sorted((k, str(env.get(k))) for k in keys), sorted(PROBES.items())], default=str)
+    blob = json.dumps([2, codex_bin(), sorted(packs), sorted((k, str(env.get(k))) for k in keys), sorted(PROBES.items())], default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
@@ -144,7 +150,7 @@ def ensure(tree: str, run: str = "") -> dict | None:
     try:
         with open(path, encoding="utf-8") as fh:
             kept = json.load(fh)
-        if kept.get("signature") == sig:
+        if kept.get("signature") == sig and kept.get("ok") and not kept.get("skipped"):
             return kept
     except (OSError, ValueError):
         pass
@@ -172,9 +178,6 @@ def ensure(tree: str, run: str = "") -> dict | None:
 def report(run: str, res: dict) -> None:
     from common import team_board
     lines = sorted({f"{p['tool']} ({p['pack']}): {p['line']}" for p in res["problems"]})
-    team_board.post_exception(run, "harness:sandbox-doctor", "the agents' sandbox refuses a toolchain's writes", "harness",
-                              "The sandbox doctor ran each toolchain of this run inside the agents' sandbox. Refused: "
-                              + " | ".join(lines[:8]))
-    team_board.post_lesson(run, "harness", "THE SANDBOX REFUSES THESE WRITES (the harness found them before you did): "
-                           + " | ".join(lines[:8]) + ". Do not retry them; build what you can, and say which commands "
-                           "cannot run here.", confidence="high")
+    team_board.post_exception(run, "harness:sandbox-doctor", "Toolchain probe failed", "harness",
+                              f"{res['backend']} in this checkout. Check the affected command in its executing "
+                              "backend before inferring a restriction. " + " | ".join(lines[:8]))

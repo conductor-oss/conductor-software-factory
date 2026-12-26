@@ -16,15 +16,17 @@ For each run it is shown:
 - what the run is, and where it is: phase, items done of total, items by state;
 - what it has spent of its ceiling, and how long it has been running;
 - whether agents are working now, and how long since the last tool call;
-- what is in its way: escalations, blocked items, recent events.
+- escalations, blocked items, recent events and up to four failed checks with their output tails.
 
 It also sees its own earlier checks of the same run: progress and verdict at each, and its last nudge. That is how it
 tells a run that is slow from one that has stopped moving.
 
 ## What it does
 
-The model gives every run a verdict: on track, slow, stuck, off its plan, or blocked. For a run that needs it, it adds
-a nudge of two or three sentences.
+The model gives every run a verdict: on track, slow, stuck, off its plan, or blocked. It can request a nudge.
+The worker checks for a failed measurement, a recorded blocker or idle work with unchanged progress.
+It sends fixed guidance that preserves the original checks. Raw model suggestions and check output
+stay out of team directives. See the [runtime safety model](RUNTIME_SAFETY.md).
 
 - **A nudge** goes to the run's team as an advisory directive from `agent:supervisor`. It is not sticky. The team reads
   it at its next tool call, the same way it reads a person's message. The same nudge is not sent to the same run again
@@ -33,7 +35,9 @@ a nudge of two or three sentences.
 - **A stop** ends a session that is plainly stuck: one far past what a session of its role usually takes in this run
   (each check shows the run's typical session minutes per role, and every running session's minutes and attempt), or
   an item on its third attempt failing the same way. It is a blocking directive from `agent:supervisor` to that item:
-  the session ends at its next tool call and the item reopens with what to do instead (split it, a different approach).
+  the session ends at its next tool call and the item reopens with guidance selected by the worker.
+  The worker requires a third or later attempt, or at least 20 minutes and three times the role median.
+  The supervisor still judges whether the work is repeating.
   At most 3 per run per check, never the same item twice in half an hour. This is the supervisor's decision, not a
   deadline: nothing is stopped by a clock. One run's fidelity-gate ran three attempts over 25 minutes while the
   supervisor could only nudge.

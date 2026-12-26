@@ -176,14 +176,14 @@ def test_a_fix_whose_check_is_still_red_goes_back_with_its_output_and_is_not_rev
     assert sorted((x["id"], x["exitCode"]) for x in out["ownChecks"]) == [("broken", 1), ("store", 0)]
 
 
-def test_a_fix_whose_checks_pass_is_the_leads_to_review_and_its_rework_reviewer_is_told(tmp_path, fake_task_input):
+def test_the_reviewer_gets_the_fix_results_on_every_attempt(tmp_path, fake_task_input):
     repo, _runs = _fix_repo(tmp_path)
     item = {"id": "fix-store", "kind": "fix", "fixes": ["store"]}
     _own, joined = _run_own(repo, item)
     done = {"structured": {"done": True, "summary": "fixed it", "files": []}, "status": "success"}
     out = st.swarm_item_reviewing(fake_task_input(runId="", itemId="fix-store", round=2, work=done, item=item,
                                                   workdir=repo, ownChecks=joined)).output_data
-    assert out["review"] == "skip" and "`store` passed" in out["checksRan"]
+    assert out["review"] == "run" and "`store` passed" in out["checksRan"]
     # Its second attempt has a reviewer, told what the harness ran; one with no check of its own is told nothing.
     again = st.swarm_item_reviewing(fake_task_input(runId="", itemId="fix-store", round=2, work=done,
                                                     item={**item, "attempt": 2}, workdir=repo, ownChecks=joined)).output_data

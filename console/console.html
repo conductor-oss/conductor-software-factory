@@ -1521,6 +1521,8 @@ function renderTab(v){
     const live = v.live||{}, roles = live.roles||[], sessions = live.sessions||[];
     const roster = roles.length ? `<div class="roster">${roles.map(r=>`<span class="${r.running?"on":""}" title="${esc(r.role)}: ${r.done} finished${r.running?", "+r.running+" working":""}${r.failed?", "+r.failed+" failed":""}, ${money(r.costUsd)}">${esc(r.role)} <b>${r.done+r.running+r.failed}</b>${r.running?`<i class="spark"></i>`:""}</span>`).join("")}
       <span class="faint">${sessions.length} agent session${sessions.length===1?"":"s"} so far, ${money(sessions.reduce((a,s)=>a+(s.costUsd||0),0))}</span></div>` : "";
+    const blockedChecks = (board.items||[]).filter(it => it.state==="reopened" &&
+      / — (INVALID_CHECK|DEPENDENCY_BLOCKED|PERMISSION_BLOCKED|INFRA_FAILURE|UNRESOLVED) /.test(it.reason||""));
     const runningSteps = (live.steps||[]).filter(s=>s.status==="running");
     const ciWait = runningSteps.filter(s=>s.ciStatus).map(s=>
       `<div class="banner ci-wait"><strong>Waiting for CI</strong><span>${esc(s.ciStatus==="Waiting for GitHub checks" && s.detail ? s.detail : s.ciStatus)}</span>
@@ -1529,6 +1531,8 @@ function renderTab(v){
     const stepsNow = runningSteps.filter(s=>!s.ciStatus && s.type!=="SUB_WORKFLOW" && s.type!=="coding_agent");
     return `<div>
       ${v.qaScreenshots?.length ? `<h3>Failed browser tests</h3><ul>${v.qaScreenshots.map(shot=>`<li><a href="${esc(shot.url)}" target="_blank" rel="noopener">${esc(shot.label)} · View screenshot</a></li>`).join("")}</ul>` : ""}
+      ${blockedChecks.length ? `<h3>Verification blocked</h3>${blockedChecks.map(it =>
+        `<div class="banner"><strong>${esc(it.title||it.id)}</strong><span>${esc(it.reason)}</span></div>`).join("")}` : ""}
       <h3>Working now</h3>${ciWait}${roster}
       ${agents.length ? agents.map(a=>`<div class="agent"><span class="spark"></span>
          <div><b>${esc(a.role?capital(a.role)+(a.item&&a.item!==a.role?" on "+a.item:""):a.item)}</b>
@@ -3119,7 +3123,7 @@ function renderLaunch(){
   if(spec.workflow==="chore"){ renderChoreLaunch(spec); return; }
   // A template is chosen only when a project starts: a run that continues another keeps the one it was built on.
   const fields = spec.fields.filter(f=>!((f.name==="template" || f.name==="theme") && CONTINUE_FROM));
-  const gitNames = spec.workflow === 'swarm' ? ['publish','base','ready','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
+  const gitNames = spec.workflow === 'swarm' ? ['publish','base','ready','requireCi','requiredCi','requiredChecks','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
   const git = gitNames.map(name=>fields.find(f=>f.name===name)).filter(Boolean);
   const main = fields.filter(f=>!f.advanced), adv = fields.filter(f=>f.advanced && !git.includes(f));
   const review = spec.workflow==="pr_review";

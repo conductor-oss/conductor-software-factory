@@ -1,8 +1,8 @@
 """The verification gate: independent verifiers look at a build the checks call done, once per run.
 
-Every layer before it judges against the checks one architect wrote from its reading of the request, so a
-misreading of the request passes them all. The gate adds independent readers, and keeps them from
-becoming noise or a crowd:
+A specific open question or a requested count triggers an independent probe. Item reviewers
+inspect assertions before the combined measurement. That judgment is separate from running a
+probe and reproducing a defect:
 
 * it runs once per run, when everything is green and the lead would deliver; at most ``MAX_VERIFIERS``
   verifiers, each looking for one thing (``FOCUSES``), each in its own throwaway copy of the tree (what
@@ -35,6 +35,7 @@ import os
 import platform
 import re
 import shutil
+from pathlib import Path
 
 FOCUSES = {
     "fidelity": ("REQUEST FIDELITY. Use the delivered product the way the person who wrote the request would, and "
@@ -110,17 +111,139 @@ def repair_items(items: list[dict], adopted: dict[str, dict]) -> list[dict]:
     return repairs + list(remaining.values())
 
 
-def plan_focuses(setting, planned) -> list[str]:
-    """The verifiers of this run. ``auto``: the lead's choice; ``0``: none; ``N``: N verifiers, the lead's
-    choice first, then fidelity, seams, checks. Never more than ``MAX_VERIFIERS``, never an unknown one."""
-    chosen = list(dict.fromkeys(f for f in (str(x).strip().lower() for x in planned or []) if f in FOCUSES))
+def evidence(work, run, rows, planned, required):
+    """Apply the same obligation and command checks before skipping the lead and at branch handoff."""
+    from common import blackboard, check_outcomes
+    from swarm import spec
+    current = {c["id"]: c for c in spec.read_checks(work) if spec.build_runs(work, c)}
+    needed = set(current) | set(required or [])
+    if set(planned or []) - needed:
+        retired = {cid for f in blackboard.read_facts(run, kind="checks_retired")
+                   for cid in (f.get("data") or {}).get("checks", [])}
+        needed.update(set(planned) - retired)
+    passed = set()
+    for row in rows:
+        cid = row.get("id")
+        check = current.get(cid, {})
+        commands = {check.get("command")}
+        if row.get("fixTarget"):
+            commands.add(check.get("fixCommand"))
+        if row.get("command") and row["command"] in commands and check_outcomes.green([], [row]):
+            passed.add(cid)
+    missing = sorted(needed - passed)
+    reason = ("Missing passing evidence for " + ", ".join(missing) if missing else
+              "" if check_outcomes.green([], rows) else "Local measurement incomplete")
+    return sorted(needed), sorted(passed), reason
+
+
+def check_review(work, item, coverage):
+    """Bind the reviewer's discriminating assertion to the actual check before accepting the round.
+
+    Code review is judgment. A citation proves which check was inspected, never that it passed.
+    A concurrent author can still be writing it, so gaps go to integration, not another implementation.
+    """
+    from swarm import spec
+    names = set(item.get("checks") or []) | set(item.get("fixes") or [])
+    if not names:
+        return {}, "No acceptance check linked to this item"
+    checks = {c["id"]: c for c in spec.read_checks(work)}
+    citations = coverage if isinstance(coverage, dict) else {}
+    reviewed = {}
+    for name in sorted(names):
+        check, citation = checks.get(name, {}), citations.get(name, {})
+        assertion = str(citation.get("assertion") or "").strip()
+        wrong = str(citation.get("counterexample") or "").strip()
+        if not assertion or not wrong or assertion == wrong:
+            return {}, f"{name} lacks an assertion and the concrete wrong behavior it would reject"
+        try:
+            root = Path(work).resolve()
+            path = (root / check.get("file", "")).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                return {}, f"{name} has no reviewable check file"
+            data = path.read_bytes()
+        except (OSError, RuntimeError, ValueError):
+            return {}, f"{name} could not be read during review"
+        if assertion.encode() not in data or assertion.startswith(("#", "//", "/*")):
+            return {}, f"{name} does not contain the cited assertion"
+        reviewed[name] = hashlib.sha256(data + json.dumps(check, sort_keys=True).encode()).hexdigest()
+    return reviewed, ""
+
+
+def review_reason(work, context, measured):
+    """Only the build's first measurement of a round can waive the integration review."""
+    from common import experience, git, permissions, skills, team_board
+    from swarm import tasks
+    run, rnd = context.get("run"), int(context.get("round") or 0)
+    if not run or rnd < 1 or not isinstance(context.get("planned"), list):
+        return "Missing round context"
+    if measured.get("allGreen") is not True:
+        return "Resolve failing or incomplete checks"
+    required, passed, problem = evidence(work, run, measured.get("results") or [], context["planned"],
+                                        context.get("required"))
+    if problem or not required:
+        return problem or "No executable acceptance checks"
+    if not measured.get("tree") or git.working_tree(work) != measured["tree"]:
+        return "The working tree changed during measurement"
+    if experience.load(work).get("views"):
+        return "Inspect the assembled visual experience"
+    if any(skills.for_role(context.get("skills"), role)[1] for role in ("review", "design")):
+        return "Apply the required review skills"
+    if permissions.pending(run) or tasks._round_facts(run, rnd, "protected_restored"):
+        return "Resolve pending permissions or proposed changes to protected files"
+    board = team_board.fold_board(run)
+    if (team_board.open_exceptions(board["exceptions"]) or team_board.reopened_by_people(board)
+            or any(str(d.get("by", "")).startswith("human:") for d in team_board.active_directives(board["directives"]))):
+        return "Resolve board exceptions or human feedback"
+    if not team_board.all_done(board["items"]):
+        return "Resolve open board items"
+    graph = (tasks._round_facts(run, rnd, tasks.ROUND_KIND) or [{}])[-1]
+    items = {it["id"]: it for it in graph.get("items") or []}
+    latest = {r["item"]: r for r in tasks._round_facts(run, rnd, tasks.REPORT_KIND)}
+    if not items or items.keys() != latest.keys() or not items.keys() <= board["items"].keys():
+        return "Missing work or item reports"
+    for name, item in items.items():
+        report = latest[name]
+        if (not all(report.get(k) is True for k in ("accepted", "done", "reviewAccepted"))
+                or any(report.get(k) for k in ("continues", "blockers", "disputes", "reviewBy", "skillFindings"))):
+            return f"{name} still needs a review decision"
+        proof, gap = check_review(work, item, report.get("coverage") or [])
+        if gap or proof != report.get("reviewedChecks") or not proof.keys() <= set(passed):
+            return f"{name}: " + (gap or "the reviewed checks changed or did not pass")
+    return ""
+
+
+RISK = {"type": "object", "properties": {
+    "focus": {"type": "string", "enum": list(FOCUSES)},
+    "requirement": {"type": "string"}, "gap": {"type": "string"},
+    "coveredBy": {"type": "string", "description": "Optional check ID whose pass resolves this risk."}},
+    "required": ["focus", "requirement", "gap"]}
+
+
+def risks(*sources, passed=()) -> dict[str, str]:
+    """An area label alone is no reason to launch another session."""
+    result = {}
+    for source in sources:
+        for risk in source or []:
+            if not isinstance(risk, dict):
+                continue
+            focus = str(risk.get("focus") or "").strip()
+            requirement, gap = (str(risk.get(k) or "").strip() for k in ("requirement", "gap"))
+            if (focus in FOCUSES and requirement and gap and str(risk.get("coveredBy") or "") not in passed):
+                question = f"{requirement[:400]} — {gap[:600]}"
+                result[focus] = (result.get(focus, "") + "\n" + question).strip()[:2400]
+    return result
+
+
+def plan_focuses(setting, planned, gaps=None) -> list[str]:
+    """Automatic verification needs an outstanding question. Explicit counts retain their priorities."""
+    chosen = list(gaps or {})
     if setting == "auto":
         return chosen[:MAX_VERIFIERS]
     n = min(int(setting), MAX_VERIFIERS)
-    for f in DEFAULT_ORDER:
+    for f in [*(str(x).strip().lower() for x in planned or []), *DEFAULT_ORDER, *FOCUSES]:
         if len(chosen) >= n:
             break
-        if f not in chosen:
+        if f in FOCUSES and f not in chosen:
             chosen.append(f)
     return chosen[:n]
 
@@ -137,16 +260,15 @@ def verifiers_mode(value) -> str | int:
 
 def plan_guide(setting) -> str:
     if setting == 0:
-        return "This run has no verification gate: return `verification.focuses` empty."
-    picks = ", ".join(f"`{k}`" for k in FOCUSES)
-    fixed = "" if setting == "auto" else f" The person asked for {setting} verifier(s); yours come first."
-    return ("VERIFICATION. When your checks are all green and you would deliver, independent verifiers look at the "
-            f"build once, each for one thing ({picks}), and the harness keeps only what it reproduces. Choose in "
-            "`verification.focuses` the ones this request warrants (at most four): none for a small, well-covered "
-            "change, a small program, or an app of known-shape parts (pages, CRUD resources, a starter template's "
-            "features) that its checks cover; `fidelity` and `seams` for a system of several parts with insides; `checks` when a weak check would let a "
-            "wrong build through; `security`, `data` or `performance` only when the request makes them matter."
-            + fixed)
+        return "Return empty verification.risks and verification.focuses. The person disabled independent probes."
+    picks = ", ".join(FOCUSES)
+    return (f"Use verification.risks only for concrete unanswered questions ({picks}). Default to []. "
+            "Give the exact requirement, the specific gap left by the planned checks and one focus per risk. "
+            "If a particular passing check would settle it, supply its ID in coveredBy. Strengthen weak checks "
+            "in the plan first. Complexity alone never requires a verifier. For an explicitly requested independent "
+            "probe name the requested requirement and what must be established independently. "
+            + ("Leave verification.focuses empty." if setting == "auto" else
+               f"The person requested {setting} verifier(s). List preferred focuses in verification.focuses."))
 
 
 def _norm(text: str) -> str:
@@ -321,25 +443,19 @@ def command_targets(work, run):
 
 
 def _run(command: str, cwd: str, env: dict) -> dict:
-    from common import check_execution
+    from common import check_execution, check_outcomes as verification
     try:
         r = check_execution.execute(check_execution.check_argv(command), cwd=cwd, env=env, stall_after_s=STALL_AFTER_S)
-    except OSError as exc:
-        return {"exitCode": None, "stalled": False, "seconds": 0, "output": str(exc)}
-    return {"exitCode": r.exit_code, "stalled": bool(r.stalled), "seconds": round(r.duration_seconds or 0, 1),
-            "output": ((r.stdout or "") + (r.stderr or ""))[-1500:]}
+    except (OSError, ValueError) as exc:
+        return verification.annotate({"exitCode": None, "stalled": False, "seconds": 0, "output": str(exc)})
+    return verification.annotate({"command": command, "exitCode": r.exit_code, "stalled": bool(r.stalled),
+                                  "seconds": round(r.duration_seconds or 0, 1),
+                                  "output": ((r.stdout or "") + (r.stderr or ""))[-1500:]})
 
 
 def probe_error(result, command):
-    # Missing helper imports and collection failures are failures of the submitted
-    # probe, not evidence of product behavior (R248).
-    if result["exitCode"] == 0 and not result["stalled"]:
-        return False
-    return (result["stalled"] or result["exitCode"] in (None, 126, 127)
-            or ("pytest " in command and result["exitCode"] not in (0, 1))
-            # `python3 -m pytest` on a Python without pytest exits 1 ("No module named pytest"): it ran no test.
-            or bool(re.search(r"ModuleNotFoundError:|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|: No module named |"
-                              r"ERROR collecting |ERROR: (?:not found|file or directory not found)", result["output"])))
+    from common import check_outcomes as verification
+    return verification.blocked(verification.annotate({**result, "command": command}))
 
 
 def reproduce(work: str, finding: dict, script_src: str, scratch: str, env: dict, checks: dict) -> dict:

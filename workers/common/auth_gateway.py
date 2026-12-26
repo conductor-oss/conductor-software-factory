@@ -1,4 +1,5 @@
 """Install a single confidential OIDC ingress in front of a generated HTTP application."""
+import hashlib
 import json
 import re
 import shutil
@@ -51,7 +52,7 @@ def install(root, template_id):
         baseline = source / name
         if path.is_symlink() or (path.exists() != baseline.exists()) or (path.exists() and path.read_bytes() != baseline.read_bytes()):
             raise ValueError(f'Cannot replace customized {name} with managed sign-in')
-    for name in ('compose.dex.yml', 'auth_config.md', 'scripts/auth-gateway.sh'):
+    for name in ('compose.dex.yml', 'auth_config.md', 'scripts/auth-gateway.sh', 'scripts/dex-user.sh'):
         path = root / name
         if path.exists() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f'Cannot safely install authentication at {name}')
@@ -141,7 +142,8 @@ def install(root, template_id):
     for name, content in extra_files.items():
         (root / name).write_text(content)
     (root / compose).write_text(yaml.safe_dump(spec, sort_keys=False))
-    for name, asset in [('compose.dex.yml', 'compose.dex.yml'), ('auth_config.md', 'gateway.md'), ('scripts/auth-gateway.sh', 'gateway.sh')]:
+    for name, asset in [('compose.dex.yml', 'compose.dex.yml'), ('auth_config.md', 'gateway.md'), ('scripts/auth-gateway.sh', 'gateway.sh'),
+                        ('scripts/dex-user.sh', 'dex-user.sh')]:
         (root / name).write_text((assets / asset).read_text())
     if extra_doc:
         with (root / 'auth_config.md').open('a') as out:
@@ -165,3 +167,94 @@ gateway_{action} {part} "${variable}" {landing} {upstream}
                      lambda match: match[0] if match[1] in public_ports else '', example, flags=re.M)
     example = re.sub(r'^DATABASE_URL=(?:sqlite|file:)[^\n]*', 'DATABASE_URL=', example, flags=re.M)
     (root / '.env.example').write_text(example + '\n# Local sign-in issuer (only used by ./start.sh in development)\nDEX_PORT=18956\n# AUTH_MODE=auth0 or oidc: see auth_config.md for APP_ORIGIN, OIDC credentials and cookie secret.\n')
+
+
+def _boundary(root, template_id):
+    """Only the managed sign-in path belongs to this contract. App code and builds remain editable."""
+    import yaml
+
+    django = template_id == 'webapp-django'
+    files = ['start.sh', 'stop.sh', 'scripts/launch.sh', 'scripts/dex-user.sh']
+    files += (['scripts/dex.sh', 'factory_auth/access.py'] if django else
+              ['scripts/auth-gateway.sh', 'compose.dex.yml'])
+    boundary = {}
+    for name in files:
+        path = root / name
+        if path.is_symlink() or not path.resolve().is_relative_to(root) or not path.is_file():
+            continue
+        boundary[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if django:
+        return boundary
+    compose = root / 'docker-compose.yml'
+    if compose.is_file() and not compose.is_symlink():
+        try:
+            services = yaml.safe_load(compose.read_text())['services']
+            if not services.get('login', {}).get('ports'):
+                return boundary
+            for name, spec in services.items():
+                if name == 'login':
+                    continue
+                if spec.get('network_mode') or (spec.get('ports') and not (
+                        template_id == 'api-grpc-go' and name == 'api'
+                        and spec['ports'] == ['127.0.0.1:${GRPC_PORT:-18200}:18200'])):
+                    return boundary
+            # App builds remain editable behind the gateway.
+            login = json.dumps(services['login'], sort_keys=True).encode()
+            boundary[compose.name] = hashlib.sha256(login).hexdigest()
+        except (yaml.YAMLError, TypeError, KeyError, AttributeError, ValueError):
+            pass
+    return boundary
+
+
+def remember(work, run, template_id):
+    """Keep the user's choice outside the editable tree, including on a setup retry."""
+    from common import blackboard as bb
+
+    if template_id in LIBRARIES or bb.read_facts(run, kind='managed_signin'):
+        return
+    root = Path(work).resolve()
+    # An older checkout may already have lost its launcher. Allow the build to repair it.
+    files = {} if problems(work) else _boundary(root, template_id)
+    bb.post_fact(run, 'harness:auth', 'managed_signin',
+                 {'template': template_id, 'files': files})
+
+
+def problems(work, run=''):
+    """Check the actual launch path even if the template stamp or sign-in marker was removed."""
+    from common import blackboard as bb
+
+    root = Path(work).resolve()
+    records = bb.read_facts(run, kind='managed_signin') if run else []
+    expected = records[0]['data'] if records else {}
+    marker = root / '.app-template/oidc-enabled'
+    if not expected and not marker.is_file():
+        return []
+    template_id = app_templates.in_tree(work).get('id')
+    if not expected and template_id in LIBRARIES:
+        return []
+    if (not template_id or template_id != expected.get('template', template_id)
+            or not marker.is_file() or marker.is_symlink()):
+        return ['Restore the managed sign-in marker and original template.']
+    django = template_id == 'webapp-django'
+    current = _boundary(root, template_id)
+    errors = []
+    for name, digest in expected.get('files', {}).items():
+        if current.get(name) != digest:
+            errors.append(f'Restore the managed sign-in configuration in {name} from the scaffold.')
+    issuer = 'scripts/dex.sh' if django else 'compose.dex.yml'
+    helper = 'factory_auth/access.py' if django else 'scripts/auth-gateway.sh'
+    if (issuer not in current or 'enablePasswordDB: true' not in (root / issuer).read_text()
+            or 'scripts/dex-user.sh' not in current or helper not in current or 'scripts/launch.sh' not in current):
+        errors.append('Restore the local Dex password login and its launcher helpers from the scaffold.')
+    for action in ('start', 'stop'):
+        name = action + '.sh'
+        required = 'auth_' + action if django else 'gateway_' + action
+        if name not in current or not any(line.split()[:1] == [required] for line in (root / name).read_text().splitlines()):
+            errors.append(f'{name} must use {required}. Never expose an unauthenticated development server.')
+    if django:
+        settings = root / 'config/settings/base.py'
+        if not settings.is_file() or 'factory_auth.access.RequireLogin' not in settings.read_text():
+            errors.append('Restore the Django sign-in middleware.')
+    elif 'docker-compose.yml' not in current:
+        errors.append('Restore the login gateway and remove direct service ports from docker-compose.yml.')
+    return errors

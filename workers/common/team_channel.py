@@ -41,7 +41,7 @@ if not args or args[0] in ("show", "-h", "--help"):
         print(f"  - {it['id']} [{it['state']}] {it.get('title','')[:90]}  files={','.join(it.get('files', [])[:6])}")
     print("RECENT LESSONS:")
     for l in d.get("lessons", [])[-10:]:
-        print(f"  - ({l.get('by','')}) {l.get('text','')[:160]}")
+        print(f"  - ({l.get('by','')}) [{l.get('kind','opinion')}] {l.get('text','')[:160]}")
     print("OPEN QUESTIONS / DIRECTIVES:")
     for q in d.get("directives", [])[-10:]:
         print(f"  - ({q.get('by','')}) {q.get('text','')[:160]}")
@@ -125,7 +125,7 @@ def drain(worktree: str, cid: str, *, author: str, item: str, run_cid: str = "")
         kind = str(req.get("kind") or "")
         try:
             if kind == "lesson":
-                team_board.post_lesson(run, author, str(req.get("text") or ""), confidence="medium")
+                team_board.post_lesson(run, author, str(req.get("text") or ""), confidence="medium", kind="opinion")
             elif kind == "ask":
                 bb.post_fact(run, author, "directive", {"target": "run", "by": author, "urgency": "advisory",
                                                         "text": f"QUESTION from {item}: {req.get('text')}"})
@@ -164,7 +164,9 @@ def snapshot(worktree: str, cid: str, run_cid: str = "") -> None:
         rb = team_board.fold_board(run) if run != cid else board
         items = [{"id": k, "state": v.get("state"), "title": v.get("title") or v.get("description") or "",
                   "files": v.get("files") or []} for k, v in sorted(board.get("items", {}).items())]
-        lessons = [{"by": l.get("author") or l.get("by") or "", "text": l.get("text") or ""} for l in (rb.get("lessons", []) + ([] if rb is board else board.get("lessons", [])))[-20:]]
+        lessons = [{"by": l.get("author") or l.get("by") or "", "kind": l.get("kind") or "opinion",
+                    "text": l.get("text") or ""}
+                   for l in (rb.get("lessons", []) + ([] if rb is board else board.get("lessons", [])))[-20:]]
         directives = [{"by": d.get("by") or "", "text": d.get("text") or ""} for d in (rb.get("directives", []) + ([] if rb is board else board.get("directives", [])))[-20:]]
         out = os.path.join(worktree, QUEUE_REL, "board.json")
         with open(out + ".tmp", "w", encoding="utf-8") as fh:
@@ -181,12 +183,15 @@ def peer_updates(cid: str, item: str, *, since_ts: float, seen: set) -> list[str
     from common import blackboard as bb
     out = []
     mine = {f"implementer:{item}", str(item), f"agent:{item}"}
+    from common.team_board import obsolete_install_lesson
     for fact in bb.read_facts(cid, kind="lesson", since=since_ts):
+        if obsolete_install_lesson(str((fact.get("data") or {}).get("text"))):
+            continue
         key = f"{fact.get('author')}@{fact.get('ts')}"
         author = str(fact.get("author") or "")
         d = fact.get("data") or {}
         if key in seen or author in mine or not str(d.get("text") or "").strip():
             continue
         seen.add(key)
-        out.append(f"- (lesson from {author}) {str(d.get('text'))[:300]}")
+        out.append(f"- ({d.get('kind', 'opinion')} lesson from {author}) {str(d.get('text'))[:300]}")
     return out

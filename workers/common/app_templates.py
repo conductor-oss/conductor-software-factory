@@ -530,12 +530,14 @@ def _forbidden(dep: str, pattern: str) -> bool:
     return dep == pattern or (pattern.endswith("*") and dep.startswith(pattern[:-1]))
 
 
-def check(work: str) -> dict:
+def check(work: str, *, run: str = "") -> dict:
     """``{"applies", "ok", "problems", "summary"}`` for the template the tree carries."""
+    from common import auth_gateway
+    problems = auth_gateway.problems(work, run)
     template = in_tree(work)
     if not template:
-        return {"applies": False, "ok": True, "problems": [], "summary": "no app template in this tree"}
-    problems: list[str] = []
+        return {"applies": bool(problems), "ok": not problems, "problems": problems,
+                "summary": "no app template in this tree"}
     for path in required_layout(template):
         # A pattern (`src/*/__init__.py`) stands for a name the app chooses: a library's package is named after it.
         if not (glob.glob(os.path.join(work, path)) if any(c in path for c in "*?[") else os.path.exists(os.path.join(work, path))):

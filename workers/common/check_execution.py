@@ -178,8 +178,10 @@ def start_detached(argv: list[str], log_path: str, *, cwd: str | None = None, en
 
 
 def inherited_environment(overrides: dict[str, str] | None = None) -> dict[str, str]:
-    """Return the complete worker environment with concrete runtimes installed."""
-    env = dict(os.environ)
+    """Install runtimes without forwarding publisher and factory credentials to project code."""
+    from .capabilities import private_keys
+    hidden = private_keys() | {"CSF_GITHUB_READ_TOKEN"}
+    env = {k: v for k, v in os.environ.items() if k not in hidden}
     if overrides:
         env.update(overrides)
     install_runtime_environment(env)

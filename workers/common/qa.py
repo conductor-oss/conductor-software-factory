@@ -626,7 +626,8 @@ NOT_RUN_CODES = (69, 127)
 
 
 def _ran(runs: list[dict]) -> list[dict]:
-    return [r for r in runs if not r.get("stalled") and r.get("exitCode") not in NOT_RUN_CODES]
+    from common import check_outcomes as verification
+    return [r for r in runs if not verification.blocked(r) and not r.get("stalled") and r.get("exitCode") not in NOT_RUN_CODES]
 
 
 def classify(test: dict, runs: list[dict], verdict: str = "", ruling: str = "") -> str:

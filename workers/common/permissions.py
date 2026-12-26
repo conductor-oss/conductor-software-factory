@@ -39,9 +39,9 @@ _DECIDING = threading.Lock()
 # the loop redoes every round: probed on 3.33.0-rc10, 2026-11-27), so the run waits for more money instead of ending.
 # A grant carries the dollars added (``addUsd``); the run's ceiling is its input plus every grant (``ceiling``).
 # Only the harness asks it.
-KINDS = ("write", "network", "decision", "deploy", "harness", "budget", "tool")
-# Read old notices, but never offer a notice as a way to dispose of a failed check (R121).
-AGENT_KINDS = ("write", "network", "decision", "tool")
+KINDS = ("write", "network", "decision", "deploy", "harness", "budget", "tool", "sandbox")
+# A sandbox observation is informational. It never grants access or settles a check.
+AGENT_KINDS = ("write", "network", "decision", "tool", "sandbox")
 # Files whose writing changes what an agent or its sandbox may do: always an approver's call.
 AGENT_CONFIG = (".codex/config.toml", ".claude/settings.json", ".claude/settings.local.json",
                 ".conductor-code/permissions.json")
@@ -175,9 +175,13 @@ def submit(run: str, rnd: int, asked: list, *, workdir: str, repo_key: str, by: 
             # A missing command is asked as `tool`, named by the command, so the same tool is asked once whoever asks
             # (common/tools.py): asked as `harness` it was only noted, and run face0016's `rg` check stayed red.
             from . import tools
-            named = tools.tool_of(target, str(raw.get("why") or "")) or (target.strip("` ") if kind == "tool" else "")
+            named = tools.requested_command(kind, target, str(raw.get("why") or ""))
             if named:
                 kind, target = "tool", named
+            elif kind == "tool":
+                # Only evidence of a restriction warrants that diagnosis. A malformed tool
+                # request otherwise remains an unclassified harness notice.
+                kind = "sandbox" if tools.RESTRICTED.search(f"{target} {raw.get('why')}") else "harness"
         rid = request_id(kind, target)
         if rid in done:
             continue  # already decided on this run: never asked twice
@@ -186,6 +190,12 @@ def submit(run: str, rnd: int, asked: list, *, workdir: str, repo_key: str, by: 
         if rid not in known:
             bb.post_fact(run, by, REQUEST_KIND, req)
             known[rid] = req
+        if kind == "sandbox":
+            from . import team_board
+            team_board.post_exception(run, by, target[:160], kind, req["why"] or target)
+            decided.append(_decision(run, req, "noted", by="policy",
+                                     note="Session restriction only. Preserve the checks for the harness runner."))
+            continue
         if rid in held:
             decided.append(_decision(run, req, "grant", by="policy:repository", scope="repository",
                                      note=f"granted for this repository by {held[rid].get('by')}"))
@@ -301,19 +311,24 @@ INSTALL_KIND = "tool_install"
 def install_granted(run: str) -> list[dict]:
     """A tool an approver granted ("install it for me") is installed here, on the run's own worker, once; the outcome
     is recorded and the agents are told."""
-    from . import team_board, tools
+    from . import tools
+    asked = requests(run)
     done = {str((f.get("data") or {}).get("id")) for f in bb.read_facts(run, kind=INSTALL_KIND)}
     out = []
     for d in decisions(run).values():
         if d.get("kind") != "tool" or d.get("decision") != "grant" or str(d.get("id")) in done:
             continue
-        ok_, detail = tools.install(str(d.get("target") or ""))
-        rec = {"id": d["id"], "tool": d.get("target"), "installed": ok_, "detail": detail}
+        # Revalidate persisted grants too. A failed install is a worker-local event,
+        # never evidence about what a check runner or a future session can do.
+        target = str(d.get("target") or "")
+        req = asked.get(d.get("id")) or {}
+        if (target and req.get("kind") == "tool" and req.get("target") == target
+                and tools.requested_command("tool", target, str(req.get("why") or "")) == target):
+            ok_, detail = tools.install(target)
+        else:
+            ok_, detail = False, "No matching executable request. Preserve the harness check."
+        rec = {"id": d["id"], "tool": target, "installed": ok_, "detail": detail}
         bb.post_fact(run, "harness:tools", INSTALL_KIND, rec)
-        team_board.post_lesson(run, "harness", (f"`{d.get('target')}` is installed on this host now: use it. "
-                                                if ok_ else f"`{d.get('target')}` could not be installed: {detail}. "
-                                                            "Make the work and its checks run without it.") + detail,
-                               confidence="high")
         out.append(rec)
     return out
 

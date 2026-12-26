@@ -685,7 +685,8 @@ def run_source_link(wf: dict) -> dict | None:
 
     inp = _coerce_map(wf.get("input"))
     workflow = wf.get("workflowName") or wf.get("workflowType")
-    link = inp.get("link") or inp.get("repoUrl")
+    target = _coerce_map(_coerce_map(wf.get("output")).get("target"))
+    link = target.get("url") or inp.get("link") or inp.get("repoUrl")
     if workflow in REVIEW_TYPES and inp.get("repo") and inp.get("prNumber"):
         link = f"https://github.com/{inp['repo']}/pull/{inp['prNumber']}"
     elif workflow == "ship_run":
@@ -696,7 +697,7 @@ def run_source_link(wf: dict) -> dict | None:
         ref = links.parse(link)
     except ValueError:
         return None
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", ref.slug) or any(
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", ref.slug) or any(
             part in {".", ".."} for part in ref.slug.split("/")):
         return None
     kind = ref.kind
@@ -707,11 +708,10 @@ def run_source_link(wf: dict) -> dict | None:
                 if target.get("kind") in {"pull", "issue"}:
                     kind = target["kind"]
                     break
-    label = {"pull": "PR", "issue": "Issue", "number": "GitHub", "repo": "Repository"}[kind]
+    label = {"ci_run": "CI", "pull": "PR", "issue": "Issue", "number": "GitHub", "repo": "Repository"}[kind]
     if kind == "repo":
         return {"url": ref.url, "label": f"{label} · {ref.slug}"}
-    segment = "pull" if kind == "pull" else "issues"
-    return {"url": f"https://github.com/{ref.slug}/{segment}/{ref.number}",
+    return {"url": ref.url,
             "label": f"{label} · {ref.slug}#{ref.number}"}
 
 
@@ -1296,7 +1296,7 @@ def project_spend(wf, rows, *, project_runs=None, opener=None, server_url=None):
         remote = inp.get("link") or inp.get("repoUrl") or inp.get("repo")
         if remote:
             try:
-                key = ("github", links.parse(remote).slug.lower())
+                key = ("repository", links.parse(remote).key)
             except ValueError:
                 continue
             adjacent[wid].append(key)
@@ -1775,6 +1775,8 @@ def _review_target(values: dict) -> tuple[dict, str]:
     ref, problem = _parse_link(link)
     if problem:
         return values, problem
+    if ref.host != "github.com":
+        return values, "The separate review workflow only accepts github.com pull requests."
     if ref.kind not in ("pull", "number") or not ref.number:
         return values, f"{link} is not a pull request: give its link (…/pull/12) or owner/name#12."
     if ref.kind == "number":
@@ -2603,7 +2605,10 @@ def why_not_delivered(wf: dict) -> dict | None:
     rounds = sum(1 for t in tasks if str(t.get("referenceTaskName") or "").startswith("decide"))
     ceiling = decide.get("ceilingUsd") or (wf.get("input") or {}).get("ceilingUsd")
     spent = decide.get("spentUsd") or (wf.get("output") or {}).get("spendUsd")
-    if decide.get("overBudget"):
+    settlement = _coerce_map(_coerce_map(wf.get("output")).get("delivery"))
+    if settlement.get("reason"):
+        ended = settlement["reason"]
+    elif decide.get("overBudget"):
         ended = f"it spent its ceiling (${float(spent or 0):.2f} of ${ceiling}) with work still to do"
     elif decide.get("idle"):
         ended = "its lead handed the team nothing more to do while checks were still red"

@@ -124,6 +124,12 @@ applies the decision. Apply the same funding and continuation rules to QA and pr
 
 ## Measurement and repair
 
+- Give each implementation an independent review. Link items to checks and record the actual
+  assertion and a counterexample. Keep the architect focused on failures, coverage gaps,
+  integration questions and required judgments. The measurement and delivery tasks share
+  the same evidence rules. An automatic verifier needs a named unresolved requirement.
+  See [the review decision](docs/MEASUREMENT.md#when-a-round-needs-the-architect).
+
 Read [Measurement](docs/MEASUREMENT.md) before changing check execution. Keep planning in
 `workers/common/measure_plan.py` and orchestration in `workers/swarm/measure.py`.
 

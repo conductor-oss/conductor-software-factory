@@ -8,6 +8,7 @@ services:
         target: /etc/dex/local.yaml
     environment:
       DEX_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+      DEX_PASSWORD_HASH: ${DEX_PASSWORD_HASH:-}
   login:
     depends_on: [identity]
     environment:
@@ -29,5 +30,9 @@ configs:
         name: Local app
         secretEnv: DEX_CLIENT_SECRET
         redirectURIs: ['${APP_ORIGIN}/auth/callback']
-      connectors:
-      - {type: mockCallback, id: local, name: Local development identity}
+      enablePasswordDB: true
+      staticPasswords:
+      - email: developer@example.test
+        username: developer
+        userID: "00000000-0000-4000-8000-000000000001"
+        hashFromEnv: DEX_PASSWORD_HASH

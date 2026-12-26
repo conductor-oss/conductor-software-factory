@@ -7,6 +7,12 @@ DEFAULT_ALLOWED_TOOLS = [
     "Bash(python *)", "Bash(python3 *)", "Bash(node *)", "Bash(npm *)",
     "Bash(npx *)", "Bash(cat *)", "Bash(ls *)", "Bash(pytest *)",
     "Bash(go *)", "Bash(cargo *)", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)",
+    # Local history and repository inspection. Publication belongs to the delivery worker.
+    "Bash(git show *)", "Bash(git rev-parse *)", "Bash(git ls-files *)", "Bash(git ls-remote *)",
+    "Bash(git remote -v)", "Bash(git remote get-url *)", "Bash(git grep *)", "Bash(git blame *)",
+    "Bash(git branch --show-current)", "Bash(git merge-base *)", "Bash(git describe *)",
+    "Bash(gh pr view *)", "Bash(gh pr checks *)", "Bash(gh pr diff *)", "Bash(gh issue view *)",
+    "Bash(gh run view *)", "Bash(gh repo view *)", "Bash(glab mr view *)", "Bash(glab issue view *)",
     # Scoped language build, test, format, lint, and package entrypoints.  Do not
     # add generic shells or environment launchers: each rule admits one executable.
     "Bash(./gradlew *)", "Bash(gradle *)", "Bash(./mvnw *)", "Bash(mvn *)",

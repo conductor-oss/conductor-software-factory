@@ -145,7 +145,8 @@ default to posting the review unless you pass `approve: true`.
 2. **Build.** Conductor schedules independent items in parallel. Agents coordinate on a shared
    board, implement changes, and review each item.
 3. **Verify.** The [measurement workflow](docs/MEASUREMENT.md) checks the committed tree and
-   records results per task. The team repairs failures or reports what remains unresolved.
+   records results per task. Complete, passing reviews go straight to the decision. The architect
+   resolves outstanding gaps. Automatic verifiers probe specific unanswered requirements.
 4. **Deliver and learn.** The result includes the verdict, branch, commit, and spend.
    A retrospective records lessons for future work. Retrospectives [keep lessons in the learning store](docs/workflows.md#where-the-learnings-are-kept) and never open pull requests. [See how learning is evaluated](docs/LEARNING_EFFECTIVENESS.md).
 

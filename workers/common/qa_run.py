@@ -477,6 +477,13 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def readiness(code, answered: bool, last: bool) -> str:
+    # Mirrors readiness.mjs. This runner also runs standalone inside the sandbox.
+    if code not in (None, 0):
+        return "failed"
+    return "ready" if answered else "exhausted" if last else "waiting"
+
+
 def shared_app(root: str, config: dict) -> tuple:
     """``(url, problem)``: ONE instance of the app, started once for the run, that every test which only reads and
     navigates runs against (``qa-run --shared``). Such a test waits for no start-up and for nobody's turn: starting
@@ -496,7 +503,10 @@ def shared_app(root: str, config: dict) -> tuple:
                 state = json.load(fh)
         except (OSError, ValueError):
             return {}
-        return state if state.get("url") and _alive(int(state.get("group") or 0)) and _answers(state["url"]) else {}
+        # A successful launcher can put the service in its own process group.
+        group = int(state.get("group") or 0)
+        owned = state.get("launcherExited") or (group > 1 and _alive(group))
+        return state if state.get("url") and owned and _answers(state["url"]) else {}
     # An instance that answers needs nothing started and no lock: a hundred harness runs of shared tests each
     # took the services' lock for a `compose up` that had nothing to do (8 measuring minutes for 20 tests).
     state = running()
@@ -557,12 +567,15 @@ def shared_app(root: str, config: dict) -> tuple:
         except (OSError, ValueError) as e:
             return "", f"the shared instance could not be started (`{command}`): {e}"
         for attempt in range(1, READY_ATTEMPTS + 1):
-            if _answers(url):
-                with open(state_path, "w", encoding="utf-8") as fh:
-                    json.dump({"url": url, "group": child.pid, "ports": ports}, fh)
-                return _origin(url), ""
-            if child.poll() is not None:
+            answered = child.poll() in (None, 0) and _answers(url)
+            outcome = readiness(child.poll(), answered, attempt == READY_ATTEMPTS)
+            if outcome in ("failed", "exhausted"):
                 break
+            if outcome == "ready":
+                with open(state_path, "w", encoding="utf-8") as fh:
+                    json.dump({"url": url, "group": child.pid if _alive(child.pid) else 0,
+                               "launcherExited": child.returncode == 0, "ports": ports}, fh)
+                return _origin(url), ""
             if attempt % 20 == 0:
                 print(f"qa-run: waiting for the shared instance at {url}: attempt {attempt} of {READY_ATTEMPTS}",
                       file=sys.stderr, flush=True)
@@ -573,6 +586,8 @@ def shared_app(root: str, config: dict) -> tuple:
                 tail = " ".join(fh.read().split())[-400:]
         except OSError:
             tail = ""
+        if outcome == "failed":
+            return "", f"the shared launcher exited with code {child.returncode} before {url} answered: {tail}"
         return "", f"the shared instance never answered at {url}: {tail}"
 
 

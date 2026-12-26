@@ -207,6 +207,10 @@ def digest(snap: dict, row: dict, now: float, *, live: dict | None = None) -> di
         "phase": str(snap.get("phase") or "")[:300],
         "done": int(progress.get("done") or 0), "total": int(progress.get("total") or 0),
         "itemStates": states,
+        # Only a completed harness result establishes a failure. Preserve the
+        # stage and output for diagnosis, never copy check output into instructions.
+        "failedChecks": [c for c in (snap.get("measurement") or {}).get("checks", [])
+                         if c.get("status") == "failed" and c.get("tail")][:4],
         "spendUsd": round(float(spend.get("usd") or 0), 2),
         "ceilingUsd": round(float(spend.get("ceilingUsd") or 0), 2),
         "runningMinutes": round((now - started) / 60, 1) if started else None,
@@ -274,7 +278,7 @@ SCHEMA = {
             "run": {"type": "string"},
             "verdict": {"type": "string", "enum": ["on_track", "slow", "stuck", "off_plan", "blocked"]},
             "why": {"type": "string"},
-            "nudge": {"type": "string", "description": "What to tell the run's team, or empty to say nothing"},
+            "nudge": {"type": "string", "description": "Request guidance with send, or leave empty"},
             "stop": {"type": "array", "description": "Sessions to stop now: each item whose running session is plainly "
                      "stuck or far past what it should take, with what to do instead", "items": {"type": "object",
                      "properties": {"item": {"type": "string"}, "why": {"type": "string"}, "instead": {"type": "string"}},
@@ -301,6 +305,26 @@ def parse(agent_output) -> dict:
 
 
 # ─────────────────────────────── what is acted on ───────────────────────────────
+CHECK_GUIDANCE = ("Read the failed harness check and its output. Repair the failing stage and preserve all "
+                  "assertions. A session restriction does not establish a harness limitation.")
+BLOCK_GUIDANCE = ("Review the recorded blocker and use the approved harness runner. Keep the original acceptance "
+                  "criteria and report any check that remains unverified.")
+STALL_GUIDANCE = ("Progress has stalled. Review the last execution and split independent work if needed. "
+                  "Preserve the acceptance checks.")
+
+
+def guidance(run: dict, seen: list) -> str:
+    """Model text can request a nudge but has no authority to write team instructions."""
+    if run.get("failedChecks"):
+        return CHECK_GUIDANCE
+    if run.get("blocked") or run.get("escalations"):
+        return BLOCK_GUIDANCE
+    if (not run.get("agentsWorking") and run.get("total") and run["done"] < run["total"]
+            and len(seen) >= 2 and all(s.get("done") == run["done"] for s in seen[-2:])):
+        return STALL_GUIDANCE
+    return ""
+
+
 def nudges(answer: dict, in_flight: dict[str, dict], prior: dict, now: float) -> list[dict]:
     """The nudges to send: for a run still in flight, with something to say, and not the same words sent to it in the
     last half hour."""
@@ -308,6 +332,9 @@ def nudges(answer: dict, in_flight: dict[str, dict], prior: dict, now: float) ->
     for r in answer.get("runs") or []:
         rid, text = str(r.get("run") or ""), str(r.get("nudge") or "").strip()
         if not text or rid not in in_flight:
+            continue
+        text = guidance(in_flight[rid], (prior.get(rid) or {}).get("seen") or [])
+        if not text:
             continue
         last = (prior.get(rid) or {}).get("lastNudge") or {}
         if last.get("text") == text and now - float(last.get("ts") or 0) < NUDGE_AGAIN_S:
@@ -326,13 +353,23 @@ def stops(answer: dict, in_flight: dict[str, dict], recent: list[dict], now: flo
     out = []
     for r in answer.get("runs") or []:
         rid = str(r.get("run") or "")
-        running = {str(x.get("item")) for x in (in_flight.get(rid) or {}).get("sessionsRunning") or []}
+        run = in_flight.get(rid) or {}
+        running = {str(x["item"]): x for x in run.get("sessionsRunning") or [] if x.get("item")}
         done_lately = {str(x.get("item")) for x in recent if x.get("run") == rid and now - float(x.get("ts") or 0) < STOP_AGAIN_S}
         for s in (r.get("stop") or [])[:STOPS_PER_CHECK]:
             item = str((s or {}).get("item") or "")
             if item in running and item not in done_lately:
-                out.append({"run": rid, "item": item, "why": str(s.get("why") or "")[:600],
-                            "instead": str(s.get("instead") or "")[:1200]})
+                session = running[item]
+                typical = (run.get("typicalSessionMinutes") or {}).get(session.get("role"))
+                if session.get("attempt", 1) >= 3:
+                    reason = "This item has reached at least three attempts."
+                elif typical and session.get("minutes", 0) >= max(20, 3 * typical):
+                    reason = "This session has run at least three times its role's median duration."
+                else:
+                    continue
+                done_lately.add(item)
+                out.append({"run": rid, "item": item, "why": reason,
+                            "instead": guidance(run, []) or STALL_GUIDANCE})
     return out
 
 

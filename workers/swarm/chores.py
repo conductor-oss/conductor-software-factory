@@ -27,7 +27,16 @@ def checkout(values, run):
         ref = links.parse(values["link"])
         if ref.kind != "repo":
             raise ValueError("Choose a repository URL for a chore.")
-        repo, _ = _checkout(ref.slug, repo, run)
+        from common import forge, github
+        from common.worker_policy import policy
+        if not policy.use_host_credentials:
+            raise ValueError("This execution profile requires a local checkout")
+        if ref.host == "github.com":
+            github.ensure_git_auth()
+            clone = github.clone_url(ref.slug)
+        else:
+            clone = forge.Project(ref.as_dict()).clone
+        repo, _ = _checkout(ref, repo, run, clone)
         source_branch = ref.base
     info = git.ensure_ready(repo, preserve_worktree=True)
     repo = info["repoPath"]

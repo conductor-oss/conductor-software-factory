@@ -47,21 +47,20 @@ def test_a_core_item_says_nothing_of_size():
     assert team.size(plan)["size"] == team.DIRECT
 
 
-def test_a_builds_first_attempt_is_the_leads_to_review_and_a_rework_or_a_required_review_skill_is_not():
-    """In 205 item runs the item's own review accepted all 110 attempts it judged (2026-12-19)."""
+def test_only_the_first_design_attempt_can_defer_to_the_lead():
     item = {"id": "a"}
-    assert team.lead_reviews(item) and team.lead_reviews({**item, "kind": "design"})
+    assert not team.lead_reviews(item) and team.lead_reviews({**item, "kind": "design"})
     assert not team.lead_reviews({**item, "attempt": 2})           # it exists because the first was not accepted
     assert not team.lead_reviews(item, [{"name": "conductor-dev:team-review", "required": True}])
     for flow in ("qa", "product"):
         assert not team.lead_reviews({**item, "flow": flow})
 
 
-def test_a_first_attempt_is_not_reviewed_in_its_loop_and_the_step_says_why(tmp_path, fake_task_input):
+def test_a_first_build_attempt_gets_its_own_review_and_design_keeps_its_lead(tmp_path, fake_task_input):
     item = {"id": "hello"}
     out = st.swarm_item_reviewing(fake_task_input(runId="", itemId="hello", round=1, work=DONE, item=item,
                                                   workdir=str(tmp_path), ownChecks={})).output_data
-    assert out["review"] == "skip" and out["why"].startswith("NOT REVIEWED in its own loop: the lead architect's round review")
+    assert out["review"] == "run" and not out["why"]
     design = st.swarm_item_reviewing(fake_task_input(runId="", itemId="design-x", round=0, work=DONE,
                                                      item={"id": "design-x", "kind": "design", "owns": ["main.go"]},
                                                      workdir=str(tmp_path), ownChecks={})).output_data
@@ -239,26 +238,21 @@ def _round(fake_task_input, run, work, **extra):
     return st.swarm_round(fake_task_input(runId=run, round=extra.pop("round", 1), workdir=work, **extra)).output_data
 
 
-def test_round_one_of_a_direct_request_the_lead_built_skips_the_leads_review_and_delivers_on_green(tmp_git_repo, fake_task_input):
+def test_a_fold_cannot_waive_review_based_on_the_size_or_planning_report(tmp_git_repo, fake_task_input):
     from common import blackboard as bb
     work, run = str(tmp_git_repo), "run-built"
     bb.post_fact(run, "harness", team.SIZE_KIND, team.size(_plan(0, built=BUILT)))
     assert _dispatched(fake_task_input, run, work, 1, []) == []
-    assert _round(fake_task_input, run, work)["review"] == st.NO_REVIEW
-    decided = _round(fake_task_input, run, work, review=st.NO_REVIEW, allGreen=True, evaluation=None)
-    assert decided["delivered"] is True and decided["items"] == []
-    assert decided["assessment"] == f"The lead built it while planning: {BUILT}"
+    for rnd in (1, 2):
+        assert _round(fake_task_input, run, work, round=rnd)["reviewSkipped"] is False
 
 
-def test_every_other_round_is_reviewed_by_the_lead(tmp_git_repo, fake_task_input):
-    from common import blackboard as bb
-    work = str(tmp_git_repo)
-    bb.post_fact("run-built-2", "harness", team.SIZE_KIND, team.size(_plan(0, built=BUILT)))
-    assert _round(fake_task_input, "run-built-2", work, round=2)["review"] == "lead"            # a red sent work to round 2
-    bb.post_fact("run-direct", "harness", team.SIZE_KIND, team.size(_plan(1)))
-    _dispatched(fake_task_input, "run-direct", work, 1, _items(1))
-    assert _round(fake_task_input, "run-direct", work)["review"] == "lead"                       # an implementer built it
-    assert _round(fake_task_input, "run-resumed-at-build", work)["review"] == "lead"             # no size on record
+def test_a_green_waiver_ignores_a_stale_loop_verdict(tmp_git_repo, fake_task_input):
+    decided = _round(fake_task_input, "run-clean", str(tmp_git_repo), round=2, review="none",
+                     measuredGreen=True, allGreen=False, measuredBrief="fresh",
+                     evaluation={"structured": {"items": [{"id": "old"}]}})
+    assert decided["delivered"] and decided["items"] == [] and decided["measurement"] == "fresh"
+    assert decided["reviewSkipped"]
 
 
 def test_the_build_skips_only_the_leads_review_on_the_rounds_answer():
@@ -266,10 +260,10 @@ def test_the_build_skips_only_the_leads_review_on_the_rounds_answer():
     wf = json.load(open(os.path.join(os.path.dirname(__file__), "..", "workflows", "swarm.json")))
     loop = next(t for t in wf["tasks"] if t["taskReferenceName"] == "rounds")["loopOver"]
     gate = next(t for t in loop if t["taskReferenceName"] == "lead_review")
-    assert gate["inputParameters"] == {"review": "${fold.output.review}"} and gate["defaultCase"] == []
+    assert gate["inputParameters"] == {"review": "${measure.output.review}"} and gate["defaultCase"] == []
     assert {k: [t["taskReferenceName"] for t in v] for k, v in gate["decisionCases"].items()} == {"lead": ["evaluate"]}
     decide = next(t for t in loop if t["taskReferenceName"] == "decide")
-    assert decide["inputParameters"]["review"] == "${fold.output.review}"
+    assert decide["inputParameters"]["review"] == "${measure.output.review}"
 
 
 def test_an_item_that_declares_it_is_no_work_is_not_handed_out(tmp_git_repo, fake_task_input):
