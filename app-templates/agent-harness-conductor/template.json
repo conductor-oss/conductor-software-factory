@@ -76,7 +76,7 @@
     "conductor-python"
   ],
   "layout": {
-    "workflows/agent_harness.json": "the agent loop: discover tools, think (LLM_CHAT_COMPLETE), run the tool calls in parallel, observe, until an answer or maxTurns",
+    "workflows/agent_harness.json": "the agent loop: discover tools, think (LLM_CHAT_COMPLETE), run the tool calls in parallel, observe, until an answer or exhaustion of the token budget",
     "workflows/tasks": "one task definition per worker, named as the worker",
     "tools/registry.json": "every tool the agent may call: name, kind (worker or http), description, inputSchema",
     "rules": "decision tables (JSON) the evaluate_rules worker runs",
@@ -98,7 +98,7 @@
     "A worker only for an integration no native task covers, or for the harness's own bookkeeping; its logic is a plain function with tests, wrapped in harness/workers.py, idempotent, and it never calls a model.",
     "Every tool is in tools/registry.json with a description the model can choose by and an inputSchema; a `worker` tool has its task definition and worker, an `http` tool its request template.",
     "Business rules are decision tables in rules/*.json run by the evaluate_rules worker (on an Orkes server, the BUSINESS_RULE task), never if-chains in a prompt or in code.",
-    "Every DO_WHILE is capped by its iteration count; every tool task in the fork is optional, so a failing tool is reported to the model instead of failing the run.",
+    "Each agent loop checks its remaining token budget. Every tool task in the fork is optional, so a failing tool is reported to the model instead of failing the run.",
     "Workflow and task definitions stay at version 1, edited in place and registered with scripts/register.sh; secrets come from ${workflow.secrets.X} or the worker's environment, never from a definition.",
     "The harness starts and answers GET /healthz on AGENT_PORT with no Conductor server; the workflows run when CONDUCTOR_SERVER_URL is set, and ./start.sh says which. Ports by variable: AGENT_PORT (default 18160, in .env.example), never a port a developer's machine already uses.",
     "The harness keeps no data of its own (a run's state is the workflow's). A worker that must keep data uses SQLite under $DATA_DIR by default and PostgreSQL when DATABASE_URL is set, through the standard library's sqlite3 and psycopg 3 with explicit SQL."

@@ -88,14 +88,14 @@ def test_each_agent_uses_its_profile_role_and_limits(tmp_path, monkeypatch, role
         assert kwargs["skill_role"] == role
         assert kwargs["skills"] == (inputs["skills"] if role == "code" else "none")
         assert (kwargs["backend"], kwargs["model"], kwargs["effort"]) == ("codex", expected, "low")
-        assert kwargs["max_turns"] == 2 and kwargs["max_budget_usd"] == 1
+        assert "max_turns" not in kwargs and kwargs["max_budget_usd"] == 1
         return {"ok": True}
     monkeypatch.setattr(worker, "run_coding_agent", capture)
     tier = {"agent": "codex", "model": expected, "effort": "low", "maxTurns": 2, "maxBudgetUsd": 1}
     config = {"tiers": [tier]} if role == "code" else tier
     inputs = {"modelProfile": "sample", "modelPolicy": {"version": 1, "profiles": {"sample": {"roles": {role: config}}}}}
     inputs["skills"] = {"code": ["style"]}
-    asyncio.run(worker.agent("test", str(tmp_path), "test", [], role=role, inputs=inputs, max_turns=3))
+    asyncio.run(worker.agent("test", str(tmp_path), "test", [], role=role, inputs=inputs))
 
 
 def test_codex_receipts_require_a_completed_successful_command():

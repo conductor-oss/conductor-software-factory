@@ -106,9 +106,9 @@ the worker the settings name, and is paused while the supervisor is off. The sta
 
 `supervisor` (version 1) runs the following steps:
 1. `supervisor_gather` reads the settings and every run in flight, and builds the model's prompt.
-2. A SWITCH runs `model_profile_resolve` and `coding_agent` (low effort, at most 4 turns: a check takes seconds) only
+2. A SWITCH runs `model_profile_resolve` and `coding_agent` (low effort) only
    when there is a run to judge. The agent uses the
-   prompt `supervisor` and the model from the settings (a task-local model overrides the role's tier), with read access only, at most 6 turns and the spend per check.
+   prompt `supervisor` and the model from the settings (a task-local model overrides the role's tier), with read access only, within the spend per check.
 3. `supervisor_act` sends the team nudges, records the check and selects only owner-attributed runs whose starter has configured notifications.
 4. A dynamic fork runs a separate `LLM_CHAT_COMPLETE` writer per eligible run. Its system prompt contains the starter's writing instructions; its input is that run's status and counts, never the factory briefing or destinations. Configure the worker's `SUPERVISOR_NOTIFY_PROVIDER` and `SUPERVISOR_NOTIFY_MODEL` for an enabled Conductor integration (default: `anthropic` and `claude-haiku-5-5`).
 5. `supervisor_deliver` resolves the starter and channels again. If the writer fails or returns no text, the message uses the recorded facts instead. No writer can choose a recipient or issue a nudge.

@@ -4,6 +4,11 @@ Use **Chores → Start a chore** in the console. Pick a category to filter the T
 
 Choose an existing repository folder, a new folder, or a GitHub repository URL. The selected worker starts a separate worktree from the committed revision. Uncommitted edits in the source checkout are outside the chore. A writing chore commits its changes to a local branch that the run page identifies. Read-only investigations return their findings.
 
+For a local agent chore about a pull or merge request, include its URL in the description.
+On a credentialed worker the factory checks the origin and the starting revision and includes
+failing CI evidence. Start on a branch containing the requested revision. The link gives context
+only and does not authorize publication. Exact commands still run as supplied.
+
 On a completed chore, choose **Follow up** beside its output. Describe the next task, pick a tool or give an exact command. The new chore gets its own branch on the same worker, starting at the previous result commit. An agent also receives the previous request and report, so you can refer to findings from a read-only chore. Each follow-up appears in the run history alongside its parent.
 
 The catalog includes testing, packaging, dependency management, Git inspection, CI, documentation and scripting tools. Tools with fixed commands show an editable command. **Run an exact command** takes an executable and arguments. For example, enter `python -m pytest tests/test_cart.py`. The worker splits quoted arguments and executes the program directly. Commands use the selected worker's installed runtimes and permissions. The result includes the exit code and captured output. A test command that exits nonzero is reported as **Command failed**, with its original output.
@@ -11,6 +16,16 @@ The catalog includes testing, packaging, dependency management, Git inspection, 
 Choose a **Model profile** at launch or pass `values.modelProfile` to the console API. In **Settings → Models → Default for chores**, an administrator can choose a dedicated default or inherit the default for new runs. The router uses the planning role and the agent performing the chore uses the coding role. The console saves the selected policy with the run.
 
 An exact command costs zero agent sessions. A selected assisted tool goes straight to a lead on the coding profile. Unmatched free text can use a separate planning session to select a tool and determine its permitted capabilities. For a custom chore, the original request defines the work and its acceptance criteria. Both roles retrieve task-specific lessons. The lead inspects the checkout, completes bounded work itself, or returns two independently verifiable assignments with its findings.
+
+### Completion and verification
+
+**Chore completed** means the requested work was delivered. A fix can be complete when an
+environment restriction blocks a check. The report must explain what could not be verified.
+The console displays verification separately. A pass requires matching successful commands.
+
+**Chore incomplete** means the job could not be finished, for example because the agent
+exhausted its budget or could not perform an explicitly requested execution. A known unfixed
+defect is still work to do. Exact commands keep their own passed or failed result.
 
 Only an unfinished lead can delegate. Recommendations in a completed review stay in the report.
 Delegation needs two distinct assignments within the request's scope. If an incomplete lead

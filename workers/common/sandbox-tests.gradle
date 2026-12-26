@@ -1,0 +1,20 @@
+// macOS denied HotSpot's attach file. Start the project's
+// existing agent in its test fork, without granting access to host JVMs.
+allprojects {
+    tasks.withType(Test).all {
+        doFirst { test ->
+            if (test.allJvmArgs.any { it ==~ /-javaagent:.*(mockito-core|byte-buddy-agent).*/ }) return
+            def agent = test.classpath.files.find { it.name ==~ /byte-buddy-agent-[0-9].*\.jar/ }
+            if (!agent?.isFile()) return
+            new java.util.jar.JarFile(agent).withCloseable { jar ->
+                if (jar.manifest?.mainAttributes?.getValue('Premain-Class') == 'net.bytebuddy.agent.Installer') {
+                    // An earlier init script can still add JVM options in its own doFirst.
+                    test.jvmArgumentProviders.add({
+                        def explicit = test.jvmArgs.any { it ==~ /-javaagent:.*(mockito-core|byte-buddy-agent).*/ }
+                        explicit ? [] : ["-javaagent:$agent".toString()]
+                    } as org.gradle.process.CommandLineArgumentProvider)
+                }
+            }
+        }
+    }
+}

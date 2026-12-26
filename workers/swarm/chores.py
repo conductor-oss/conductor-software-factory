@@ -58,6 +58,31 @@ def checkout(values, run):
             "mergeBranch": source_branch or info["branch"]}
 
 
+def change_context(description, repo, base):
+    """A PR in a local chore is evidence only. Never switch branches or publish."""
+    from common import github
+    from common.worker_policy import policy
+    from .link import _project, ci_failures, UNTRUSTED
+    if not policy.use_host_credentials:
+        return ""
+    ref = links.linked_change(description)
+    if not ref or ref.kind != "pull":
+        return ""
+    origin = git.git(repo, "remote", "get-url", "origin", check=False).stdout.strip()
+    if not origin or links.parse(origin).key != ref.key:
+        raise ValueError("The linked change does not match this checkout's origin.")
+    project = _project(ref.as_dict())
+    pr = project.pull(ref.number) if project else github.pr_view(ref.slug, ref.number)
+    head = pr["headSha"]
+    if not head or (head != base and git.git(repo, "merge-base", "--is-ancestor", head, base, check=False).code):
+        raise ValueError("This checkout does not contain the linked change. Choose its branch before starting a chore.")
+    _, evidence = (project.failures(project.checks(pr), head) if project
+                   else ci_failures(ref.slug, ref.number))
+    return (f"\nVerified change {ref.url} at {head}. Local starting commit {base} contains it. "
+            "Use this evidence directly. Do not reconstruct the PR from git history.\n"
+            + UNTRUSTED + "\n" + evidence)
+
+
 class ChoreFeedback(FeedbackWatcher):
     """Receipts come from completed SDK tool calls, independently of the final report."""
 
@@ -66,7 +91,14 @@ class ChoreFeedback(FeedbackWatcher):
         self.commands = set()
 
     def record_completed_command(self, command):
-        self.commands.add(command.strip())
+        command = command.strip()
+        self.commands.add(command)
+        # A successful "cd <this worktree> && command" also proves the exact
+        # command the report lists. Never strip a directory change to another tree.
+        prefix, sep, invocation = command.partition(" && ")
+        root = os.path.realpath(self.worktree)
+        if sep and prefix in {f"cd {shlex.quote(root)}", f'cd "{root}"'} and invocation.strip():
+            self.commands.add(invocation.strip())
 
     def record_command(self, tool_input, result):
         if isinstance(result, dict) and not (result.get("interrupted") or result.get("backgroundTaskId")
@@ -81,6 +113,7 @@ def learning_context(repo, work, task, role):
 
 def report_schema(allows_team):
     fields = {"complete": {"type": "boolean"}, "report": {"type": "string"},
+              "verificationStatus": {"type": "string", "enum": ["passed", "failed", "blocked", "not_run"]},
               "verificationCommands": {"type": "array", "items": {"type": "string"}},
               "learningsApplied": {"type": "array", "items": {"type": "string"}}}
     if allows_team:
@@ -93,31 +126,47 @@ def agent_outcome(response, requires_execution):
     proof = {cmd.strip() for cmd in report["verificationCommands"] if cmd.strip()}
     summary = cap(report["report"], 120000)
     complete = report["complete"] and bool(summary)
-    if requires_execution and (not proof or not proof.issubset(response["commands"])):
+    # A successful shell receipt proves execution. A missing one cannot invalidate a
+    # delivered edit unless running the command was itself part of the assignment.
+    verified = bool(proof) and proof.issubset(response["commands"])
+    status = report.get("verificationStatus", "passed" if verified else "not_run")
+    if status == "passed" and not verified:
+        status = "unverified"
+    if requires_execution and not verified:
         complete = False
-        summary = "The worker could not verify execution of the requested commands.\n\n" + summary
-    return {"summary": summary, "outcome": "Chore completed" if complete else "Chore incomplete"}
+        if status == "not_run":
+            status = "unverified"
+        summary = "Requested execution has no matching successful command record.\n\n" + summary
+    return {"summary": summary, "verificationStatus": status,
+            "outcome": "Chore completed" if complete else "Chore incomplete"}
+
+
+class SpendExhausted(Exception):
+    """No budget remains for the requested work."""
 
 
 def progress_line(snapshot: dict) -> str:
     """One line for the step's ``progress``: the session's turn count and what it did last."""
+    if snapshot.get("progress"):
+        return snapshot["progress"]
     turns = snapshot.get("turns") or []
     last = next((str((t.get("commands") or t.get("tools") or [""])[-1]) for t in reversed(turns)
                  if isinstance(t, dict) and (t.get("commands") or t.get("tools"))), "")
     return f"agent session, turn {snapshot.get('numTurns') or len(turns)}" + (f": {last[:200]}" if last else "")
 
 
-async def agent(prompt, work, run, tools, *, inputs, role, max_turns=50, budget=50.0, reporter=None, **kwargs):
+async def agent(prompt, work, run, tools, *, inputs, role, budget=50.0, reporter=None, **kwargs):
     # Every turn reaches the step's task output as it happens (turns, the last command, tokens) and the console's
     # Activity tab, which reads them. Without it chore R087's lead ran 257 steps over 20 minutes (a release
     # build, four reports, three startup benchmarks) as one IN_PROGRESS task with empty output (2026-12-13).
     if reporter is not None:
+        kwargs["permission_ended"] = reporter.ended
         kwargs["on_turn"] = lambda snap: reporter.update({**snap, "progress": progress_line(snap)})
     watcher = ChoreFeedback(run, work)
     allowed = [t for t in tools if t != "Bash"]
     if "Bash" in tools:
         allowed.extend(t for t in DEFAULT_ALLOWED_TOOLS if t.startswith("Bash("))
-    tier, policy = select_role_tier({**inputs, "maxTurns": max_turns, "maxBudgetUsd": budget},
+    tier, policy = select_role_tier({**inputs, "maxBudgetUsd": budget},
                                     role=role, worktree=work)
     selection = inputs.get("skills", "none") if role == "code" else "none"
     found = None
@@ -138,8 +187,10 @@ async def agent(prompt, work, run, tools, *, inputs, role, max_turns=50, budget=
             backend=tier["agent"], model=tier["model"] or None, endpoint=tier.get("endpoint") or None,
             host=tier.get("host") or None,
             effort=tier.get("effort"),
-            max_turns=tier["maxTurns"], max_budget_usd=tier["maxBudgetUsd"],
+            max_budget_usd=tier["maxBudgetUsd"],
             skills=selection, skills_found=found, skill_role=role, setting_sources=[], feedback=watcher, sandbox_enabled=True, **kwargs)
+    if response.get("status") == "error_max_budget_usd":
+        raise SpendExhausted("The agent exhausted its spending budget before finishing the assignment.")
     if not response.get("ok"):
         raise ValueError(response.get("error") or response.get("status") or "Agent session failed.")
     if response.get("skillsUnapplied"):
@@ -182,7 +233,10 @@ async def _chore_prepare(task, reporter):
                       "when a fixed command would miss a requested scope. Give a custom tool a concise title. "
                       "The original request defines the work and its acceptance criteria. "
                       "Set changesFiles true only when the user requests edits. "
-                      "Set requiresExecution true only when the request requires running a program, test or example. "
+                      "Set requiresExecution true only if the user asks you to execute a command, run a program, "
+                      "test or example, or explicitly requires a passing result. A request to fix a build or test "
+                      "failure asks for an edit. Set requiresExecution false for that edit unless the user also "
+                      "asks for execution. Checks you choose to validate an edit are separate. "
                       "A request for a review, recommendation or integration advice alone does not require execution. "
                       "List the IDs of relevant lessons you applied in learningsApplied. Do not execute the request.\n" + menu + "\nRequest:\n" + request)
             schema = {"type": "object", "properties": {"tool": {"enum": ids}, "title": {"type": "string"},
@@ -193,15 +247,23 @@ async def _chore_prepare(task, reporter):
             reporter.update({"status": "IN_PROGRESS", "progress": "choosing the tool for the request"})
             result = await agent(prompt + context + "\n" + advice["text"], target["workdir"], run, [], inputs=values, role="plan", output_schema=schema,
                                  reporter=reporter,
-                                 include_file_tree=False, include_repo_guide=False, max_turns=3, budget=ceiling)
+                                 include_file_tree=False, include_repo_guide=False, budget=ceiling)
             router_cost = result.get("cost_usd") or 0
             retrospective.note_use(run, role="lead", agent="chore-router", given=advice["given"]["ids"], structured=result["structured"])
             return result["structured"]
 
         plan = await chores.select(values, choose)
+        if not plan["command"]:
+            plan["changeContext"] = await asyncio.to_thread(
+                change_context, plan["description"], target["repoPath"], target["base"])
         if context:
             plan["previousChore"] = context
         return ok(task, {**target, "plan": plan, "remainingUsd": ceiling-router_cost}, [f"Selected {plan['title']}"])
+    except SpendExhausted:
+        # Preserve the normal prepare -> work contract without scheduling another model call.
+        plan = {"title": "Chore intake", "description": values.get("description", ""), "instruction": "",
+                "tool": "custom", "category": "Custom", "command": "", "writes": False, "routed": True}
+        return ok(task, {**target, "plan": plan, "remainingUsd": 0}, ["Budget exhausted during intake"])
     except Exception as exc:
         return fail(task, "chore_prepare", exc, terminal=isinstance(exc, ValueError))
 
@@ -240,7 +302,8 @@ async def _chore_run(task, reporter):
                     turn_history.event(1, "Bash", "completed" if result.passed else "failed")
             finally:
                 watch.stop()
-            outcome = {"summary": result.stdout + ("\n" if result.stdout and result.stderr else "") + result.stderr,
+            outcome = {"verificationStatus": "passed" if result.passed else "failed",
+                       "summary": result.stdout + ("\n" if result.stdout and result.stderr else "") + result.stderr,
                        "exitCode": result.exit_code, "seconds": result.duration_seconds,
                        "outcome": "Command passed" if result.passed else "Command failed"}
         else:
@@ -252,7 +315,7 @@ async def _chore_run(task, reporter):
                                     ["Bash"] if requires_execution or plan["category"] in {"Run tests", "Build and package", "Check code",
                                                                     "Inspect dependencies", "Maintain CI"} else [])
             if remaining <= 0:
-                raise ValueError("Chore spend ceiling reached.")
+                raise SpendExhausted("Chore spend ceiling reached before work could start.")
             expected = None
             if not specialist and chores.requests_all_examples(plan):
                 expected = await asyncio.to_thread(chores.documented_examples, work, i["base"])
@@ -279,13 +342,18 @@ async def _chore_run(task, reporter):
             response = await agent(
                 delegation + " " + capabilities + " Keep to the requested scope and return concrete evidence. "
                 "Return a Markdown report unless HTML was requested. Include the actual output when requested. "
-                "Set complete false for any missing, failed or blocked work. For execution, list the exact "
+                "Set complete=true when the requested deliverable is finished within the rules. Report "
+                "verificationStatus separately: passed, failed, blocked by the environment, or not_run. "
+                "An unavailable optional check alone does not undo a completed edit. Describe the limitation "
+                "and never claim an unobserved pass. Set complete=false if requested work remains, including "
+                "a defect still present or an explicitly requested run you could not perform. "
+                "Use verificationCommands for successful verification only. List the exact "
                 "foreground shell command strings that performed the requested work in verificationCommands. "
                 "Use live examples or end-to-end checks as evidence. Do not run unit tests unless explicitly requested. "
-                "Run documented invocations verbatim, one shell call each, without status-print wrappers. "
+                "You start at the worktree root. Run documented invocations verbatim, one shell call each, without cd or status-print wrappers. "
                 "Discovery commands do not count. Keep sources unchanged unless edits were requested. "
                 "Leave version control and publication to the factory.\n" + instruction +
-                "\nOriginal request:\n" + plan["description"] + "\nYour assignment:\n" + request + plan.get("previousChore", "") + "\n" + advice["text"] +
+                "\nOriginal request:\n" + plan["description"] + "\nYour assignment:\n" + request + plan.get("previousChore", "") + plan.get("changeContext", "") + "\n" + advice["text"] +
                 ("\nRun these documented examples individually and report each output:\n" + "\n".join(expected) if expected else ""),
                 work, task.workflow_instance_id, session_tools, budget=remaining,
                 inputs=i, role="code", output_schema=report_schema(allows_team), reporter=reporter)
@@ -306,7 +374,7 @@ async def _chore_run(task, reporter):
                 gap = chores.example_gaps(expected, response["commands"])
                 if gap:
                     assignments = []
-                    outcome = {"outcome": "Chore incomplete", "summary": gap + "\n\n" + outcome["summary"]}
+                    outcome = {"outcome": "Chore incomplete", "verificationStatus": "unverified", "summary": gap + "\n\n" + outcome["summary"]}
         head = git.head(work)
         if plan["writes"] and not command:
             head = git.commit(work, plan["title"])["commit"]
@@ -316,18 +384,22 @@ async def _chore_run(task, reporter):
         route = "local"
         if assignments:
             if remaining <= 0:
-                outcome = {"outcome": "Chore incomplete", "summary": "Spend ceiling reached before delegation."}
+                outcome.update(outcome="Chore incomplete", summary="Spend ceiling reached before delegation.\n\n" + outcome["summary"])
             else:
                 route = "swarm" if plan["writes"] else "investigate"
                 outcome = {"outcome": "Delegated", "summary": response["structured"]["report"]}
                 blackboard.post_fact(task.workflow_instance_id, "chore-lead", "chore_delegation",
                                      {"route": route, "assignments": assignments, "head": head})
-        handover = (plan["description"] + "\n" + instruction + plan.get("previousChore", "") + "\nLead findings:\n" + outcome["summary"]
+        handover = (plan["description"] + "\n" + instruction + plan.get("previousChore", "") + plan.get("changeContext", "") + "\nLead findings:\n" + outcome["summary"]
                     + "\nRemaining assignments and checks:\n" + "\n".join(assignments)) if assignments else ""
         return ok(task, {**outcome, "route": route, "assignment1": assignments[0] if assignments else "",
                          "assignment2": assignments[1] if assignments else "", "handover": handover,
                          "remainingUsd": remaining, "specialistUsd": remaining / 2, "head": head, "changed": changed, "sourceHandoff": handoff,
                          "agents": int(plan["routed"]) + int(not command)}, [outcome["outcome"]])
+    except SpendExhausted as exc:
+        return ok(task, {"route": "local", "outcome": "Chore incomplete", "summary": str(exc),
+                         "verificationStatus": "unverified", "agents": int(plan["routed"]) + int(remaining > 0),
+                         "remainingUsd": 0, "head": i["base"], "changed": False, "sourceHandoff": {}}, [str(exc)])
     except Exception as exc:
         return fail(task, "chore_run", exc, terminal=True)
 
@@ -364,6 +436,7 @@ def chore_collect(task):
         result = {"repoPath": work, "sourceRepoPath": i["repoPath"], "originalBranch": i["mergeBranch"],
                   "originalHead": i["base"], "branch": i["branch"], "commit": head}
         return ok(task, {"route": "swarm", "outcome": "Chore completed" if team.get("delivered") is True else "Chore incomplete",
+                         "verificationStatus": team.get("verificationStatus") or "unverified",
                          "summary": team.get("assessment") or team.get("verdict"), "head": head,
                          "changed": head != i["base"], "sourceHandoff": result})
     except Exception as exc:

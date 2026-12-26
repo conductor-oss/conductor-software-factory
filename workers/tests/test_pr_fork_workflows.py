@@ -254,6 +254,6 @@ def test_approval_gates_reopen_after_an_unrecognized_decision_instead_of_blockin
     from gitops.tasks import review_decision
     for label, worker in (("review_decision", review_decision),):
         task = Task(); task.task_id = "t"; task.workflow_instance_id = "w"
-        task.input_data = {"gate": {"action": "continue", "feedback": "", "maxTurns": None}}
+        task.input_data = {"gate": {"action": "continue", "feedback": ""}}
         out = worker(task).output_data
         assert out["action"] == "unknown" and out["requested"] == "continue", label

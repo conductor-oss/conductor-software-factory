@@ -67,7 +67,7 @@ always appear. No observation window can discover an arbitrary job scheduled lat
 | Host or adapter | Change requests | CI evidence |
 |---|---|---|
 | github.com | Issues, PRs, draft promotion and fork publication through `gh` | PR checks, Actions failures and logs |
-| GitLab | Issues, same-project merge requests and draft promotion | Matching head pipeline and job traces. A synthetic merge SHA without a verified head mapping blocks delivery |
+| GitLab | Issues, same-project merge requests and draft promotion | Head pipeline and job traces. For a merged result, the project and merge request ref must match and the temporary commit must have the exact source head as its second parent |
 | Bitbucket Cloud | Issues where enabled, same-repository PRs and draft promotion | Commit statuses and accessible pipeline logs |
 | Azure DevOps and Bitbucket Server | Existing same-repository PR or branch publication | Commit statuses or builds |
 | GitHub Enterprise Server, Gitea, Forgejo | Issues and same-repository PRs. Promote drafts on the provider | Commit statuses, plus check runs on GitHub Enterprise Server |
@@ -120,3 +120,10 @@ Attachments keep their original bytes, including images and archives. The worker
 archives nor publishes the attachments in the generated branch. Downloads are limited to 100 MiB per
 file and 256 MiB per checkout. Workers can use their existing GitHub CLI identity for
 attachments in private repositories.
+
+### Checking GitLab merged results
+
+Run `PYTHONPATH=workers workers/.venv/bin/python scripts/prove_gitlab_pipeline.py "$MR_URL"`
+with an open same-project merge request that has a merged-results pipeline. The evaluation
+reads the live pipeline and checks that an unrelated source head, project or merge request
+cannot use it. It makes no changes on GitLab.

@@ -52,8 +52,11 @@ def problems(root=ROOT, workflows=WORKFLOWS, registry_path=REGISTRY) -> list[str
             if kind == "HTTP" and any(h in uri for h in PROVIDER_HOSTS):
                 ref = t.get("taskReferenceName")
                 out.append(f"{path.name}: {ref} calls a model provider over HTTP: use LLM_CHAT_COMPLETE")
-            if kind == "DO_WHILE" and "iteration" not in str(t.get("loopCondition")):
-                out.append(f"{path.name}: loop {t.get('taskReferenceName')} is not capped by its iteration count")
+            if kind == "DO_WHILE":
+                args = t.get("inputParameters") or {}
+                if not (args.get("tokenBudget") and args.get("tokensUsed") and
+                        "Number($.tokensUsed) < Number($.tokenBudget)" in str(t.get("loopCondition"))):
+                    out.append(f"{path.name}: loop {t.get('taskReferenceName')} needs a token budget")
     for tool in json.loads(registry_path.read_text(encoding="utf-8"))["tools"]:
         name = tool.get("name")
         if not tool.get("description") or not isinstance(tool.get("inputSchema"), dict):

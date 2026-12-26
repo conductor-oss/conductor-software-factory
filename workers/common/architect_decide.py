@@ -93,7 +93,7 @@ def decide(req: dict, *, inputs: dict, worktree: str, request: str = "") -> dict
                      if tier.get("endpoint") == "local" else {})
             res = asyncio.run(run_coding_agent(prompt, worktree=worktree, usage_run=run, model=tier.get("model") or None,
                                                tools=tools, allowed_tools=tools, write_roots=list(CHECK_ROOTS), **local,
-                                               max_turns=25, max_budget_usd=2.0, output_schema=SCHEMA))
+                                               max_budget_usd=2.0, output_schema=SCHEMA))
         after = {rel: team_mod._sha(os.path.join(worktree, rel)) for rel in team_mod._protected_files(worktree)}
         fixed = sorted(rel for rel in set(before) | set(after) if before.get(rel) != after.get(rel))
         if fixed:

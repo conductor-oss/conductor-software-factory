@@ -18,7 +18,7 @@ AGENTS = {"build": "swarm", "qa": "qa", "product": "product",
           "deploy": "deploy", "chores": "chore", "review": "pr_review"}
 CARD = "/.well-known/agent-card.json"
 RUN_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-RESULT_FIELDS = ("verdict", "outcome", "summary", "report", "delivered", "branch", "head", "spendUsd",
+RESULT_FIELDS = ("verdict", "outcome", "verificationStatus", "summary", "report", "delivered", "branch", "head", "spendUsd",
                  "pullRequest", "url", "revision", "exitCode", "reviewUrl", "publicationState", "event", "costUsd")
 NATIVE = "/a2a/workflow/"
 START_AGENT = "factory_a2a_start"

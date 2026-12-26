@@ -1884,8 +1884,10 @@ function chorePanel(chore){
   const team = chore.teamId ? `<a href="#/run/${encodeURIComponent(chore.teamId)}/board">Open swarm board</a>` : "";
   if(!chore.outcome) return team ? `<section class="result chore-report"><h3>Swarm working</h3>${team}</section>` : "";
   const format = choreFormat(chore), text = String(chore.summary || "");
+  const verification = {passed:"Verification passed", failed:"Verification failed", blocked:"Verification blocked",
+    not_run:"Verification not run", unverified:"Verification unconfirmed"}[chore.verificationStatus];
   const body = format==="html" ? choreHtml(text) : format==="md" ? md(text) : `<pre>${esc(text)}</pre>`;
-  return `<section class="result chore-report" aria-label="Chore result"><header><div><h3>${esc(chore.outcome)}</h3>
+  return `<section class="result chore-report" aria-label="Chore result"><header><div><h3>${esc(chore.outcome)}</h3>${verification ? `<div class="d">${esc(verification)}</div>` : ""}
     <div class="d">${esc(chore.plan?.title)} · ${chore.teamId ? team : esc(chore.agents)+" agent sessions"}</div></div>
     <div class="chore-tools">${!readOnlyRun() && chore.head && chore.branch && chore.repoPath ? '<button class="btn primary sm" onclick="followUpChore()">Follow up</button>' : ""}<button class="btn sm" onclick="copyChore()">Copy output</button>
     <button class="btn sm" onclick="exportChore()">Export .${format}</button></div></header>

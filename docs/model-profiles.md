@@ -26,8 +26,9 @@ legacy agent/model inputs, then `modelOverrides`. Repository policy is read from
 worktree; `modelsConfig` may select another **relative** path inside that worktree.
 
 Use `modelOverrides` for a deliberate role-level exception. Backend/model combinations are
-validated and a mismatch fails before agent or repository mutation. `maxTurns` and
-`maxBudgetUsd` remain global ceilings: a role tier can only lower them.
+validated and a mismatch fails before agent or repository mutation. `maxBudgetUsd` sets the spending
+ceiling. A role tier can lower it. The factory records turn counts for observability and
+ignores legacy turn settings in profiles, task inputs and saved resolutions.
 
 ```json
 {
@@ -145,7 +146,7 @@ The address was one setting of the fleet's environment until 2026-12-12: a profi
 machine's server for a model only `model-box` had.
 
 **The agent is the same SDK either way.** `agent` still names what drives the session: the Claude Agent SDK, the
-Codex SDK or the Antigravity SDK, with the same sandbox, tools, write boundary, turn limit, skills, resume and result
+Codex SDK or the Antigravity SDK, with the same sandbox, tools, write boundary, skills, resume and result
 as a session on the provider's model (`common/local_model.py` holds what differs). Only the model's address changes:
 
 | `agent` | What the SDK is given | The server must speak |
@@ -233,8 +234,7 @@ vllm serve mlx-community/Qwen3.8-27B-4bit --served-model-name qwen3.8:27b --max-
   so its sessions get the server's default: start vLLM with the `--default-chat-template-kwargs` below. Name an
   effort the model's template accepts; vLLM's error says which it does.
 - **It costs nothing.** A local model is counted at $0, whatever price the agent's CLI guesses for a model it does
-  not know, and the usage page lists it under the provider `Local`. No spend cap applies to a local session: its
-  turn limit bounds it.
+  not know, and the usage page lists it under the provider `Local`. A dollar budget cannot stop a zero-cost session. The operator can cancel it.
 - **Claude Code's own side requests are off** (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`): it otherwise asked the
   local server to title each session.
 

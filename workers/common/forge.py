@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from urllib.parse import quote
 
 import httpx
@@ -124,6 +125,8 @@ class Project:
         elif self.kind == "bitbucket":
             d = self._get(f"/pullrequests/{int(n)}")
             src, dest = d["source"], d["destination"]
+            if not src.get("repository") or not dest.get("repository"):
+                raise links.LinkError("Change request repository is no longer available")
             if src["repository"]["uuid"] != dest["repository"]["uuid"]:
                 raise links.LinkError("A fork needs separate source repository authorization")
             head, base, sha = src["branch"]["name"], dest["branch"]["name"], src["commit"]["hash"]
@@ -154,7 +157,8 @@ class Project:
             raise links.LinkError("Change request is for another repository")
         return {"head": head, "base": base, "headSha": sha, "headRepo": self.slug, "number": int(n),
                 "url": url, "title": d["title"], "draft": draft, "body": d.get("description") or d.get("body") or "",
-                "pipeline": d.get("head_pipeline") or {}}
+                "pipeline": d.get("head_pipeline") or {},
+                **({"targetProject": d["target_project_id"]} if self.kind == "gitlab" else {})}
 
     def discussion(self, n, *, issue=False):
         if self.kind == "gitlab":
@@ -180,13 +184,27 @@ class Project:
         return {"number": n, "url": url, "title": d["title"],
                 "body": d.get("description") or d.get("body") or (d.get("content") or {}).get("raw")}
 
+    def _merged_result(self, pr):
+        # A GitLab merged-results pipeline tests a temporary commit. Its second parent
+        # must be this exact source revision, even if the pipeline is still green.
+        pipeline = pr["pipeline"]
+        sha = pipeline.get("sha") or ""
+        if not (re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha)
+                and pipeline.get("source") == "merge_request_event"
+                and pipeline.get("ref") == f"refs/merge-requests/{int(pr['number'])}/merge"
+                and pr.get("targetProject") and pipeline.get("project_id") == pr["targetProject"]):
+            return False
+        commit = self._get("/repository/commits/" + sha)
+        parents = commit.get("parent_ids") or []
+        return commit.get("id") == sha and len(parents) == 2 and parents[1] == pr["headSha"]
+
     def checks(self, pr):
         n, sha = pr["number"], pr["headSha"]
         if self.kind == "gitlab":
             pipeline = pr["pipeline"]
             if not pipeline:
                 return []
-            if pipeline.get("sha") != sha:
+            if pipeline.get("sha") != sha and not self._merged_result(pr):
                 raise links.LinkError("Cannot bind GitLab pipeline to the change request head")
             jobpath = f"/pipelines/{int(pipeline['id'])}/jobs"
             rows = [{"name": "pipeline", "bucket": _bucket(pipeline["status"]), "link": pipeline["web_url"]}]

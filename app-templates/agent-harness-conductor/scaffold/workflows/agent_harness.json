@@ -1,24 +1,26 @@
 {
   "name": "agent_harness",
-  "description": "The agent loop: discover tools, think, run the tool calls in parallel, observe, until an answer or maxTurns.",
+  "description": "Run the agent until an answer or exhaustion of the token budget.",
   "version": 1,
   "schemaVersion": 2,
   "inputParameters": [
     "goal",
-    "maxTurns",
+    "tokenBudget",
     "llmProvider",
     "model",
     "mcpServer"
   ],
   "inputTemplate": {
-    "maxTurns": 8,
     "llmProvider": "anthropic",
     "model": "claude-sonnet-5-5",
-    "mcpServer": ""
+    "mcpServer": "",
+    "tokenBudget": 100000
   },
   "variables": {
     "messages": [],
-    "answer": ""
+    "answer": "",
+    "tokensUsed": 0,
+    "budgetStatus": "available"
   },
   "tasks": [
     {
@@ -67,11 +69,12 @@
       "taskReferenceName": "loop",
       "type": "DO_WHILE",
       "evaluatorType": "graaljs",
-      "loopCondition": "(function(){ return $.loop['iteration'] < $.maxTurns && !$.answer; })();",
+      "loopCondition": "(function(){ return !$.answer && Number($.tokensUsed) < Number($.tokenBudget); })();",
       "inputParameters": {
         "loop": "${loop.output}",
-        "maxTurns": "${workflow.input.maxTurns}",
-        "answer": "${workflow.variables.answer}"
+        "answer": "${workflow.variables.answer}",
+        "tokenBudget": "${workflow.input.tokenBudget}",
+        "tokensUsed": "${workflow.variables.tokensUsed}"
       },
       "loopOver": [
         {
@@ -97,7 +100,10 @@
             "result": "${think.output.result}",
             "registry": "${prepare.output.registry}",
             "mcpServer": "${workflow.input.mcpServer}",
-            "turn": "${loop.output.iteration}"
+            "turn": "${loop.output.iteration}",
+            "tokenBudget": "${workflow.input.tokenBudget}",
+            "tokensUsed": "${workflow.variables.tokensUsed}",
+            "tokenUsed": "${think.output.tokenUsed}"
           }
         },
         {
@@ -116,7 +122,9 @@
                 "taskReferenceName": "set_answer",
                 "type": "SET_VARIABLE",
                 "inputParameters": {
-                  "answer": "${step.output.answer}"
+                  "answer": "${step.output.answer}",
+                  "tokensUsed": "${step.output.tokensUsed}",
+                  "budgetStatus": "${step.output.budgetStatus}"
                 }
               }
             ]
@@ -154,7 +162,8 @@
               "taskReferenceName": "set_messages",
               "type": "SET_VARIABLE",
               "inputParameters": {
-                "messages": "${observe.output.messages}"
+                "messages": "${observe.output.messages}",
+                "tokensUsed": "${step.output.tokensUsed}"
               }
             }
           ]
@@ -164,7 +173,9 @@
   ],
   "outputParameters": {
     "answer": "${workflow.variables.answer}",
-    "turns": "${loop.output.iteration}"
+    "turns": "${loop.output.iteration}",
+    "tokensUsed": "${workflow.variables.tokensUsed}",
+    "budgetStatus": "${workflow.variables.budgetStatus}"
   },
   "ownerEmail": "harness@example.com"
 }

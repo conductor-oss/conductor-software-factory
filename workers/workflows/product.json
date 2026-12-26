@@ -248,7 +248,6 @@
         "promptTemplateSource": "",
         "spendRunId": "${workflow.workflowId}",
         "spendAuthor": "product-lead",
-        "maxTurns": 60,
         "web": true
       }
     },
@@ -392,7 +391,6 @@
             "spendAuthor": "product-lead",
             "writableRoots": "${fold.output.writableRoots}",
             "allowedDomains": "${fold.output.allowedDomains}",
-            "maxTurns": 40,
             "tools": [
               "Read",
               "Grep",

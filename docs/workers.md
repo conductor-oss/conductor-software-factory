@@ -62,6 +62,7 @@ launcher atomically so parallel sessions always see a complete file.
 A build uses the profile of the OS account running the selected worker. On a personal worker such as `workstation`, configure Gradle and Maven as you would when building from that account's terminal.
 
 - **Gradle** reads `gradle.properties` and initialization scripts from `$GRADLE_USER_HOME` (default `~/.gradle`). For a GitHub Packages build using `project.findProperty("gpr.user")` and `project.findProperty("gpr.key")`, those exact property names belong in that file. The factory links this configuration into a private Gradle home under `~/.csf/cache/gradle-homes/`. Downloaded dependencies and build caches stay in the run's `.cc-cache/gradle/`.
+  Sandboxed Gradle test tasks load the Byte Buddy agent already on their test classpath at JVM startup when its manifest supports it. This avoids a denied dynamic attach on macOS. An explicit Mockito or Byte Buddy agent takes precedence. The hook lives in a separate Gradle home and leaves the project and native measurement profile unchanged.
 - **Maven** reads the account's `~/.m2/settings.xml`, including server credentials and mirrors. Match the server ID to the repository ID in the POM. If the settings reference environment variables, such as `${env.GITHUB_TOKEN}`, set them in the worker's launch environment. The per-run local repository is `.cc-cache/m2/`.
 - Workers using shared queues use per-run JVM tool homes.
 

@@ -14,7 +14,6 @@ Inputs (task.input_data):
   agent / model     (optional) explicit backend/model override for this one task role
   fallbackModel     (optional) model to fall back to when the primary is overloaded
   effort            (optional) low|medium|high|xhigh|max
-  maxTurns          (optional) tool-use round-trip cap (default 50)
   maxBudgetUsd      (optional) spend cap (default 50.0)
   resumeSessionId   (optional) resume a prior session — MUST use the same worktree
   allowedWriteRoots (optional) repository-relative paths that tighten the normal
@@ -30,7 +29,7 @@ Inputs (task.input_data):
   schema            (optional) JSON Schema (dict or JSON string) forcing structured output
   allowedDomains    (optional) network domains the OS sandbox may reach (list or
                     comma-separated), e.g. "registry.npmjs.org" for npm install.
-                    Default: none — sandboxed commands have NO network access.
+                    Default: approved development and stack hosts plus run grants.
   promptTemplate    (optional) full-override prompt text, OR "@repo/rel/path" to read the
                     prompt from a file in the worktree. When set it REPLACES the built-in
                     `prompt`; {{key}} placeholders are filled from promptContext.
@@ -1261,7 +1260,6 @@ async def _coding_agent(task):
         prompt = _append_context_paths(prompt, agent_context_paths)
 
         from common import capabilities
-        domains, granted_roots = capabilities.session(i, wt)
         planning = i.get("templateKey") in capabilities.PLANNERS
         read_only_plan = i.get("templateKey") in capabilities.READ_ONLY_PLANNERS
         plan_tools = capabilities.READ_TOOLS if read_only_plan else capabilities.PLANNING_TOOLS
@@ -1327,11 +1325,10 @@ async def _coding_agent(task):
                     model=model_tier.get("model") or None,
                     fallback_model=i.get("fallbackModel") or None,
                     effort=effort,
-                    max_turns=int(model_tier.get("maxTurns") or 50),
                     max_budget_usd=(float(model_tier["maxBudgetUsd"]) if model_tier.get("maxBudgetUsd") is not None else 50.0),
                     resume_session_id=i.get("resumeSessionId") or None,
                     output_schema=output_schema,
-                    allowed_domains=domains or None,
+                    session_inputs=i, permission_ended=reporter.ended,
                     setting_sources=[] if planning else _resolve_setting_sources(i.get("settingSources")),
                     session_store=_SESSION_STORE,
                     on_turn=reporter.update,
@@ -1360,8 +1357,6 @@ async def _coding_agent(task):
                     # Which local server: the tier's `host`; this machine's when it names none.
                     host=model_tier.get("host") or None,
                     write_roots=write_roots,
-                    # Paths the run's approvers or its policy granted (docs/PERMISSIONS.md).
-                    granted_roots=granted_roots,
                     planning=planning,
                     measure_only=capabilities.measure_only(i),
                     context_paths=[entry["path"] for entry in agent_context_paths],
@@ -1518,8 +1513,8 @@ async def _coding_agent(task):
             "interruptedBy": res.get("interruptedBy"),
             "checkpoints": res.get("checkpoints") or [],
             "restoredCheckpoint": res.get("restoredCheckpoint"),
-            "execution": {"planning": planning, "packetOnly": packet_only, "domainCount": len(domains),
-                          "grantedRootCount": len(granted_roots)},
+            "execution": {"planning": planning, "packetOnly": packet_only, "domainCount": res.get("domainCount", 0),
+                          "grantedRootCount": res.get("grantedRootCount", 0)},
             "contextPaths": context_paths,
             "promptTemplate": {
                 "requestedSource": str(i.get("promptTemplateSource") or "auto"),
@@ -1589,9 +1584,9 @@ async def _coding_agent(task):
             logs.append(f"[coding_agent] error: {err}")
             if res.get("stderr"):
                 logs.append(f"[coding_agent] stderr tail: {cap(res['stderr'], 2000)}")
-            # error_max_turns / error_max_budget_usd are retryable via resume — surface
+            # error_max_budget_usd is retryable via resume — surface
             # the session id and let the workflow decide, rather than hard-failing.
-            out["retryable"] = res["status"] in ("error_max_turns", "error_max_budget_usd")
+            out["retryable"] = res["status"] == "error_max_budget_usd"
             out["stderr"] = cap(res.get("stderr"), 2000)
             if _bool(i.get("failSoft"), False):
                 out["error"] = err
@@ -1602,7 +1597,7 @@ async def _coding_agent(task):
             # sessions for 25 dispatches, $86 against a $40 ceiling). The step that follows reads the status
             # (`error_max_budget_usd`) and decides: a swarm item goes to its release as `cap_reached`.
             return fail(task, "coding_agent", err, logs, output=out,
-                        terminal=res["status"] == "error_max_budget_usd" or refused_for_good(err))
+                        terminal=res["status"] in ("error_max_budget_usd", "network_blocked", "capability_blocked") or refused_for_good(err))
 
         return ok(task, out, logs)
     except Exception as e:  # noqa: BLE001

@@ -62,10 +62,6 @@
             }
           ]
         },
-        "maxTurns": {
-          "type": "integer",
-          "description": "Global cap applied (as a minimum) to every role tier's maxTurns."
-        },
         "maxBudgetUsd": {
           "type": "number",
           "description": "Global cap applied (as a minimum) to every role tier's maxBudgetUsd."
@@ -117,7 +113,7 @@
         },
         "roles": {
           "type": "object",
-          "description": "Resolved tiers per role (design, plan, code, review, judge, scribe), each an object with a 'tiers' array of {agent, model, maxTurns, maxBudgetUsd, priceKey, availability, fallback}.",
+          "description": "Resolved tiers per role (design, plan, code, review, judge, scribe), each an object with a 'tiers' array of {agent, model, maxBudgetUsd, priceKey, availability, fallback}.",
           "properties": {
             "design": {
               "type": "object"

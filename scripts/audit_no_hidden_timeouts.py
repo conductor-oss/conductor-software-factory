@@ -112,7 +112,7 @@ def audit() -> dict:
                                 violations.append(f"{relative}:{node.lineno}: timeout constant {target.id}")
 
     shell_pattern = re.compile(r"(?:^|\s)(?:timeout\s+\d|--max-time\b|--connect-timeout\b)")
-    for path in sorted([ROOT / "run.sh", *(ROOT / "workers").rglob("*.sh"), *(ROOT / "scripts").rglob("*.sh")]):
+    for path in sorted([ROOT / "run.sh", ROOT / "doctor.sh", *(ROOT / "workers").rglob("*.sh"), *(ROOT / "scripts").rglob("*.sh")]):
         if not path.is_file():
             continue
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

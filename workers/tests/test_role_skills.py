@@ -238,7 +238,7 @@ def test_a_skill_that_starts_sub_agents_runs_its_role_on_claude_and_says_so(plug
     resolution = {"profile": "p", "roles": {"review": {"tiers": [{"agent": "codex", "model": "gpt-5.6-sol"}]},
                                             "code": {"tiers": [{"agent": "claude", "model": "claude-opus-5-5"}]}}}
     monkeypatch.setattr(worker, "select_role_tier", lambda i, role, worktree: (
-        {"agent": "codex", "model": "gpt-5.6-sol", "maxTurns": 5}, resolution))
+        {"agent": "codex", "model": "gpt-5.6-sol"}, resolution))
     task = fake_task_input(worktreePath=str(_repo(tmp_path)), prompt="review", modelRole="review",
                            skills={"review": [{**TEAM, "subagents": True}]}, failSoft=True)
     task.task_id = "role-skills-subagents"
@@ -303,7 +303,7 @@ def test_a_required_skill_whose_instructions_start_sub_agents_runs_on_claude_wit
     seen = {}
     monkeypatch.setattr(worker, "run_coding_agent", _session(None, seen))
     monkeypatch.setattr(worker, "select_role_tier", lambda i, role, worktree: (
-        {"agent": "codex", "model": "gpt-5.6-sol", "maxTurns": 5}, {"profile": "p", "roles": {}}))
+        {"agent": "codex", "model": "gpt-5.6-sol"}, {"profile": "p", "roles": {}}))
     task = fake_task_input(worktreePath=str(_repo(tmp_path)), prompt="review", modelRole="review",
                            skills={"review": [panel]}, failSoft=True)
     task.task_id = "role-skills-detected"

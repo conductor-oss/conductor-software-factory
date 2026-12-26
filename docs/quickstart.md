@@ -12,6 +12,10 @@ git clone https://github.com/conductor-oss/conductor-software-factory.git
 cd conductor-software-factory
 ```
 
+Run `./doctor.sh` in the terminal you will use for the workers. Fix any **FAIL** rows.
+For container projects, use `./doctor.sh --docker` to require a working engine and Compose.
+The [setup guide](SETUP.md) explains PATH, project tools and how to diagnose a missing Docker socket.
+
 ## Start the stack
 
 The factory creates `~/.csf/factory.sqlite3` automatically. Use `~/.csf/.env` for optional

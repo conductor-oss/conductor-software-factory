@@ -43,23 +43,6 @@ def _it(iid, *deps):
     return {"id": iid, "title": iid, "brief": iid, "kind": "api", "rung": 0, "dependsOn": list(deps)}
 
 
-def test_a_session_at_its_turn_limit_hands_in_its_result(monkeypatch):
-    calls = []
-
-    async def fake_drive(prompt, options, on_turn=None):
-        calls.append((prompt, getattr(options, "resume", None), getattr(options, "max_turns", None)))
-        return {"status": "success", "structured": {"delivered": False, "items": [{"id": "fix-save"}]},
-                "num_turns": 2, "cost_usd": 0.1, "turns": [], "turn_log": [], "session_id": "s1"}
-    monkeypatch.setattr(coding_agent, "_drive", fake_drive)
-    import claude_agent_sdk as sdk
-    first = {"status": "error_max_turns", "structured": None, "session_id": "s1", "num_turns": 26, "cost_usd": 1.5,
-             "turns": [], "turn_log": []}
-    res = asyncio.run(coding_agent._hand_in_after_turn_limit(first, sdk.ClaudeAgentOptions(max_turns=25)))
-    assert res["status"] == "success" and res["structured"]["items"][0]["id"] == "fix-save"
-    assert res["num_turns"] == 28 and abs(res["cost_usd"] - 1.6) < 1e-9
-    assert calls == [(coding_agent.HAND_IN_PROMPT, "s1", coding_agent.HAND_IN_TURNS)]  # the same session, resumed
-
-
 def test_no_item_is_dropped_and_a_dependent_waits_only_for_what_it_depends_on(
         tmp_path, monkeypatch, fake_task_input, round_graph):
     """A width never drops items (run R008 lost 24 of 35), and it no longer cuts the round into batches: a wave

@@ -1382,10 +1382,10 @@ def permission_view(run: str, *, blackboard_dir: str | None = None) -> dict:
 
 
 def permissions_waiting(*, opener=None, server_url: str | None = None, blackboard_dir: str | None = None) -> list[dict]:
-    """Every running swarm's pending permission requests, for an approver (a person or an agent) that
+    """Every running workflow's pending permission requests, for an approver (a person or an agent) that
     watches all runs: ``[{"run", "title", ...request}]``."""
     out = []
-    for r in list_swarm_runs(types=CHAIN_TYPES, opener=opener, server_url=server_url).get("items") or []:
+    for r in list_swarm_runs(types=LAUNCH_TYPES, opener=opener, server_url=server_url).get("items") or []:
         if str(r.get("status")) != "RUNNING":
             continue
         for req in permission_view(str(r["id"]), blackboard_dir=blackboard_dir)["pending"]:

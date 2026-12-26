@@ -134,7 +134,7 @@ def writable_roots(worktree: str, granted: list[str] | None = None) -> list[str]
     roots = []
     for name in SANDBOX_PROTECTED:
         path = os.path.join(worktree, name)
-        if os.path.isdir(path) and git.git(worktree, "ls-files", "--", name, check=False).stdout.strip():
+        if not os.path.islink(path) and os.path.isdir(path) and git.git(worktree, "ls-files", "--", name, check=False).stdout.strip():
             roots.append(os.path.realpath(path))
     for rel in granted or []:
         path = os.path.realpath(os.path.join(root, str(rel)))
@@ -460,7 +460,7 @@ async def _run_codex_sdk(
                 **{**err_base, "turns": _live_turns(), "session_id": session_id,
                    "tokens": _tokens(usage_total), "turn_log": turn_log}}
 
-    ok = completed_status == "completed" and not turn_error
+    ok = completed_status == "completed" and not turn_error and not over_budget
     structured = _final_report(last_text, output_schema, ok=ok, over_budget=over_budget)
 
     tokens = _tokens(usage_total)
@@ -762,7 +762,10 @@ async def run_codex_agent(
             # Never a success with no answer: a step that asked for one would take the empty report for the work.
             res = {**res, "ok": False, "status": "codex_error",
                    "error": "the session ended without the structured result its schema asks for"}
-    return with_subagents(res, since=started)
+    res = with_subagents(res, since=started)
+    if not local and max_budget_usd is not None and (res.get("cost_usd") or 0) > max_budget_usd:
+        res.update(ok=False, status="error_max_budget_usd", error="Codex exceeded the session spending budget")
+    return res
 
 
 def _local_answer(res: dict[str, Any], schema: dict) -> dict[str, Any]:
