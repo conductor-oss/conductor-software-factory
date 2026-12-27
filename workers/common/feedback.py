@@ -373,3 +373,29 @@ def restore(worktree: str) -> dict | None:
     git.git(worktree, "checkout", sha, "--", ".")
     git.git(worktree, "reset", "-q")  # keep the branch index at HEAD; restored files are working changes
     return {"sha": sha, "files": files}
+
+
+class CommandFeedback(FeedbackWatcher):
+    """Receipts come from completed SDK tool calls, independently of the final report."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.commands = set()
+
+    def record_completed_command(self, command):
+        import shlex
+        command = command.strip()
+        self.commands.add(command)
+        # A successful "cd <this worktree> && command" also proves the exact
+        # command the report lists. Never strip a directory change to another tree.
+        prefix, sep, invocation = command.partition(" && ")
+        root = os.path.realpath(self.worktree)
+        if sep and prefix in {f"cd {shlex.quote(root)}", f'cd "{root}"'} and invocation.strip():
+            self.commands.add(invocation.strip())
+
+    def record_command(self, tool_input, result):
+        if isinstance(result, dict) and not (result.get("interrupted") or result.get("backgroundTaskId")
+                                             or result.get("is_error") or result.get("exitCode", result.get("exit_code", 0)) != 0
+                                             or tool_input.get("run_in_background")):
+            from common.exec import record_command_success
+            record_command_success(self.record_completed_command, str(tool_input.get("command") or ""), result.get("stdout"))

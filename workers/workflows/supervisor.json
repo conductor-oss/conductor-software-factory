@@ -78,7 +78,6 @@
               "templateKey": "supervisor",
               "modelRole": "judge",
               "model": "${gather.output.model}",
-              "maxBudgetUsd": "${gather.output.maxBudgetUsd}",
               "prompt": "",
               "schema": "${gather.output.schema}",
               "promptContext": "${gather.output.promptContext}",

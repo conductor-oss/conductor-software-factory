@@ -201,15 +201,20 @@ def test_a_session_still_without_its_structured_answer_is_not_ok(fake_sdk, tmp_p
     assert not r["ok"] and r["status"] == "antigravity_error" and "structured" in r["error"]
 
 
-def test_past_its_budget_the_session_is_cancelled_and_says_so(fake_sdk, tmp_path):
+def test_at_run_exhaustion_the_session_pauses_for_a_grant(fake_sdk, tmp_path):
     big = pytypes.SimpleNamespace(prompt_token_count=10_000_000, cached_content_token_count=0,
                                   candidates_token_count=0, thoughts_token_count=0)
     resp = FakeResponse(calls=[call("view_file"), call("view_file")], usage=big)
     fake_sdk.responses = [resp]
+
+    class Exhausted:
+        async def observe(self, usd, tokens):
+            return False
+
     r = run(antigravity.run_antigravity_agent("go", worktree=str(tmp_path), model="gemini-3.8-flash",
-                                              max_budget_usd=0.01))
+                                              meter=Exhausted()))
     assert resp.cancelled
-    assert not r["ok"] and r["status"] == "error_max_budget_usd"
+    assert not r["ok"] and r["status"] == "budget_pause"
 
 
 def test_an_exhausted_quota_is_the_usage_limit_the_task_waits_out(fake_sdk, tmp_path):
@@ -262,7 +267,7 @@ def test_the_config_turns_off_what_the_harness_does_not_allow(tmp_path, monkeypa
     monkeypatch.setattr(antigravity.backend_auth, "antigravity_key", lambda *a, **k: "k")
     common = dict(worktree=str(tmp_path), model="gemini-3.8-flash", effort="high", output_schema=None,
                   conversation_id="a" * 32, resumed=False, granted_roots=None, web=False, skill_dirs=[],
-                  budget_tokens=None, env={}, denials=[])
+                  env={}, denials=[])
     write = antigravity._config(write=True, sandboxed=True, **common)
     off = set(write.capabilities.disabled_tools)
     for tool in (BuiltinTools.RUN_WORKFLOW, BuiltinTools.INVOKE_SUBAGENT, BuiltinTools.ASK_QUESTION,

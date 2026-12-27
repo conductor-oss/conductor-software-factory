@@ -132,3 +132,13 @@ def event(turn, tool=None, outcome=None, *, call_id="", path="", current=None):
         if outcome:
             text += " · " + outcome
         append(run, text, turn_id=f"{session_id}/{turn}", kind="tool" if tool else "started")
+
+
+def session_started(on_turn, session_id):
+    """Persist the provider handle immediately, including sessions with no tool calls."""
+    if on_turn and session_id:
+        try:
+            on_turn({"status": "IN_PROGRESS", "sessionId": session_id, "numTurns": 0, "turns": [], "tokenUsed": 0})
+        except Exception:
+            # A failed progress callback must not interrupt agent execution.
+            pass

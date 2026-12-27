@@ -1,10 +1,11 @@
 {
   "module": "Rounds",
   "config": "Rounds.cfg",
-  "state": ["delivered", "items", "handed", "phase"],
+  "state": ["delivered", "items", "handed", "phase", "batches"],
   "result": "ask",
   "adapter": "python3 adapter.py",
   "mutants": [
+    {"invariant": "SharedCauseOnce", "next": "NextSplit"},
     {"invariant": "DeliveredIsAllGreen", "next": "NextDeliverOnLead"},
     {"invariant": "NeverIncompleteWithWork", "next": "NextStopAtCap"},
     {"invariant": "NoEmptyRound", "next": "NextEmptyRound"},

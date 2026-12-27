@@ -258,9 +258,19 @@ def _build_tools(work: str) -> tuple:
 
 
 def missing_tools(packs: list[str], env: dict | None = None, work: str = "") -> list[str]:
-    """What the host lacks for these packs, each as "<pack>: <what to install> (<probe> failed)". With ``work``, also
-    the build tool the tree's JVM build files call for (``_build_tools``)."""
-    out = []
+    return list(host_gaps(packs, env, work).values())
+
+
+# Only package-backed prerequisites. Never derive an installer from a
+# project-supplied string or confuse a simulator, SDK or daemon with a CLI.
+HOST_INSTALLERS = frozenset({"node", "go", "python3", "cargo", "dotnet", "cmake", "ruby",
+                             "php", "composer", "mix", "mvn", "gradle", "terraform", "docker"})
+
+
+def host_gaps(packs: list[str], env: dict | None = None, work: str = "") -> dict[str, str]:
+    from .check_execution import inherited_environment
+    env = inherited_environment(env)
+    out = {}
     for pid in packs:
         for name, probe, how in (PACKS[pid].tools + (_build_tools(work) if pid == "jvm" else ())) if pid in PACKS else ():
             ok = shutil.which(probe[0], path=(env or os.environ).get("PATH")) is not None
@@ -271,12 +281,12 @@ def missing_tools(packs: list[str], env: dict | None = None, work: str = "") -> 
                 except OSError:
                     ok = False
             if not ok:
-                out.append(f"{PACKS[pid].title}: needs {how} (`{' '.join(probe)}` did not work on this host)")
+                out[name] = (f"{PACKS[pid].title}: needs {how} (`{' '.join(probe)}` did not work on this host)")
         if pid == "jvm" and work:
             from .jvm_profile import java_needed
             need = java_needed(work)
             if need and not need["home"]:
-                out.append(f"{PACKS[pid].title}: needs a JDK {need['release']} (the build declares Java "
+                out["jdk"] = (f"{PACKS[pid].title}: needs a JDK {need['release']} (the build declares Java "
                            f"{need['release']}; its Gradle {need['gradle']} runs on Java {need['runsOn']} at most, and "
                            f"this host's JDK is {need['fleet']}): Homebrew's openjdk@{need['release']}")
     return out
@@ -444,10 +454,3 @@ def guide(detected: list[str] | None = None, platform: str | None = None, only: 
             "Compose file alone imposes no packaging or smoke check. Follow each declared pack's split rule, and name its smoke check."
             + (f" The tree already shows: {', '.join(detected)}." if detected else "") + "\n" + mobile
             + "\n".join(lines))
-
-
-def setup_request(missing: list[str]) -> dict:
-    """The approver's request for a host that lacks a pack's toolchain: someone installs it and grants."""
-    return {"kind": "decision", "target": "host setup: " + "; ".join(missing),
-            "why": "This run's platform needs tools this host does not have. Install them on the worker host, then "
-                   "grant this request (the harness checks again); deny it to build without them."}

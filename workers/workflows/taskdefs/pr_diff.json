@@ -16,7 +16,6 @@
       "type": "object",
       "properties": {
         "reviewMode": {"type": "string", "enum": ["quick", "detailed"], "default": "quick"},
-        "maxBudgetUsd": {"type": "number"},
         "guidance": {"type": "string"},
         "feedback": {"type": "string"},
         "reviewer": {"type": "object"},
@@ -54,7 +53,6 @@
         "readerCount": {"type": "integer"},
         "readerTasks": {"type": "array"},
         "readerInputs": {"type": "object"},
-        "leadBudget": {"type": "number"},
         "diff": {
           "type": "string",
           "description": "Unified diff text, capped at 200,000 chars."

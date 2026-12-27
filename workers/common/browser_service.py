@@ -16,7 +16,6 @@ import fcntl
 import json
 import os
 import shutil
-import socket
 import time
 import threading
 from urllib.parse import urlparse
@@ -24,7 +23,7 @@ from urllib.parse import urlparse
 from . import check_execution
 from .exec import run
 
-from common import csf_home
+from common import csf_home, csf_port
 
 HOME = os.environ.get("CONDUCTOR_PLAYWRIGHT_HOME") or csf_home.cache("playwright")
 MODULE = os.path.join(HOME, "node_modules", "playwright")
@@ -40,8 +39,8 @@ def _install_scenario() -> bool:
 
 
 def install_readiness(directory: str) -> bool:
-    return _copy_helper(os.path.join(os.path.dirname(__file__), "readiness.mjs"),
-                        os.path.join(directory, "readiness.mjs"))
+    return all(_copy_helper(os.path.join(os.path.dirname(__file__), name), os.path.join(directory, name))
+               for name in ("csf_port.py", "readiness.mjs"))
 
 
 def _copy_helper(source: str, destination: str) -> bool:
@@ -82,12 +81,7 @@ def _alive(state: dict) -> bool:
     except OSError:
         return False
     u = urlparse(ws)
-    try:
-        # Loopback: the kernel answers a connect at once (accepted or refused), so no timeout is needed.
-        with socket.create_connection((u.hostname or "127.0.0.1", u.port or 80)):
-            return True
-    except OSError:
-        return False
+    return bool(u.port and pid in csf_port.listeners(u.port) and csf_port.connected(u.port))
 
 
 def _read_state() -> dict:
@@ -117,14 +111,6 @@ def _install() -> bool:
     return True
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def _start() -> dict:
     node = shutil.which("node")
     log_path = os.path.join(HOME, "server.log")
@@ -137,8 +123,7 @@ def _start() -> dict:
     except OSError:
         return {}
     ws = ""
-    while not ws and _pid_alive(pid):
-        time.sleep(0.2)
+    for _ in csf_port.startup_ticks("Playwright", pid, log_path, since):
         try:
             with open(log_path, "rb") as fh:
                 fh.seek(max(since, os.path.getsize(log_path) - 4000))
@@ -149,6 +134,9 @@ def _start() -> dict:
             if "ws://" in line:
                 ws = line[line.index("ws://"):].split()[0]
                 break
+        if ws and _alive({"pid": pid, "wsEndpoint": ws}):
+            break
+        ws = ""
     if not ws:
         return {}
     state = {"pid": pid, "wsEndpoint": ws, "startedAt": time.time()}
@@ -173,7 +161,7 @@ def ensure() -> dict:
             if not _alive(state):
                 if not _install():
                     return {}
-                state = _start()
+                state = csf_port.infrastructure("browser_service", _start)
     except OSError:
         return {}
     if not state:

@@ -373,7 +373,8 @@ def test_every_item_joins_the_graph_whatever_the_money_left_and_none_waits_unask
     work = str(tmp_path / "clone")
     git.ensure_ready(work)
     run = f"run-all-in{flow}"
-    monkeypatch.setattr(st, "_room", lambda run, rnd, ceiling: 0.0)               # not a dollar left
+    from common import budget_gate
+    budget_gate.record_spend(run, "lead", usd=30)
     items = [_it("store"), _it("cli"), _it("api", "store"), _it("ui", "api")]
     out = _dispatch(fake_task_input, run, items, work, **({"flow": flow} if flow else {}), ceilingUsd=30)
     before, _ = round_graph(out)
@@ -522,9 +523,7 @@ def test_an_items_prep_says_it_prepared_so_a_build_that_got_that_far_is_given_to
     assert out["prepared"] == "yes" and out["itemId"] == "api"
 
 
-def test_a_sessions_share_of_the_room_leaves_out_the_items_that_wait_for_budget(tmp_path, monkeypatch, fake_task_input):
-    """The round's record now names the items left out for budget too (``waitingForBudget``). They start no session in
-    this round, so they take no share: counted, they would halve what each started session may spend."""
+def test_a_legacy_waiting_list_does_not_reduce_the_run_budget(tmp_path, monkeypatch, fake_task_input):
     monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
     from common import blackboard as bb, git
     from swarm import tasks as st
@@ -533,10 +532,9 @@ def test_a_sessions_share_of_the_room_leaves_out_the_items_that_wait_for_budget(
     run = "run-share"
     bb.post_fact(run, "harness", st.ROUND_KIND, {"round": 1, "items": [_it(x) for x in "abcd"],
                                                   "waitingForBudget": ["c", "d"]})
-    monkeypatch.setattr(st, "_room", lambda run, rnd, ceiling: 40.0)
     out = st.swarm_item_prep(fake_task_input(item=_it("a"), round=1, runId=run, workdir=work, repoPath=work,
                                              ceilingUsd=40)).output_data
-    assert out["capUsd"] == 10.0   # $40 over a and b, two sessions each; not over all four
+    assert "capUsd" not in out and out["agentAuthor"] == "agent:a"
 
 
 def test_every_join_of_a_rounds_graph_is_synchronous(tmp_path, monkeypatch, fake_task_input):

@@ -147,7 +147,7 @@ def test_a_cloud_model_that_takes_over_from_a_local_one_is_not_sent_to_the_local
     resolution = {"roles": {"code": {"tiers": [local_tier(), {"agent": "claude", "model": "claude-sonnet-5-5"}]}}}
     others = tasks._other_models(resolution, "code", local_tier(maxBudgetUsd=4))
     assert [(t["model"], t.get("endpoint")) for t in others] == [("claude-sonnet-5-5", None)]
-    assert others[0]["maxBudgetUsd"] == 4
+    assert "maxBudgetUsd" not in others[0]
     back = tasks._other_models(resolution, "code", {"agent": "claude", "model": "claude-sonnet-5-5"})
     assert [(t["model"], t.get("endpoint")) for t in back] == [("qwen3.8:27b", "local")]
 
@@ -256,7 +256,7 @@ def test_the_real_antigravity_config_for_a_local_model_names_the_server_and_no_g
     monkeypatch.setenv("LOCAL_MODEL_CONTEXT_TOKENS", "100000")
     config = antigravity._config(worktree=str(tmp_path), model="qwen3.8:27b", effort="high", write=True,
                                  output_schema=SCHEMA, conversation_id="c" * 32, resumed=False, granted_roots=None,
-                                 web=False, skill_dirs=None, budget_tokens=None, env={}, denials=[], sandboxed=True,
+                                 web=False, skill_dirs=None, env={}, denials=[], sandboxed=True,
                                  local=True)
     assert isinstance(config, LocalOpenAIAgentConfig)
     assert config.model == "qwen3.8:27b" and config.base_url == "http://127.0.0.1:11434/v1"

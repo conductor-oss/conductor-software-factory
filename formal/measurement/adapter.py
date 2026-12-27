@@ -42,6 +42,14 @@ class World:
         p = measure_plan.plan([{"id": c, "command": self.command(c)} for c in CHECKS], tree=f"t{self.tree}",
                               incremental=inc, previous=previous, last=last, shared=shared, moved=moved,
                               env_changed=self.env_changed, after_review=rev)
+        if self.touched and self.since != "none":
+            # A changed immutable input must invalidate exactly the same checks as touched scripts.
+            by_input = measure_plan.plan([{"id": c, "command": self.command(c)} for c in CHECKS],
+                                         tree=f"t{self.tree}", incremental=inc, previous=previous, last=last,
+                                         shared=shared, moved=moved[-1:], changed_inputs=self.touched,
+                                         env_changed=self.env_changed, after_review=rev)
+            if by_input != p:
+                raise AssertionError("input dependency and script invalidation differ")
         if p["reuse"]:
             self.decided = {c: "reuse" for c in CHECKS}
         else:

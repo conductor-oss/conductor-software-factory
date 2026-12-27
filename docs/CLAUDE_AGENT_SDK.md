@@ -50,7 +50,7 @@ Consequences that shape everything else:
 5. SDK yields a final `AssistantMessage`, then a `ResultMessage` with text, cost, usage,
    and session ID.
 
-The factory does not cap turns. `maxBudgetUsd` caps estimated spend. Read-only
+The factory tracks usage against one run budget. It applies no session or turn cap. Read-only
 tools (Read/Glob/Grep and MCP tools annotated `readOnlyHint: true`) run in parallel within a
 turn; mutating tools (Edit/Write/Bash, and custom tools by default) run sequentially.
 
@@ -70,7 +70,6 @@ const q = query({
     cwd: "/work/task-worktree",
     allowedTools: ["Read", "Edit", "Write", "Bash", "Glob", "Grep"],
     permissionMode: "dontAsk",
-    maxBudgetUsd: 50.0,
     effort: "high",
   },
 });
@@ -590,7 +589,7 @@ For a coding agent, use the preset (+ `append` for harness-specific rules). Also
 - Per-session accounting on every `ResultMessage`: `total_cost_usd`, `usage`
   (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
   `cache_read_input_tokens`), `num_turns`, per-model breakdown in `model_usage`.
-- Circuit breakers: `maxBudgetUsd`, `effort` (low/medium/high/xhigh/max —
+- The SDK offers an optional spend cap. CSF leaves it unset and configures `effort` (low/medium/high/xhigh/max —
   xhigh recommended for coding on Fable 5 / Opus 4.7+ / Sonnet 5).
 - **There is no top-level wall-clock session timeout** and no per-subagent deadline —
   enforce deadlines yourself (kill the query via `AbortController` / `close()`, or the
@@ -761,7 +760,6 @@ async function runCodingTask(worktree: string, taskPrompt: string) {
       },
 
       // Agent limits; the Conductor task definition owns runtime deadlines
-      maxBudgetUsd: 50.0,
 
       // Machine-readable result — no output parsing
       outputFormat: { type: "json_schema", schema: z.toJSONSchema(TaskResult) },
@@ -793,8 +791,7 @@ async function runCodingTask(worktree: string, taskPrompt: string) {
 
 Design notes for the harness:
 
-- **Retry = resume.** On `error_max_budget_usd`, resume `sessionId` from
-  the same worktree with higher limits — the agent keeps everything it already learned.
+- **Retry and resume.** Resume the session in the same worktree after the run receives funding.
   Because sessions key on cwd, keep the worktree alive across retries or the resume will
   silently start fresh (gotcha #9).
 - **Runtime deadline.** None: task definitions use zero/unset timeout fields and the harness

@@ -61,7 +61,8 @@ def item_times(correlation_id: str, *, now: float | None = None) -> dict[str, di
         t = out.setdefault(item, {"workSeconds": 0.0, "reviewSeconds": 0.0, "_phase": None, "_since": 0.0})
         if t["_phase"]:
             t[t["_phase"]] += max(ts - t["_since"], 0.0)
-        t["_phase"], t["_since"] = open_phase.get(str(data.get("state"))), ts
+        t["_phase"] = None if data.get("waitingFor") else open_phase.get(str(data.get("state")))
+        t["_since"] = ts
     at = time.time() if now is None else now
     for t in out.values():
         phase, since = t.pop("_phase"), t.pop("_since")

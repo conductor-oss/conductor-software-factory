@@ -641,7 +641,6 @@
         "report": "",
         "assessment": "",
         "spentUsd": 0,
-        "roundCeiling": "${prepare.output.roundCeiling}",
         "delivered": ""
       }
     },
@@ -687,7 +686,7 @@
                   "modelsConfig": "${workflow.input.modelsConfig}",
                   "modelOverrides": "${workflow.input.modelOverrides}",
                   "skills": "${setup.output.skills}",
-                  "ceilingUsd": "${workflow.variables.roundCeiling}",
+                  "ceilingUsd": "${workflow.input.ceilingUsd}",
                   "repoPath": "${intake.output.repoPath}",
                   "specBrief": "${prepare.output.specBrief}",
                   "target": "${intake.output.target}"
@@ -878,7 +877,6 @@
                   "report": "${decide.output.report}",
                   "assessment": "${decide.output.assessment}",
                   "spentUsd": "${decide.output.spentUsd}",
-                  "roundCeiling": "${decide.output.roundCeiling}",
                   "delivered": "${decide.output.delivered}"
                 }
               }

@@ -21,6 +21,7 @@ jobs:
       - name: Validate definitions, Python and shell scripts
         run: |
           make validate
+          python3 scripts/audit_ports.py
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.14
           "$RUNNER_TEMP/tools/bin/uv" run --no-project --python 3.13 python -m compileall -q workers console scripts
@@ -73,7 +74,6 @@ jobs:
     env:
       FACTORY_BACKGROUND: "0"
       WORKER_DOMAIN: ci-worker
-      CONDUCTOR_SERVER_URL: http://localhost:8080/api
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -91,19 +91,41 @@ jobs:
         shell: bash
         run: |
           export CSF_HOME="$RUNNER_TEMP/factory"
-          ./run.sh > "$RUNNER_TEMP/launcher.log" 2>&1 &
-          launcher=$!
-          trap 'kill -TERM "$launcher" 2>/dev/null || true; wait "$launcher" || true; conductor server stop || true' EXIT
-          until curl -fs http://localhost:8750/ -o /dev/null &&
-                curl -fs "$CONDUCTOR_SERVER_URL/tasks/queue/polldata?taskType=model_profile_resolve" |
-                jq -e 'any(.[]; .domain == "ci-worker")' >/dev/null; do
-            if ! kill -0 "$launcher" 2>/dev/null; then
-              tail -60 "$RUNNER_TEMP/launcher.log"
-              exit 1
-            fi
-            sleep 2
+          stop_stack() {
+            kill -TERM "$launcher" 2>/dev/null || true
+            wait "$launcher" || true
+            conductor server stop || true
+          }
+          for attempt in 1 2 3; do
+            endpoints=$(scripts/csf-port PORT SERVER_PORT)
+            export PORT=$(jq -r .PORT <<< "$endpoints")
+            export CONDUCTOR_SERVER_URL="http://localhost:$(jq -r .SERVER_PORT <<< "$endpoints")/api"
+            ./run.sh > "$RUNNER_TEMP/launcher.log" 2>&1 &
+            launcher=$!
+            trap stop_stack EXIT
+            deadline=$((SECONDS + 300))
+            until curl --max-time 2 -fs "http://localhost:$PORT/" -o /dev/null &&
+                  curl --max-time 2 -fs "$CONDUCTOR_SERVER_URL/tasks/queue/polldata?taskType=model_profile_resolve" |
+                  jq -e 'any(.[]; .domain == "ci-worker")' >/dev/null; do
+              if ! kill -0 "$launcher" 2>/dev/null || (( SECONDS >= deadline )); then
+                tail -60 "$RUNNER_TEMP/launcher.log"
+                if (( attempt == 3 )) || { (( SECONDS < deadline )) && ! grep -Eiq 'in use|EADDRINUSE|already allocated' "$RUNNER_TEMP/launcher.log"; }; then
+                  exit 1
+                fi
+                stop_stack
+                trap - EXIT
+                continue 2
+              fi
+              echo "Waiting for console and worker polling, attempt $attempt, $((deadline-SECONDS))s left"
+              sleep 2
+            done
+            break
           done
           test -s "$CSF_HOME/factory.sqlite3"
           make smoke | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[execution]/g'
       - name: Model-check runtime safety and require all six counterexamples
         run: workers/.venv/bin/python formal/runtime/prove.py
+      - name: Verify listener lifecycle and real port handoff
+        run: |
+          workers/.venv/bin/python formal/runtime/prove_ports.py
+          workers/.venv/bin/python formal/runtime/live_ports.py

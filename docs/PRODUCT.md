@@ -16,15 +16,103 @@ Given a request as short as "a CRM", a product run works out by itself:
 
 When the product already exists, the run uses it the way its users would and critiques it.
 
-**Product builds nothing and tests nothing.** It hands over a `product/` folder of markdown and mocks that a build team
-can take as it is. A separate workflow will combine product, build and QA into one loop. The three teams stay separate,
-and this workflow starts none of the others.
+Product hands a branch to Build. A Product run can inspect an existing application, run a benchmark or exercise a
+prototype. Shipping the implementation and running the QA suite remain separate workflows.
 
-Nobody is asked anything after the request. People watch, send messages, and can stop the run.
+## Product decisions during a build
+
+The build architect uses the same decision guidance as Product v2 reasoning and prototype design.
+The solo architect or the lead integrating a team's designs does this within the existing planning
+session. Build starts no extra Product workflow, model call, reviewer or research round.
+
+For an internal change, the architect preserves public behavior and skips product discovery.
+For user-facing work, the plan separates the supplied constraint (`experience.productConstraint`)
+from the architect's most consequential assumption (`experience.productDecision`). A partial brief
+can produce both. If the brief settles the decision, the assumption stays empty. The architect
+puts the observable result in an existing acceptance scenario.
+
+For example, a dispatcher needs to choose the next overdue delivery. If the brief defines priority,
+the architect follows it. If the ordering is open, the architect might suggest showing the oldest
+overdue delivery first and explain why. The implementer and reviewer see that assumption. Explicit
+requirements and later feedback take precedence.
+
+The architect can use a focused public lookup under the planning session's existing permissions when
+a fact would change a decision. Use Product for independent research, competing concepts, prototypes,
+browser critique or a roadmap. Build still owns implementation and checks.
+
+To check the planning handoff, run `workers/.venv/bin/python scripts/prove_architect_product.py partial`.
+The other cases are `technical`, `specified` and `inferred`. Each uses a paid Claude session in a disposable
+checkout and checks the resulting plan through check authoring and the prompts downstream agents receive.
+
+## Try Product v2
+
+Update the workers and console together, install the worker dependencies and run `make register`. Choose
+**Product → New product → Product v2 (preview)** and select an updated worker. Classic Product remains the default.
+The Conductor workflow is still `product` version 1. API callers set the boolean input `productV2` to `true`.
+Select **Review what was built** as well to assess an existing application against its handoff.
+
+For a first run, choose an empty project and a profile configured for provider search. Try this request.
+
+> Design a tiny CLI for explaining Conductor workflows. Research two independent public questions with separate
+> grounded searches. What is a Conductor SIMPLE task? How does FORK_JOIN work? Use official sources. Propose
+> a prioritized backlog and one measurable acceptance journey. No code or screens.
+
+The lead classifies the request as assessment, competitive, technical, customer, discovery or deep. The Product tab
+shows the assignments, their execution methods, outstanding evidence gaps and the ranked backlog. Independent work
+runs concurrently on Conductor, subject to the available workers, width and budget.
+
+| Method | Work and evidence |
+| --- | --- |
+| Reason | Develop personas, requirements, journeys, API choices or design alternatives from supplied material. |
+| Research | Search for a public question and link claims to sources. Keep private details out of search questions. |
+| Repository | Inspect the checkout and report concrete code references. |
+| Benchmark | Run a focused measurement. The worker matches the declared command to a completed tool call. |
+| Prototype | Adapt the selected theme’s HTML page blueprints into semantic screens with native controls. Scripts and custom CSS are excluded. |
+| Browser | Inspect rendered screens at 390 and 1440 pixels. Check clipping, layout, labels, link targets and inert buttons. Exercise native disclosures and a visible checkbox with keyboard and pointer when present. A review of an existing application uses the live application instead. |
+
+Planning, synthesis, design and independent critiques use direct model requests when the profile, credentials and
+skills permit. Direct search uses provider grounding. An observation links model text to its provider citation.
+A link alone does not establish that the claim is true. Native agent sessions handle work requiring local tools,
+required skills and profiles without direct access. Those sessions can provide reported URLs without provider
+grounding. The evidence file distinguishes these by the absence of provider observations. Model token estimates
+may exclude separate search fees. The normal permission, budget and round requests remain active.
+
+The independent reviewer judges individual findings. Missing evidence or an unresolved review keeps the assignment
+open. A follow-up targets the gap. Check `product/evidence.json` for source IDs, review decisions and observed
+results, and `product/research/<assignment>/round-<number>.md` for individual reports. For a design run,
+`product/TODO.md` follows the build order in `product/roadmap.md`. Build and QA consume the existing machine-readable
+journey, roadmap and screen contracts. Reviews produce `product/review.md` and leave the original bar and roadmap intact.
+
+### Reviewing mockups
+
+For a new interface, choose an app template and optionally a theme. The planner selects page blueprints from the
+resolved theme. The designer receives the actual page structures, theme guide, component CSS, library and app
+template rules. The factory removes inline presentation from examples and rendered markup and ships the theme's
+local styles and fonts with the mock. The HTML screen records the chosen light or dark mode and journey IDs.
+
+Open the HTML files in `product/ux/screens/` to try the controls. Browser assignments attach full-page desktop
+and phone images under `product/research/`, including the first disclosure expanded when applicable. Inspect
+`product/evidence.json` for measured layout defects and the independent critique. A material defect returns to
+design and browser review before handoff. Checks for clipping, empty media placeholders and unused grid space complement visual judgment.
+They cannot establish that one design is aesthetically better than another.
+
+### Verify a delivered run
+
+Run the following from the checkout on the worker with its Conductor and storage settings. Use the ID of a
+completed run. The script reads the actual task graph and committed branch. It does not start a paid run.
+
+```sh
+workers/.venv/bin/python scripts/prove_product_v2.py RUN_ID --expect research
+```
+
+Use `disclosure` for a template-based screen with a closed native disclosure, `research` for the two searches above, `checklist` for a one-screen responsive task checklist with a native
+checkbox and browser assessment, `review` for an existing CLI review with repository inspection and an executed
+benchmark, `api` for a single `GET /status` API design, or `classic` for a control run with v2 off. The research check requires provider grounding and actual
+overlap. The checklist check requires both viewport captures and a successful keyboard toggle and pointer restore.
 
 ## Principles
 
-Every Product prompt carries these 15 principles. They are kept in `workers/common/product.py` (`PRINCIPLES`) and in
+Classic Product uses these 15 principles. They are kept in `workers/common/product.py` (`PRINCIPLES`) and in
 the lead's prompts.
 
 1. **First principles:** start from the job the user hires the product to do, not from competitors' feature lists.
@@ -63,12 +151,9 @@ Product is a swarm: many roles think independently on a shared board, and a lead
   bold bet the evidence supports is kept however large, and a report that only inventories what exists is attacked.
 - **Thinking lenses go deep:** `research`, `market`, `vision`, `benchmark`, `analyst`, `design` and a review's
   `narrative`, their skeptics
-  and the lead run on the top rung of their ladders (Opus at high effort on the standard profile), each session with
-  at least $4 of budget. Lenses that walk or inventory the product start on the cost-aware ladder. On the cheapest rung
-  with a $1 cap, one product run's research took three minutes a lens and its hand-over restated what the
-  product already had.
-- **Budget:** a round may spend what is left less one more round's share (all of it on the last round); the default
-  budget is $100.
+  and the lead run on the top rung of their ladders (Opus at high effort on the standard profile). Lenses that walk or inventory
+  the product start on the cost-aware ladder.
+- The default $100 budget covers every round, lens and reviewer. Any session can use the available balance.
 - **The brief** has the users and their jobs, the landscape, first principles and the bet; the roadmap fixes a
   broken floor first as its own track and then moves toward the bet.
 - **Web access:** lenses, skeptics and the lead may search and read the web. Claude sessions get `WebSearch` and
@@ -125,7 +210,7 @@ product run of the same kind reads it on any repository, and so does every build
 - **Inputs:** `workflows/product.json` takes `repoPath` (a new folder is created and is a new product) or `link`, plus
   these:
   - `description`: the request;
-  - `ceilingUsd`: the budget (default $40);
+  - `ceilingUsd`: the budget (default $100);
   - `maxRounds`: the most rounds (default 3);
   - `maxWidth`: the most lenses a plan may have (they all run at once).
 - **Result branch:** `product/<name>-<run>`.

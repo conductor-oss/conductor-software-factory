@@ -134,6 +134,10 @@ def install_runner(work: str) -> str:
     source = os.path.join(os.path.dirname(os.path.abspath(qa.__file__)), "qa_run.py")
     path = os.path.join(work, RUNNER_REL)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    from common import browser_service
+    if not browser_service._copy_helper(os.path.join(os.path.dirname(source), "csf_port.py"),
+                                        os.path.join(os.path.dirname(path), "csf_port.py")):
+        raise OSError("cannot install the QA port supervisor")
     with open(source, encoding="utf-8") as fh:
         want = fh.read()
     if _read_text(path) != want:
@@ -649,7 +653,7 @@ def plan_key(work: str, *, request, inputs) -> str:
     # The plan's own schema too: a plan made before a field existed (services.ports) is not this plan.
     scope = qa_scope.load(work)
     from common import experience
-    schema_key = memo.key(qa.PLAN_SCHEMA, scope.get("harness"), experience.history_text(work),
+    schema_key = memo.key("named-listeners-v1", qa.PLAN_SCHEMA, scope.get("harness"), experience.history_text(work),
                           experience.requirements(work, "qa_plan"))
     if scope.get("mode") == "changes":
         schema_key = memo.key(schema_key, scope["base"], scope["end"], scope["files"])
@@ -936,6 +940,9 @@ def qa_prepare(task):
         target = str(i.get("targetUrl") or "").strip()
         app = _mapping(plan.get("app"))
         original_commands = [str(c) for c in _list(app.get("prepare"))]
+        if not target and app.get("kind") != "source" and app.get("start"):
+            from common import csf_port
+            app = csf_port.normalize(app, work)
         if not target and original_commands:
             app = {**app, "prepare": _prepare_commands(work, original_commands)}
         if app.get("kind") == "source" and not target:
@@ -1045,16 +1052,7 @@ def qa_prepare(task):
         if not target and not scoped:
             say("screens")
             items += [c for c in _screen_charters(work, env, suites) if c["id"] not in {x["id"] for x in items}]
-        # The round takes on as many charters as its share of the ceiling pays for; the others wait for a later round.
-        from common import budget_gate, permissions
-        ceiling = permissions.ceiling(run, i.get("ceilingUsd"))  # with any money an approver added
-        spent = budget_gate.read_spend(run)["usd"] if run else 0.0
-        budget = qa.round_budget(ceiling, spent, int(i.get("maxRounds") or 1))
-        items, later = qa.fit(items, budget)
-        if later:
-            notes.append(f"this round's share of the ${ceiling:g} ceiling (${budget:.0f}) pays for {len(items)} charter(s); "
-                         + (f"{len(later)} wait for a later round" if int(i.get("maxRounds") or 1) > 1 else
-                            f"the other {len(later)} are listed as leads for a next QA run"))
+        later = []
         with open(os.path.join(work, HEAD_FILE), "w", encoding="utf-8") as fh:
             fh.write(git.head(work))
         if scope:
@@ -1069,7 +1067,7 @@ def qa_prepare(task):
         return ok(task, {"items": items, "suites": suites, "notRun": not_run,
                          "specBrief": qa_scope.guide(scope) + "\n" + _spec_brief(work, plan) + ("\n\n" + how if how else ""),
                          "kept": kept["count"], "hasWork": "true" if items else "false", "notes": notes,
-                         "roundCeiling": round(spent + budget, 2) if ceiling else 0, "deferred": [c["id"] for c in later],
+                         "roundCeiling": i.get("ceilingUsd") or 0, "deferred": [c["id"] for c in later],
                          "schemas": {"evaluate": qa.EVALUATE_SCHEMA}, "stageSeconds": stages,
                          "keptRun": kept["keptRun"], "keptTasks": kept["keptTasks"], "keptInputs": kept["keptInputs"],
                          "keptRuns": kept["runs"], "keptReused": kept["reused"]},
@@ -1641,17 +1639,14 @@ def qa_round(task):
             from swarm.approval import repo_key as approval_repo_key
             money_ask = permissions.ask_budget(
                 run, rnd, spent=spent, limit=ceiling, repo_key=approval_repo_key(i.get("target"), str(i.get("repoPath") or work)),
-                need_usd=2 * qa.MIN_SESSION_USD * len(nxt), why=(
+                why=(
                     f"The QA run spent ${spent:.2f} of its ${ceiling:.2f} with {len(nxt)} charter(s) still to work. Add money "
                     "and it carries on from here; hand over and it reports what it has."))
             out_of_money = (permissions.decisions(run).get(money_ask["id"]) or {}).get("decision") == "deny"
         elif run:
             permissions.withdraw_budget(run, note=f"QA round {rnd} ended with no work waiting for money")
         stop = out_of_money or not nxt or last or asked
-        budget = qa.round_budget(ceiling, spent, int(i.get("maxRounds") or 1) - rnd)
         later: list[dict] = []
-        if not stop and not money_ask:
-            nxt, later = qa.fit(nxt, budget)
         # What this run could have worked and did not: the charters a round deferred, and, when the ceiling stopped
         # it with rounds left, the round it could not pay for. Charters a LAST round proposes are leads for a next QA
         # run, never part of this one: counted as "never worked", they made every one-round report read as 80-odd
@@ -1753,7 +1748,7 @@ def qa_round(task):
             bb.post_fact(run, "harness", DECIDE_KIND, record)
         nxt = [] if stop else nxt
         return ok(task, {"stop": stop, "items": nxt, "verdict": report["verdict"], "report": qa.summary_line(report),
-                         "roundCeiling": round(spent + budget, 2) if ceiling and not stop else 0,
+                         "roundCeiling": i.get("ceilingUsd") or 0,
                          "assessment": report["assessment"], "qa": report, "spentUsd": report["spendUsd"],
                          "delivered": "true" if complete else "false", "commit": head},
                   [f"[qa_round] round {rnd}: {qa.summary_line(report)}; next: {len(nxt)} charter(s); "

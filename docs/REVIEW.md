@@ -21,8 +21,8 @@ It reads code and runs nothing. To test a pull request, start a QA run on its li
 - **Quick review** (default) uses one reviewer. **Detailed review** assigns the changed files to
   parallel reviewers, one per six files rounded up, with a minimum of two and a maximum of eight.
   For one file, both read it with different focuses. A lead checks their findings against the code,
-  combines duplicates and answers follow-up questions. The initial reviewers and lead split the
-  spend ceiling equally. Both modes produce one private draft. API callers set `reviewMode` to
+  combines duplicates and answers follow-up questions. The readers, lead and follow-up investigations share one
+  review budget. Both modes produce one private draft. API callers set `reviewMode` to
   `quick` or `detailed`.
 - **What to look at** (optional): a behaviour, a risk, a part of the code. The reviewer takes it as its focus, but not
   as proof of a defect.

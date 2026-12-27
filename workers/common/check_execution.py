@@ -182,6 +182,7 @@ def inherited_environment(overrides: dict[str, str] | None = None) -> dict[str, 
     from .capabilities import private_keys
     hidden = private_keys() | {"CSF_GITHUB_READ_TOKEN"}
     env = {k: v for k, v in os.environ.items() if k not in hidden}
+    env.pop("PORT", None)  # the console address is never an application default
     if overrides:
         env.update(overrides)
     install_runtime_environment(env)

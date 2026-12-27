@@ -69,7 +69,6 @@ Every option maps to a doc §17 recommendation:
 | `system_prompt` = `claude_code` preset + `append` + `exclude_dynamic_sections` | CLI-equivalent coding behavior; fleet-wide prompt-cache sharing (§12) |
 | `setting_sources=["project"]` + `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | reproducible: only repo config loads, no host machine leakage (§10) |
 | `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the session env | loads **no** claude.ai connector. On a claude.ai login the CLI loads the operator account's connectors (Gmail, Slack, HubSpot, Google Drive/Docs/...) — a third input that ignores `settingSources`, ~250k cache-write tokens/call for tools the agents cannot use |
-| `max_budget_usd` | session spend cap. Turn counts are diagnostic only (§13, §16) |
 | optional `output_format` | force a validated JSON result instead of prose (§11) |
 
 ---
@@ -137,7 +136,6 @@ Set on `task.input_data`. Only `prompt` and `worktreePath` are required.
 | `contextFiles` | string[] \| CSV | none | Internal, read-only context snapshots appended to the prompt. Every path must resolve below `OPENSPEC_SNAPSHOT_DIR` (default `/tmp/conductor-openspec`) and combined content is capped at 512 KiB. Used by `openspec_development`; it cannot expand write access. |
 | `failSoft` | bool | `false` | Return agent errors/exhaustion in output instead of failing the task; a caller uses this to pause and resume the same `sessionId`. |
 | `effort` | string | model default | `low` \| `medium` \| `high` \| `xhigh` \| `max` — reasoning depth vs cost. |
-| `maxBudgetUsd` | float | `50.0` | Spend cap before the agent stops (`error_max_budget_usd`). |
 | `resumeSessionId` | string | none | Resume a prior session (retry-as-resume, §7). **Must** use the same `worktreePath` it was created in, or it silently starts fresh (unless a shared session store is configured — see §11). |
 | `schema` | dict \| JSON string | none | JSON Schema forcing a validated `structured` result instead of prose (§11 output). |
 | `skills` | list \| CSV \| `"all"` \| `"none"` | env or `"all"` | The skills the session may use, the same way on every backend (§15); an entry may be a GitHub link, which is installed first. Unset ⇒ the worker's `CONDUCTOR_SKILLS`, else all installed. |
@@ -273,18 +271,21 @@ never raises for an agent that merely didn't finish):
 
 ## 7. Retry-as-resume
 
-When the agent hits its spending budget (`error_max_budget_usd`), the
-task fails with `retryable: true` and a `sessionId`. To continue, re-invoke with the
-**same `worktreePath`** and that `sessionId` plus a raised limit — the agent keeps
-everything it already read and did, rather than starting from scratch:
+The factory checks one run-wide budget before paid work and as providers report usage.
+Use `ceilingUsd` on the workflow. For PR review the historical workflow input is
+`maxBudgetUsd`. The session, its reviewer, model switches and child workflows share
+that total. A positive balance permits work regardless of the session's own cost.
+Where a workflow allows a zero ceiling, it means unlimited spend. Local inference is free.
 
-```jsonc
-// first attempt failed with status=error_max_budget_usd, sessionId=abc123
-{ "worktreePath": "/repo/.cc-worktrees/feature",
-  "prompt": "Continue and finish the task.",
-  "resumeSessionId": "abc123",
-  "maxBudgetUsd": 100 }
-```
+At exhaustion the factory opens a budget request. Adding funds lets the agent resume
+from the saved session when supported. Usage already in flight can arrive after the
+balance reaches zero. An endpoint that returns only final usage can be charged only
+after it answers. Use provider billing controls when an invoice must stay below a hard limit.
+
+Run `make prove-budget` for bounded model checking and concurrent accounting. The model
+checks two providers with cumulative readings from 0 through 3 units, unlimited or
+2 units of starting budget, a grant to 4, denial, duplicate observations and final corrections.
+It proves decisions against reported usage. It cannot bound unreported provider charges.
 
 Because sessions are keyed to the working directory, the worktree must still exist at the
 same path — don't remove it between attempts.
@@ -395,8 +396,7 @@ Set on the worker process (not per task):
     "worktreePath": "${setup.output.worktreePath}",
     "prompt": "Implement a JSON-to-YAML converter in Python...\n\nRequirements:...\n\nDone when: `python convert.py in.json` writes in.yaml.",
     "model": "claude-sonnet-4-6",
-    "effort": "high",
-    "maxBudgetUsd": 50.0
+    "effort": "high"
   }
 }
 ```
@@ -426,7 +426,6 @@ from common.coding_agent import run_coding_agent
 res = run_coding_agent(
     "Write hello.py that prints 'Hello, World!'. Just write the one file.",
     worktree="/tmp/wt",
-    max_budget_usd=50.0,
 )
 print(res["status"], res["num_turns"], res["cost_usd"], res["session_id"])
 # res also has: ok, result, structured, tokens, denials, turn_log, error
@@ -526,8 +525,7 @@ plus an `agent` field recording which ran.
     or `auto` (the first of those that is set up). `make auth` says which one is used; a key's value is
     never logged. A bad key ends the session with an error naming the mode and where its credential came
     from.
-  - **Limits**: a budget past `maxBudgetUsd` cancels the turn (`error_max_budget_usd`), and the runtime gets
-    a matching token ceiling (`BudgetConfig`); an exhausted quota (`QUOTA_EXHAUSTED`) is a usage limit the
+  - Antigravity reports usage to the shared run ledger. An exhausted provider quota is a limit the
     task waits out, as for the other backends.
 
 **Shared regardless of backend:** worktree creation, the file-tree prime (§4

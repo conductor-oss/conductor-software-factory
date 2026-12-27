@@ -15,7 +15,7 @@
 // silent wait looks stalled to the harness), faults that can only ever hit the app the kit itself started,
 // and what a test's assertions do not look at: errors in the app's log, memory and open files, processes
 // and ports left behind. Those are written to $QA_SIGNALS and reach the QA lead.
-import { waitForApp } from './readiness.mjs';
+import { waitForApp, launch, dispose } from './readiness.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import http from 'node:http';
@@ -98,14 +98,7 @@ function signal(record) {
 }
 
 // ── the app ───────────────────────────────────────────────────────────────────────────────────
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); });
-  });
-}
+
 
 function argv(command) {
   const out = [];
@@ -142,7 +135,7 @@ class App {
     const cfg = this.cfg;
     const start = argv(cfg.start).map((a) => this._fill(a));
     if (!start.length) return;
-    const env = { ...process.env, ...(cfg.env || {}), ...this.ports };
+    const env = { ...process.env, PORT: undefined, ...this.state.env };
     if (cfg.coverage === 'node' && process.env.QA_COVERAGE) {
       // Node writes coverage only on a normal exit, and the kit stops apps with a signal: a preload writes it on
       // SIGUSR2, which the kit sends before it stops the app.
@@ -161,13 +154,13 @@ class App {
     this.child = child;
     // The runner reads this when the test ends: an app whose test was cut off before it could stop it is not
     // left running (qa_run.py).
-    try { fs.appendFileSync(path.join(RUN_DIR, '.cc-cache', 'qa-app-groups'), `${child.pid}\n`); } catch {}
+    try { fs.appendFileSync(path.join(RUN_DIR, '.cc-cache', 'qa-app-groups'), JSON.stringify({ group: child.pid, token: this.state.token, ports: this.ports }) + "\n"); } catch {}
     if (this.readyUrl) await this._ready();
     if (!this.first) this.first = this.resources();
   }
 
   async _ready() {
-    const response = await waitForApp(this.readyUrl, this.child, () => this.log(), answers, true);
+    const response = await waitForApp(this.readyUrl, this.child, () => this.log(), answers, this.state);
     this.selfSigned = response.selfSigned;
   }
 
@@ -240,7 +233,7 @@ class App {
       this.child.stdout?.destroy(); this.child.stderr?.destroy(); this.child.unref();
     }
     const stop = argv(this.cfg.stop).map((a) => this._fill(a));
-    if (stop.length) spawnSync(stop[0], stop.slice(1), { cwd: RUN_DIR, stdio: 'ignore', env: { ...process.env, ...this.ports } });
+    if (stop.length) spawnSync(stop[0], stop.slice(1), { cwd: RUN_DIR, stdio: 'ignore', timeout: 30000, env: { ...process.env, PORT: undefined, ...this.state.env } });
     const errors = this.lines.filter((l) => ERROR_LINE.test(l));
     if (errors.length) notes.push(`${errors.length} error line(s) in the app's log, e.g. "${errors[0].slice(0, 200)}"`);
     for (const [name, port] of Object.entries(this.ports)) {
@@ -259,6 +252,7 @@ class App {
 function bound(port) {
   return new Promise((resolve) => {
     const s = net.connect({ port, host: '127.0.0.1' });
+    s.setTimeout(2000, () => { s.destroy(); resolve(false); });
     s.once('connect', () => { s.destroy(); resolve(true); });
     s.once('error', () => resolve(false));
   });
@@ -275,10 +269,10 @@ export function loopback(url) {
 const SELF_SIGNED = new Set(['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN']);
 
 // `{ status, selfSigned }` of a GET to `url`.
-function answers(url) {
+function answers(url, { signal = AbortSignal.timeout(2000) } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    const req = (u.protocol === 'https:' ? https : http).get(u, { rejectUnauthorized: !loopback(url) }, (res) => {
+    const req = (u.protocol === 'https:' ? https : http).get(u, { signal, rejectUnauthorized: !loopback(url) }, (res) => {
       res.resume();
       const why = res.socket?.authorizationError;
       const code = why ? String(why.code || why) : '';
@@ -304,23 +298,26 @@ export async function withApp(body, options = {}) {
       kill: refuse, stop: refuse, cont: refuse, restart: refuse, proxy: refuse };
     return body(target);
   }
-  const app = new App(cfg);
-  // The services' ports, picked once for the run by the runner (qa_run.service_ports): the app's start names them
-  // (`DATABASE_URL=postgres://...:{DB_PORT}/app`) as it names its own.
-  try { Object.assign(app.ports, JSON.parse(process.env.QA_SERVICE_PORTS || '{}')); } catch { /* none */ }
-  for (const name of cfg.ports || []) app.ports[name] = String(await freePort());
-  const fill = (text) => String(text || '').replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => app.ports[name] ?? m);
-  app.readyUrl = fill(cfg.url);
-  app.url = app.readyUrl ? new URL(app.readyUrl).origin : '';
+  let app;
+  const services = JSON.parse(process.env.QA_SERVICE_PORTS || '{}');
   try {
-    // The FIRST start, on a fresh copy, before the test has done anything. (A start that fails later, after a
-    // kill or a restart the test asked for, is the test's finding.)
-    try { await app._spawn(); } catch (error) {
-      throw Object.assign(new Error(`the app did not start, so nothing was tested: ${error?.message ?? error}`), { notRun: true });
-    }
-    return await body(app);
-  } finally {
-    await app._teardown();
+    await launch(cfg, RUN_DIR, services, Boolean(process.env.QA_RUN_DIR), async state => {
+      app = new App(state.cfg);
+      app.state = state;
+      app.ports = state.ports;
+      app.readyUrl = state.url;
+      app.url = state.url ? new URL(state.url).origin : '';
+      await app._spawn();
+    }, async state => {
+      try { await app?._teardown(); } finally { dispose(state, app?.child); }
+    });
+  } catch (error) {
+    throw Object.assign(new Error(`the app did not start, so nothing was tested: ${error.message}`), { notRun: true });
+  }
+  // Faults, explicit restarts and assertions are outside automatic startup recovery.
+  try { return await body(app); }
+  finally {
+    try { await app._teardown(); } finally { dispose(app.state, app.child); }
   }
 }
 

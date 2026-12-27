@@ -33,7 +33,7 @@ def test_another_round_runs_while_rounds_and_money_are_left():
 
 def test_the_run_hands_over_at_its_last_round_or_when_the_money_is_gone():
     assert "round 3 of at most 3" in product.decide(_ev(next=NEXT), round_no=3, max_rounds=3, ceiling=40, spent=10)["why"]
-    assert "$2.00 is left of $40.00" in product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=38)["why"]
+    assert not product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=38)["stop"]
     assert product.decide(_ev(), round_no=1, max_rounds=3, ceiling=40, spent=10)["stop"]      # nothing chartered
 
 
@@ -56,18 +56,14 @@ def test_what_the_person_reopened_is_chartered_again_and_done_before_hand_over_u
     assert product.reopened_charters(owed, chartered={"scene-frames"}, origin="r") == []     # the lead chartered it
     stopped = _ev(stop=True, stopReason="final round")
     assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=51, owed=["scene-frames"])["stop"] is False
-    assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=98, owed=["scene-frames"])["stop"] is True
+    assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=100, owed=["scene-frames"])["stop"] is True
     loop = next(t for t in json.load(open(os.path.join(WORKFLOWS, "product.json")))["tasks"] if t["type"] == "DO_WHILE")
     assert "max_rounds" not in loop["loopCondition"]                       # the rounds are product.decide's
 
 
-def test_a_round_pays_each_lens_and_its_skeptic_and_holds_back_at_most_one_more_rounds_share():
-    """Product run R107: $0.58 a session cut a skeptic off mid-answer. Product run R012: a third of $40 for
-    its only round, $1 a lens, and $28 kept for two rounds that never ran."""
-    assert product.round_ceiling(0, 40, 3) == 20.0
-    assert product.round_ceiling(0, 100, 3, lenses=8) == 50.0
-    assert product.round_ceiling(0, 40, 3, lenses=12) == 24.0
-    assert product.round_ceiling(30, 40, 1, lenses=8) == 40.0                     # never past what is left
+def test_a_lens_may_use_the_last_cent():
+    assert not product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=39.99)["stop"]
+    assert product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=40)["stop"]
 
 
 def test_every_charter_the_lead_planned_is_kept_whatever_the_budget():

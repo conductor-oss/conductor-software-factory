@@ -58,16 +58,8 @@ LENSES = ("research", "market", "analyst", "design", "persona", "usability", "te
 # experience, and in a review the judgement of its story. They run on the top rung with a real budget (swarm_item_prep): on the cheapest rung with a $1 cap,
 # product run R012's research took three minutes a lens and its hand-over restated what the product already had.
 DEEP_LENSES = ("research", "market", "vision", "benchmark", "analyst", "design", "narrative")
-DEEP_SESSION_USD = 4.0
 # What every product review scores, the same each time, so the next review shows whether the product got better.
 DIMENSIONS = ("narrative", "coherence", "craft", "implementation", "resilience", "speed", "accessibility", "function")
-
-# A round may spend what is left of the budget less one more round's share, and each lens and its skeptic get at least
-# MIN_LENS_USD. A
-# web-researching session cost about $0.55 on the standard Codex profile and the skeptic runs on the strongest review
-# model: with $0.58 a session a skeptic was cut off mid-answer and returned no verdict (product run R107).
-MIN_LENS_USD = 2.0
-MIN_ROUND_USD = 4.0
 
 PRINCIPLES = """THE PRODUCT PRINCIPLES (every decision is checked against them):
 1. First principles: start from the job the user hires the product to do, not from competitors' feature lists. Ask
@@ -622,16 +614,6 @@ def skeptic_held(findings: list[dict], decisions: list[dict]) -> bool | None:
 
 
 # ───────────────────────────── the round's decision ───────────────────────────
-def round_ceiling(spent: float, ceiling: float, rounds_left: int, lenses: int = 0) -> float:
-    """What the run may have spent by the end of the next round: what it spent so far plus half of what is left (all
-    of it on the last round), at least ``MIN_LENS_USD`` per lens, never more than what is left."""
-    left = max(float(ceiling) - float(spent), 0.0)
-    # Never hold back more than one more round's share: the lead decides how many rounds there are, and product run
-    # R012 spent a third of $40 on its only round, $1 a lens, and handed over with $28 kept for two that never ran.
-    share = max(left / max(min(int(rounds_left or 1), 2), 1), int(lenses or 0) * MIN_LENS_USD)
-    return round(float(spent) + min(share, left), 2)
-
-
 def reopened_charters(reopened: list[dict], *, chartered: set, origin: str) -> list[dict]:
     """A charter for each item the person reopened (``team_board.reopened_by_people``) that the lead did not charter
     again itself: its own id, lens and brief, with the person's words first."""
@@ -659,14 +641,14 @@ def decide(evaluation: dict, *, round_no: int, max_rounds: int, ceiling: float, 
     left = float(ceiling) - float(spent)
     # Work the person reopened is done before the run hands over, past its rounds, unless the budget is spent: the work
     # must complete (product run R183 handed over DELIVERED at its third round, $49 unspent, two reopens untouched).
-    if owed and left >= MIN_ROUND_USD:
+    if owed and (ceiling <= 0 or left > 0):
         return {"stop": False, "why": f"the person reopened {', '.join(owed)}: the run does that work before it hands over"}
     if ev.get("stop") is True:
         return {"stop": True, "why": _one(ev.get("stopReason") or "the lead judged the product ready to hand over", 400)}
     if round_no >= max(int(max_rounds), 1):
         return {"stop": True, "why": f"round {round_no} of at most {max_rounds}: the run hands over what it has"}
-    if left < MIN_ROUND_USD:
-        return {"stop": True, "why": f"${max(left, 0):.2f} is left of ${float(ceiling):.2f}: less than one more round"}
+    if ceiling > 0 and left <= 0:
+        return {"stop": True, "why": f"${max(left, 0):.2f} is left of ${float(ceiling):.2f}: run budget exhausted"}
     if not _list(ev.get("next")):
         return {"stop": True, "why": "the lead chartered no further round"}
     return {"stop": False, "why": "another round: the lead chartered more work"}
@@ -716,6 +698,21 @@ def bar_md(bar: list) -> str:
         out += [f"## {j.get('title') or j.get('id')} (`{j.get('id')}`)", "", f"**Persona:** {j.get('persona')}", "",
                 f"**Threshold:** {j.get('threshold')}", "", str(j.get("steps") or "").strip(), ""]
     return "\n".join(out)
+
+
+def build_request(steps: list[str], step: int, every: bool) -> str:
+    """Canonical roadmap request, also used to recognize previously launched builds."""
+    chosen = steps[step - 1] if 0 < step <= len(steps) else ""
+    rest = steps[step - 1:] if every and 0 < step <= len(steps) else []
+    return ("Build what the product team handed over in `product/`. Read `product/README.md` first, then "
+            "`product/brief.md` (who it is for and why), `product/bar.md` (the journeys and thresholds the product must "
+            "meet: they are its acceptance criteria) and `product/ux/` (the mocks: build that experience, with the mocks' "
+            "own tokens and colours, which the harness checks on every measurement as `design-matches-product`; "
+            "`product/ux/data/` is realistic data to load). Keep `product/` as it is: it belongs to the product team."
+            + (f"\n\nBuild steps {step} to {len(steps)} of its roadmap (`product/roadmap.md`), all in this one run, in "
+               "their order: each step's journeys pass before the run is done.\n\n" + "\n\n".join(rest) if len(rest) > 1 else
+               f"\n\nBuild step {step} of its roadmap (`product/roadmap.md`) now:\n\n{chosen}" if chosen else
+               "\n\nBuild the product the brief and the bar describe, as the smallest complete version."))
 
 
 def roadmap_md(roadmap: list, *, request: str) -> str:
@@ -831,7 +828,7 @@ def compile_screens(work: str) -> dict:
         htmls = sorted(n for n in os.listdir(folder) if n.endswith(".html"))
     except OSError:
         return {"rendered": [], "reused": [], "problems": []}
-    shared = "".join(read_text(work, p) for p in (f"{UX}/tokens.css", ".ux-theme/web/components.css"))
+    shared = "".join(read_text(work, p) for p in (f"{UX}/tokens.css", ".ux-theme/web/components.css", f"{UX}/web/components.css"))
     env, rendered, reused, problems = None, [], [], []
     for n in htmls:
         stem = os.path.splitext(n)[0]

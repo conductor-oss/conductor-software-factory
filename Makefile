@@ -134,9 +134,28 @@ prove-measurement: $(DEPS) ## Model-check the measurement rules (TLC, mutants) a
 	$(PY) scripts/prove_measurement.py
 	$(PY) formal/measurement/verification.py
 
+.PHONY: prove-tools
+prove-tools: $(DEPS) ## Model-check tool decisions and exercise recovery on an isolated SQLite board
+	$(PY) scripts/prove_tools.py
+	$(PY) scripts/prove_tool_recovery.py
+
+.PHONY: prove-ports
+prove-ports: $(DEPS) ## Check listener startup, conflicting reservations and real HTTP handoff
+	$(PY) scripts/audit_ports.py
+	$(PY) formal/runtime/prove_ports.py
+	$(PY) formal/runtime/live_ports.py
+
 .PHONY: prove-runtime
 prove-runtime: $(DEPS) ## Check startup, permission, supervisor and search policies against the runtime
 	$(PY) formal/runtime/prove.py
+
+prove-budget: $(DEPS) ## Check shared spending decisions, concurrent reporting and approval
+	$(PY) formal/budget/prove.py
+	$(PY) scripts/prove_run_budget.py
+
+prove-replay: $(DEPS) ## Exercise parallel conformance, divergence and restart
+	$(PY) scripts/prove_parallel_replay.py
+	$(PY) scripts/prove_measure_graph.py
 
 prove-rounds: $(DEPS) ## Model-check the round rules (TLC, mutants) and replay the model against workers/common/round_rules.py
 	$(PY) scripts/prove_rounds.py
@@ -184,7 +203,7 @@ test-pg: $(DEPS) ## Run the unit tests with the Postgres tests on, against a scr
 
 test-ci: test ## Alias for `test` (CI unit tests)
 
-ci: validate lint test prove-runtime ## Run the CI quality bar
+ci: validate lint test prove-runtime prove-ports ## Run the CI quality bar
 
 # ── Cleanup ────────────────────────────────────────────────────────────────────
 
@@ -192,6 +211,6 @@ clean: ## Remove virtualenvs and harness runtime state (worktrees, sessions)
 	@rm -rf $(VENV) workers/.venv console/.venv \
 	  $(ROOT)/.cc-worktrees $(ROOT)/.conductor-code && echo "cleaned"
 
-.PHONY: prove-measurement prove-rounds help server server-stop server-logs venv console-venv register workers run console \
+.PHONY: prove-budget prove-replay prove-measurement prove-rounds help server server-stop server-logs venv console-venv register workers run console \
         auth console-actor learnings-postgres board-postgres qa pr-review watch \
         validate lint test test-pg test-ci ci clean

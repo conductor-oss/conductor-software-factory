@@ -257,7 +257,6 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
         except json.JSONDecodeError as exc: raise ModelPolicyError(f"invalid modelOverrides: {exc}") from exc
     _validate_roles(overrides)
     resolved["roles"] = _merge(resolved["roles"], overrides)
-    global_budget = inputs.get("maxBudgetUsd")
     roles = {}
     warnings = []
     for role in sorted(ROLES):
@@ -273,8 +272,7 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
             model = str(tier.get("model") or "")
             _validate_backend(agent, model, tier.get("endpoint"), tier.get("host"))
             tier.pop("maxTurns", None)  # Ignore legacy profiles and workflow snapshots.
-            if global_budget not in (None, ""):
-                tier["maxBudgetUsd"] = min(float(global_budget), float(tier.get("maxBudgetUsd") or global_budget))
+            tier.pop("maxBudgetUsd", None)
             tier["agent"], tier["model"] = agent, model
             tier["priceKey"] = tier.get("priceKey") or ("codex:default" if agent == "codex" and not model else model)
             tier["availability"] = local_availability(agent) if is_local(tier) else backend_availability(agent)
@@ -350,8 +348,5 @@ def select_role_tier(inputs: dict, *, role: str, worktree: str | None = None) ->
         raise ModelPolicyError(f"model resolution has no backend for role {role!r}")
     tier["agent"], tier["model"] = agent, model
     tier.pop("maxTurns", None)
-    explicit = inputs.get("maxBudgetUsd")
-    if explicit not in (None, ""):
-        limit = tier.get("maxBudgetUsd")
-        tier["maxBudgetUsd"] = float(explicit) if limit in (None, "") else min(float(explicit), float(limit))
+    tier.pop("maxBudgetUsd", None)
     return tier, resolution

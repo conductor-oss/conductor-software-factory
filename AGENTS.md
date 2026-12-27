@@ -107,10 +107,10 @@ applies the decision. Apply the same funding and continuation rules to QA and pr
   prioritize the least assigned groups and escalate repeated work one rung.
 - Drop a lead repair only when a named check was red at review and all its targets are now
   green. Keep independent work and carry unstarted items forward. Never run an empty round.
-- Put every item in the graph. Reserve the applicable build or review floor atomically at
-  attempt start. Build floors account for twice the rung average, twice any exhausted cap
-  and the run's observed costs. Review floors use twice the median review cost with a $1
-  minimum. Never accept an agent error as completed work.
+- Put every item in the graph. Use one total spend limit per run, including delegated work.
+  Never divide it into round, role, model or session allowances. Check the balance before paid
+  work and on usage updates. Preserve completed work and session checkpoints on exhaustion.
+  Verify changes with `make prove-budget`. Never accept an agent error as completed work.
 - Ask for more budget as soon as an item must wait. Resume affordable work immediately when
   funds become available. Withdraw unused requests. Ask for rounds only when progress is blocked.
   With work outstanding, wait for a decision before ending incomplete. A denial ends the run

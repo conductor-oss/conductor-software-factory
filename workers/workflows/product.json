@@ -25,6 +25,7 @@
     "mobilePlatform",
     "template",
     "theme",
+    "productV2",
     "review",
     "continueFrom",
     "restoreHarnessFrom"
@@ -49,6 +50,7 @@
     "mobilePlatform": "",
     "template": "",
     "theme": "",
+    "productV2": false,
     "review": false,
     "continueFrom": "",
     "restoreHarnessFrom": ""
@@ -130,6 +132,7 @@
       "taskReferenceName": "plan",
       "type": "SIMPLE",
       "inputParameters": {
+        "productV2": "${workflow.input.productV2}",
         "worktreePath": "${setup.output.workdir}",
         "modelRole": "plan",
         "modelTier": 99,
@@ -256,6 +259,7 @@
       "taskReferenceName": "prepare",
       "type": "SIMPLE",
       "inputParameters": {
+        "productV2": "${workflow.input.productV2}",
         "workdir": "${setup.output.workdir}",
         "runId": "${workflow.workflowId}",
         "request": "${intake.output.description}",
@@ -272,7 +276,6 @@
       "type": "SET_VARIABLE",
       "inputParameters": {
         "items": "${prepare.output.items}",
-        "roundCeiling": "${prepare.output.roundCeiling}",
         "verdict": "",
         "report": "",
         "assessment": "",
@@ -310,7 +313,7 @@
             "modelsConfig": "${workflow.input.modelsConfig}",
             "modelOverrides": "${workflow.input.modelOverrides}",
             "skills": "${setup.output.skills}",
-            "ceilingUsd": "${workflow.variables.roundCeiling}",
+            "ceilingUsd": "${workflow.input.ceilingUsd}",
             "repoPath": "${intake.output.repoPath}",
             "specBrief": "",
             "target": "${intake.output.target}"
@@ -353,6 +356,7 @@
           "taskReferenceName": "evaluate",
           "type": "SIMPLE",
           "inputParameters": {
+            "productV2": "${workflow.input.productV2}",
             "worktreePath": "${setup.output.workdir}",
             "modelRole": "plan",
             "sharedTree": true,
@@ -404,6 +408,7 @@
           "taskReferenceName": "decide",
           "type": "SIMPLE",
           "inputParameters": {
+            "productV2": "${workflow.input.productV2}",
             "evaluation": "${evaluate.output}",
             "workdir": "${setup.output.workdir}",
             "runId": "${workflow.workflowId}",
@@ -444,7 +449,6 @@
             "assessment": "${decide.output.assessment}",
             "fixRequest": "${decide.output.fixRequest}",
             "spentUsd": "${decide.output.spentUsd}",
-            "roundCeiling": "${decide.output.roundCeiling}",
             "delivered": "${decide.output.delivered}"
           }
         }
@@ -489,6 +493,8 @@
     }
   ],
   "outputParameters": {
+    "productV2": "${workflow.input.productV2}",
+    "mode": "${prepare.output.mode}",
     "verdict": "${workflow.variables.verdict}",
     "report": "${workflow.variables.report}",
     "assessment": "${workflow.variables.assessment}",

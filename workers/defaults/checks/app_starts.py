@@ -4,7 +4,7 @@ SQLite, renders in its theme, and stops (the harness's launch contract, docs/APP
 
 Run from a freshly generated project when verifying its scaffold:
 1. Chooses a free port for every `<PART>_PORT` variable in .env.example and a fresh, empty DATA_DIR.
-2. Runs ./stop.sh (anything left from before), then ./start.sh with those. start.sh must start every part in the
+2. Runs ./start.sh in an isolated RUN_DIR. start.sh must start every part in the
    background, wait until each answers, print `READY <part> <url>` for each (a pipeline: `DONE <part> <path>`), and exit 0.
 3. Each URL must answer, on the port it was given (proof the ports can be overridden).
 4. When .env.example has DATABASE_URL, a SQLite database must now be in DATA_DIR (proof the default needs no setup).
@@ -47,9 +47,15 @@ def fail(why: str) -> None:
 
 
 def free_port() -> int:
+    import secrets
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        for port in secrets.SystemRandom().sample(range(49152, 65536), 128):
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    raise OSError("no available dynamic port")
 
 
 def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
@@ -58,7 +64,7 @@ def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
         if local_gateway:
             opener.add_handler(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        with opener.open(url) as r:
+        with opener.open(url, timeout=2) as r:
             return r.status, r.headers.get("content-type", "")
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("content-type", "") if e.headers else ""
@@ -68,10 +74,36 @@ def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
 
 def listening(port: int) -> bool:
     with socket.socket() as s:
+        s.settimeout(2)
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def run(cmd: list[str], env: dict) -> tuple[int, str]:
+    if cmd[0] in ("./start.sh", "./stop.sh"):
+        import signal
+        with tempfile.TemporaryFile() as output:
+            p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=output, stderr=output, start_new_session=True)
+            start = time.monotonic()
+            progress = start + 10
+            expired = False
+            while p.poll() is None:
+                now = time.monotonic()
+                if now >= progress:
+                    print(f"{cmd[0]} PID {p.pid}, {int(now-start)}s, {output.tell()} bytes", flush=True)
+                    progress += 10
+                if now - start >= (120 if cmd[0] == "./start.sh" else 30):
+                    expired = True
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    p.wait()
+                    break
+                time.sleep(.5)
+            output.seek(0)
+            text = output.read().decode(errors="replace")
+            print(text, flush=True)
+            return p.returncode, text + ("startup deadline" if expired else "")
     p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out = []
     for line in p.stdout:   # streamed: the harness's progress rule sees output while dependencies install
@@ -106,7 +138,12 @@ def main() -> None:
     names = sorted(set(ENV_LINE.findall(env_example)) | set(re.findall(r"\$\{([A-Z][A-Z0-9_]*PORT):[-=]\d", start_text)))
     if not names:
         fail("no `<PART>_PORT` variable in .env.example or start.sh: every port is a variable start.sh reads")
-    ports = {n: free_port() for n in names}
+    ports = {}
+    for name in names:
+        value = free_port()
+        while value in ports.values():
+            value = free_port()
+        ports[name] = value
     data = tempfile.mkdtemp(prefix="app-starts-data-")
     env = {**os.environ, **{n: str(p) for n, p in ports.items()}, "DATA_DIR": data}
     # The defaults, not this host's: no database URL, and no Conductor server or key of the machine running the check
@@ -114,9 +151,23 @@ def main() -> None:
     for name in [k for k in env if k == "DATABASE_URL" or k.startswith(("CONDUCTOR_", "SPRING_DATASOURCE"))]:
         env.pop(name, None)
     print("ports given: " + ", ".join(f"{n}={p}" for n, p in ports.items()) + f"; DATA_DIR={data}", flush=True)
-    run(["./stop.sh"], env)
+    env["RUN_DIR"] = os.path.join(data, "run")
+    if "PORT" not in ports:
+        env.pop("PORT", None)
     try:
-        code, out = run(["./start.sh"], env)
+        for attempt in range(1, 4):
+            code, out = run(["./start.sh"], env)
+            if not code or not re.search("EADDRINUSE|already in use|port is already allocated|startup deadline", out, re.I):
+                break
+            if attempt < 3:
+                run(["./stop.sh"], env)
+                for name in names:
+                    value = free_port()
+                    while value in ports.values():
+                        value = free_port()
+                    ports[name] = value
+                    env[name] = str(value)
+                print(f"startup retry {attempt+1} with fresh ports {ports}", flush=True)
         if code != 0:
             fail(f"./start.sh exited {code}")
         parts = READY.findall(out)

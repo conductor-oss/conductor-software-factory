@@ -17,12 +17,14 @@ for arg in "$@"; do
   esac
 done
 
+. ./scripts/conductor_env.sh
 if "$configured"; then
-  . ./scripts/conductor_env.sh
   load_harness_environment "$PWD/.env" >/dev/null 2>&1 || {
     echo 'Cannot load factory settings. Check home permissions and Conductor credentials (SETUP.md).' >&2
     exit 1
   }
+else
+  resolve_docker_path
 fi
 
 failures=0

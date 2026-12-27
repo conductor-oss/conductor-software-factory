@@ -13,6 +13,8 @@ from common import formal, check_outcomes as policy
 NAMES = ["NoRepairWithoutEvidence", "NoFalseGreen", "CorrectFailureOwnership",
          "NoUnchangedRetry", "PreserveCompletedWork"]
 CASES = [(0, "ok"), (1, "AssertionError"), (2, "Test target unresolved"), (1, "ModuleNotFoundError: lib"),
+         (1, "No module named 'shared'"), (2, "sources: pkg: git ref mismatch: pinned 1234, got checkout-failed"),
+         (2, 'cannot find install-sh, install.sh, or shtool in "/sources/package"'),
          (126, "Permission denied"), (127, "command not found"), (3, "unknown"), (None, "")]
 
 
@@ -37,7 +39,7 @@ def observations():
 
 def prove(work):
     rows = list(observations())
-    assert len(rows) == 128 and {r[0] for r in rows} == set(policy.ROUTES)
+    assert len(rows) == len(CASES) * 16 and {r[0] for r in rows} == set(policy.ROUTES)
     def literal(v):
         return str(v).upper() if isinstance(v, bool) else json.dumps(v)
     body = ",\n".join("<<" + ", ".join(map(literal, row)) + ">>" for row in rows)

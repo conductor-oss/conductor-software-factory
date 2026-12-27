@@ -3,7 +3,15 @@
 Start a build with a repository path and a description, or provide a link. Repository links also
 need a description. A GitHub issue supplies the request. A pull or merge request supplies its head,
 review discussion and available CI evidence. A failing GitHub Actions run on a branch can start a
-repair against the current branch tip. For a run belonging to a PR, use the PR URL.
+repair against the current branch tip.
+
+For a failing GitHub Actions run or job on a PR, paste its URL in **Link**. CSF resolves the
+existing PR, checks its head repository, branch and commit, then uses the normal PR repair flow.
+If GitHub omits the association for a fork, CSF checks PRs for the exact commit. Ambiguous or
+stale matches require the current PR URL. Publication requires access to the source branch.
+
+A URL in a local build’s **description** supplies context only. Choose **Publish → pr** to push
+to the existing PR branch and monitor CI. Leaving Publish blank in that case keeps changes local.
 
 ## Choose the outcome
 

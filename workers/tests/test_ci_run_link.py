@@ -1,7 +1,7 @@
 """CI failure -> fix PR (.cc/design.md): a link to a failing GitHub Actions run on a branch with no pull
 request starts a run from that branch's tip and ends with a draft pull request against it.
 
-GitHub is faked at the `common.github` boundary (`run_view`, `run_failed_logs`); git runs for real against
+GitHub is faked at the `common.github` boundary (`api_json_retry`, `run_view`, `run_failed_logs`); git runs for real against
 a local bare repository, following the patterns in `test_swarm_link.py` (the `remote` fixture, `_commit`,
 `_intake`, `_delivered_branch`). `common.linked_context.resolve` is left real so the reused GitHub Actions
 path runs through the faked `run_view`/`run_failed_logs`.
@@ -60,7 +60,15 @@ def remote(tmp_path, monkeypatch):
     bare = str(tmp_path / "remote.git")
     git.git(str(tmp_path), "clone", "-q", "--bare", seed, bare)
     git.git(bare, "symbolic-ref", "HEAD", "refs/heads/main")
+    original_clone = git.clone
+
+    def clone(source, dest):
+        original_clone(source, dest)
+        git.git(dest, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+
+    monkeypatch.setattr(git, "clone", clone)
     monkeypatch.setattr(github, "clone_url", lambda slug: bare)
+    monkeypatch.setattr(github, "api_json_retry", lambda path: _run(pull_requests=[{"number": 15}]))
     monkeypatch.setattr(github, "ensure_git_auth", lambda: True)
     monkeypatch.setattr(github, "repo_info", lambda slug: {"slug": "acme/app", "defaultBranch": "main",
                                                            "canPush": True, "private": False, "cloneUrl": bare})
@@ -73,33 +81,53 @@ def _intake(fake_task_input, **inp):
     return link.swarm_intake(fake_task_input(runId="run12345abc", **inp))
 
 
-# ── swarm_intake: refusals ───────────────────────────────────────────────────────────────────────────────
-def test_intake_refuses_a_run_that_did_not_fail(remote, monkeypatch, fake_task_input):
-    monkeypatch.setattr(github, "run_view", lambda repo, run_id: {
-        "conclusion": "success", "headBranch": "main", "jobs": [], "workflowName": "CI",
-        "displayTitle": "CI", "url": f"https://github.com/acme/app/actions/runs/{run_id}", "status": "completed"})
+def _run(**fields):
+    return {"repository": {"full_name": "acme/app"}, "conclusion": "failure", "head_branch": "feature",
+            "event": "push", **fields}
+
+
+@pytest.mark.parametrize("fields,reason", [
+    ({"conclusion": "success"}, "not failure"),
+    ({"head_branch": ""}, "no head branch"),
+    ({"event": "pull_request"}, "no verifiable head"),
+    ({"repository": {"full_name": "other/app"}}, "different repository"),
+])
+def test_intake_refuses_unverified_actions_targets(remote, monkeypatch, fake_task_input, fields, reason):
+    monkeypatch.setattr(github, "api_json_retry", lambda path: _run(**fields))
     res = _intake(fake_task_input, link=f"https://github.com/acme/app/actions/runs/{RUN_ID}")
     assert res.status == "FAILED_WITH_TERMINAL_ERROR", res.output_data
-    reason = str(res.reason_for_incompletion or res.output_data)
-    assert "success" in reason and "not failure" in reason
+    assert reason in str(res.reason_for_incompletion or res.output_data)
 
 
-def test_intake_refuses_a_run_with_no_head_branch(remote, monkeypatch, fake_task_input):
-    monkeypatch.setattr(github, "run_view", lambda repo, run_id: {
-        "conclusion": "failure", "headBranch": "", "jobs": [], "workflowName": "CI",
-        "displayTitle": "CI", "url": f"https://github.com/acme/app/actions/runs/{run_id}", "status": "completed"})
-    res = _intake(fake_task_input, link=f"https://github.com/acme/app/actions/runs/{RUN_ID}")
-    assert res.status == "FAILED_WITH_TERMINAL_ERROR", res.output_data
-
-
-def test_intake_refuses_a_pull_request_run_and_points_to_the_pull_request_link(remote, monkeypatch, fake_task_input):
-    monkeypatch.setattr(github, "run_view", lambda repo, run_id: {
-        "conclusion": "failure", "headBranch": "contributor-branch", "event": "pull_request", "jobs": [],
-        "workflowName": "CI", "displayTitle": "CI", "url": f"https://github.com/acme/app/actions/runs/{run_id}",
-        "status": "completed"})
-    res = _intake(fake_task_input, link=f"https://github.com/acme/app/actions/runs/{RUN_ID}")
-    assert res.status == "FAILED_WITH_TERMINAL_ERROR", res.output_data
-    assert "pull request" in str(res.reason_for_incompletion or res.output_data)
+@pytest.mark.parametrize("scenario", ["same", "fork", "ambiguous", "moved", "denied", "closed", "wrong_repo"])
+def test_actions_link_only_selects_one_verified_open_pr(remote, monkeypatch, fake_task_input, scenario):
+    sha = remote["featureTip"]
+    source = "fork/app" if scenario == "fork" else "acme/app"
+    head = {"sha": sha, "ref": "feature", "repo": {"full_name": source}}
+    pulls = [{"number": 5, "head": head}]
+    if scenario == "ambiguous":
+        pulls.append({"number": 6, "head": head})
+    run = _run(event="pull_request", head_repository={"full_name": source}, head_sha=sha,
+               pull_requests=[] if scenario == "fork" else pulls)
+    monkeypatch.setattr(github, "api_json_retry", lambda path, paginate=False: pulls if paginate else run)
+    monkeypatch.setattr(github, "repo_info", lambda repo: {"slug": repo, "canPush": scenario != "denied"})
+    monkeypatch.setattr(github, "pr_view", lambda slug, n: {
+        "number": n, "title": "Change", "state": "CLOSED" if scenario == "closed" else "OPEN",
+        "url": "https://github.com/acme/app/pull/5", "head": "feature", "base": "main",
+        "headSha": remote["main"] if scenario == "moved" else sha,
+        "headRepo": "other/app" if scenario == "wrong_repo" else source})
+    monkeypatch.setattr(github, "pr_comments", lambda slug, n: {})
+    monkeypatch.setattr(github, "pr_checks", lambda slug, n: [{"bucket": "fail", "name": "lint"}])
+    git.git(remote["bare"], "update-ref", "refs/pull/5/head", sha)
+    res = _intake(fake_task_input, link=f"https://github.com/acme/app/actions/runs/{RUN_ID}/job/555")
+    if scenario not in ("same", "fork"):
+        assert res.status == "FAILED_WITH_TERMINAL_ERROR"
+        return
+    assert res.status == "COMPLETED", res.output_data
+    out = res.output_data
+    assert out["target"]["kind"] == "pull" and out["target"]["headRepo"] == source
+    assert out["contract"]["request"] == 5 and out["contract"]["requiredCi"] == ["lint"]
+    assert out["publish"] == "pr" and out["ciFailed"]
 
 
 # ── swarm_intake: a red run starts from the branch tip ──────────────────────────────────────────────────

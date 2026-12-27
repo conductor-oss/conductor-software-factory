@@ -133,6 +133,8 @@ def reclaim(task_names: Iterable[str], *, identity: str, before_ms: int) -> list
                 operation = f"requeue task {task['taskId']} in workflow {workflow_id}"
                 _call("POST", "/tasks", {"workflowInstanceId": workflow_id, "taskId": task["taskId"],
                                          "status": "IN_PROGRESS", "callbackAfterSeconds": 0,
+                                         # A bare update replaces the progress output on requeue.
+                                         "outputData": task.get("outputData") or {},
                                          "workerId": identity}, session=session)
                 reclaimed.append(str(task["taskId"]))
                 log.warning("requeued %s (%s) left behind by the previous worker generation",

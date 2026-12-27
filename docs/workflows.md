@@ -39,11 +39,11 @@ A run moves through these phases; the run page in the console names the phase it
    a workflow of nested fork/join and starts it as the sub-workflow `graph_r<n>`, so Conductor runs the dependencies:
    items that do not depend on each other are branches of one fork; an item whose dependencies all lie on one branch runs
    in that branch right after the last of them (several such items in a fork of their own); only an item that needs
-   several branches waits for their join, in the next stage. An item others wait on runs its first build as a task of its own (`build_<item>`), and what waits on it starts when that build is done, while it is reviewed; when the build's session did not finish (cut off at its cap, never ran), they wait for the item's own loop instead. An item never waits for an item it does not depend on (in
+   several branches waits for their join, in the next stage. An item others wait on runs its first build as a task of its own (`build_<item>`), and what waits on it starts when that build is done, while it is reviewed; when the build's session did not finish, they wait for the item's own loop instead. An item never waits for an item it does not depend on (in
    waves, round 1's repair-j5 would have waited 8 s more for three unrelated items; nested, it started the moment its one
    dependency finished). A fork is as wide as its items: Conductor queues what the worker fleets cannot take yet until a
    session slot frees. A fleet runs one agent session per GB of its host's memory (three quarters of it, at least 32;
-   `common/polling.py` `host_sessions`), and more worker machines add more. What every item shares (the request, the model policy, the skills) is in the graph's input once, so a round of hundreds of items stays far under the server's payload limit. Only the items the budget pays for join the graph (with what depends on them); the run asks for more at once. Each
+   `common/polling.py` `host_sessions`), and more worker machines add more. What every item shares (the request, the model policy, the skills) is in the graph's input once, so a round of hundreds of items stays far under the server's payload limit. All planned items join the graph. When the run exhausts its shared budget, it requests more funds. Each
    `swarm_item` has an implementer and a reviewer. A reviewer inspects each finished implementation,
    including the first attempt. It checks the public behavior, design and code quality. For each assigned
    check the reviewer cites the assertion and describes a wrong implementation it would catch.

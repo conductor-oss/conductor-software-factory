@@ -25,13 +25,17 @@ process groups. See the [runtime safety model](RUNTIME_SAFETY.md).
   `$DATA_DIR` (default `.run/data`), created and migrated on first start. `DATABASE_URL` (Postgres and the like)
   overrides it; the docker compose file sets it. Tests run against SQLite too, and against Postgres where the
   template has a Postgres test.
-- **Ports.** Each port is a variable, `<PART>_PORT`, listed in `.env.example` and read by `start.sh`
-  (`${API_PORT:-18100}`), which also reads `.env` when there is one. The templates take their defaults between 18000
-  and 19999, where nothing common listens; an existing app may keep its own default. No default is a port a
-  developer's machine already uses: 3000, 3001, 4200, 5000, 5001, 5173, 5432, 6379, 7001, 8000, 8080, 8085, 8888,
-  9000, 9090 and the rest of `BUSY_PORTS` (Grafana, Postgres, Tomcat, Prometheus, Redis, Kafka, dev servers).
-  Inside a container a part may listen on its usual port; what compose maps on the host is a variable from the band
-  (`"127.0.0.1:${DB_PORT:-18432}:5432"`). Only the local host needs access to a scaffold database.
+- **Ports.** Give each host endpoint a named variable such as `API_PORT` or `WEB_PORT`.
+  Generated launchers pick dynamic ports, remember them under `RUN_DIR` and print the actual URLs.
+  Manual environment overrides and container-internal ports keep their intended values. Tests should
+  use the returned URL. Passing a literal like `8080` as a port variable is invalid.
+  A QA recipe can use `"ports": ["WEB_PORT", "API_PORT"]` and
+  `"url": "http://127.0.0.1:{WEB_PORT}/"`. Declare shared dependency ports in `services.ports`.
+  Keep an identity provider with its own application if it registers a fixed callback.
+  Use `scripts/csf-port WEB_PORT API_PORT` to obtain a JSON mapping, or `scripts/csf-port` for a single number.
+  The helper checks availability at allocation. An external process can still win the bind race.
+  Use the managed launch path for automatic collision recovery and verified readiness.
+  The launch checks require Python 3, curl, ps and lsof on PATH.
 - **Docker.** A multi-stage, non-root `Dockerfile` per part that runs (one at the root for an app of one part).
   With more than one part, a `docker-compose.yml` runs every part with its database: `docker compose up` works with
   no edits.

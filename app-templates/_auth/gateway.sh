@@ -27,15 +27,23 @@ gateway_start() {
       agent) sh scripts/register.sh;;
     esac
   fi
-  docker compose -p "$gateway_project" "${files[@]}" up -d --wait --build --remove-orphans
+  docker compose -p "$gateway_project" "${files[@]}" up -d --wait --wait-timeout 300 --build --remove-orphans
   local container probe=curlimages/curl:8.17.0
   container=$(docker compose -p "$gateway_project" "${files[@]}" ps -q "$part")
   docker image inspect "$probe" >/dev/null 2>&1 || docker pull "$probe"
-  until docker run --rm --network "container:$container" "$probe" -fsS -o /dev/null "http://127.0.0.1:$4$3"; do
+  deadline=$(( $(date +%s) + 300 )); progress=$(( $(date +%s) + 10 ))
+  until docker run --rm --network "container:$container" "$probe" --max-time 2 -fsS -o /dev/null "http://127.0.0.1:$4$3"; do
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then echo "service startup deadline exceeded" >&2; exit 1; fi
+    if [ "$now" -ge "$progress" ]; then echo "waiting for service readiness" >&2; progress=$((now + 10)); fi
     [ "$(docker inspect -f '{{.State.Running}}' "$container")" = true ] || { echo "$part stopped before it was ready" >&2; return 1; }
     sleep 0.5
   done
-  until curl -fsS "http://127.0.0.1:$port/ping" >/dev/null 2>&1; do
+  deadline=$(( $(date +%s) + 300 )); progress=$(( $(date +%s) + 10 ))
+  until curl --max-time 2 -fsS "http://127.0.0.1:$port/ping" >/dev/null 2>&1; do
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then echo "service startup deadline exceeded" >&2; exit 1; fi
+    if [ "$now" -ge "$progress" ]; then echo "waiting for service readiness" >&2; progress=$((now + 10)); fi
     [ -n "$(docker compose -p "$gateway_project" "${files[@]}" ps --status running -q login)" ] || return 1
     sleep 0.2
   done
