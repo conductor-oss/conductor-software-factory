@@ -68,7 +68,8 @@ Without an existing DSN, that mode needs local PostgreSQL, `psql` and `createdb`
 The doctor checks client availability only.
 
 1. Start Docker Desktop on macOS or the Docker engine on Linux. Install the Compose plugin.
-   If Desktop installed the CLI under your home, run `export PATH="$HOME/.docker/bin:$PATH"`.
+   CSF and the doctor use Docker from PATH first, then check `~/.docker/bin/docker`.
+   To use that fallback in your own shell too, run `export PATH="$PATH:$HOME/.docker/bin"`.
 2. Check each layer from the worker terminal.
 
 ```bash

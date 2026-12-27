@@ -124,7 +124,8 @@ class Adapter:
             check_execution.reap_marked(self.marker)
 
 
-def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str = "", progress=None) -> dict:
+def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str = "", progress=None,
+        indices=None, checkpoint=None) -> dict:
     """Replay every trace of ``.cc/conformance/traces.json``. ``{"ok", "traces", "passed", "failed",
     "mismatches": [...], "summary", "seconds"}``. ``should_stop()`` giving a reason ends the replay even during a blocked read (the
     step it serves was ended from outside); so does the ``MAX_DIVERGING``-th diverging trace. With ``resume`` (what this
@@ -176,7 +177,8 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
         except OSError:
             pass
     try:
-        for n, trace in enumerate(suite.get("traces") or []):
+        for n in (range(total) if indices is None else indices):
+            trace = suite["traces"][n]
             if n in done:
                 passed += 1
                 continue
@@ -193,6 +195,8 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
                 stopped = adapter.interruption()
                 break
             if failure is None:
+                if checkpoint and not checkpoint(n, None):
+                    break
                 passed += 1
                 done.add(n)
                 if len(done) % 50 == 0:
@@ -201,6 +205,8 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
             failure = explain(adapter, suite, trace, failure, state_vars, result_var)
             if adapter.interruption():
                 stopped = adapter.interruption()
+                break
+            if checkpoint and not checkpoint(n, failure):
                 break
             diverged += 1
             key = (failure["action"], failure["what"])

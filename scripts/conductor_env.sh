@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # Shared Conductor environment loading for every shell CLI entrypoint.
 
+# Run deaeb563 inherited a shell without Desktop's CLI. Keep the operator's chosen
+# Docker first and use the same fallback for doctor, the console and all workers.
+resolve_docker_path() {
+  if ! type -P docker >/dev/null && [[ -n ${HOME:-} && -x "$HOME/.docker/bin/docker" ]]; then
+    export PATH="${PATH:+$PATH:}$HOME/.docker/bin"
+  fi
+}
+
 prepare_csf_home() {
   local script selected
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prepare_home.py" || return
@@ -46,6 +54,7 @@ load_harness_environment() {
   [ -z "$had_server_type" ] || export CONDUCTOR_SERVER_TYPE="$original_server_type"
 
   export CONDUCTOR_SERVER_URL="${CONDUCTOR_SERVER_URL:-http://localhost:8080/api}"
+  resolve_docker_path
   export CODING_HARNESS_ENV_LOADED=1
 
   if [ -n "${CONDUCTOR_AUTH_KEY:-}" ] && [ -z "${CONDUCTOR_AUTH_SECRET:-}" ]; then

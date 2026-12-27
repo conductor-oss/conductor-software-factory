@@ -27,6 +27,7 @@ if [[ -n "${WORKER_HANDOVER_FROM:-}" ]]; then
   unset CODING_HARNESS_ENV_LOADED
 fi
 load_harness_environment "$HARNESS_ROOT/.env" || exit $?
+unset PORT
 if [[ "$WORKER_MODULES_WAS_SET" == "x" ]]; then
   export WORKER_MODULES="$REQUESTED_WORKER_MODULES"
 fi
@@ -53,7 +54,7 @@ fi
 if [[ -n "$requested_domain" ]]; then export WORKER_DOMAIN="$requested_domain"; fi
 domain=$("$PY" -c 'from common.worker_domain import local; print(local())') || exit 1
 if [[ -n "$domain" ]]; then
-  echo "[run_workers] Worker: $domain. Open http://localhost:${PORT:-8750}/?worker=$domain to select it."
+  echo "[run_workers] Worker: $domain. Open http://localhost:${CSF_CONSOLE_PORT:-8750}/?worker=$domain to select it."
 fi
 DELAY=5
 # The fleet writes its own log, rolled at WORKER_LOG_MAX_MB (1 GB) with WORKER_LOG_KEEP older files, instead of

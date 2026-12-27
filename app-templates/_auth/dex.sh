@@ -60,7 +60,11 @@ EOF
     auth_stop
     docker run -d --name "$name" --user "$(id -u):$(id -g)" -p "127.0.0.1:$DEX_PORT:5556" -v "$folder:/factory:ro" ghcr.io/dexidp/dex:v2.44.0 dex serve /factory/config.yaml > "$RUN_DIR/dex.id"
   fi
-  until curl --silent --fail "$OIDC_ISSUER/.well-known/openid-configuration" >/dev/null; do
+  deadline=$(( $(date +%s) + 300 )); progress=$(( $(date +%s) + 10 ))
+  until curl --max-time 2 --silent --fail "$OIDC_ISSUER/.well-known/openid-configuration" >/dev/null; do
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then echo "service startup deadline exceeded" >&2; exit 1; fi
+    if [ "$now" -ge "$progress" ]; then echo "waiting for service readiness" >&2; progress=$((now + 10)); fi
     [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || { echo 'Local Dex did not start' >&2; return 1; }; sleep 0.2
   done
   printf 'Local login: https://localhost:%s/auth/login\n' "$WEB_PORT"

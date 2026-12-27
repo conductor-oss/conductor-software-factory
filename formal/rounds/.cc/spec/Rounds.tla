@@ -21,13 +21,14 @@ VARIABLES phase,     \* "work" | "decide" | "asked" | "done"
           items,     \* the next round's items: "lead" (the lead's), each red the harness hands out, "carried"
           carried,   \* planned items are still open after the round's work (left out for budget, never started)
           handed,    \* [Reds -> Nat]: in how many rounds each red was handed out
+          batches,   \* repair assignments when all open checks share one prerequisite
           delivered, ask, denied, grants,
           ranEmpty,  \* a round ran with no item
           overspent, \* a round's work started at or past the ceiling
           unanswered, \* a decision left a red neither named by a lead item nor handed out
           needless   \* an approver was asked for rounds while the run had work and rounds left
 
-vars == <<phase, round, maxR, ceil, spent, reds, green, items, carried, handed, delivered, ask, denied, grants,
+vars == <<phase, round, maxR, ceil, spent, reds, green, items, carried, handed, batches, delivered, ask, denied, grants,
           ranEmpty, overspent, unanswered, needless>>
 
 \* The rules never work past the round limit (MaxRounds plus the grants); the extra round lets a faulty mode show itself.
@@ -36,6 +37,7 @@ Bound == MaxRounds + MaxGrants + 1
 Init ==
   /\ phase = "work" /\ round = 0 /\ maxR = MaxRounds /\ ceil = Ceiling /\ spent = 0
   /\ reds = {} /\ green = FALSE /\ items = {"plan"} /\ carried = FALSE /\ handed = [r \in Reds |-> 0]
+  /\ batches = 0
   /\ delivered = FALSE /\ ask = "" /\ denied = FALSE /\ grants = 0
   /\ ranEmpty = FALSE /\ overspent = FALSE /\ unanswered = FALSE /\ needless = FALSE
 
@@ -47,7 +49,7 @@ Work(nr, full, left) ==
   /\ ranEmpty' = (ranEmpty \/ items = {})
   /\ overspent' = (overspent \/ spent >= ceil)
   /\ spent' = spent + 1 /\ round' = round + 1 /\ reds' = nr /\ carried' = left /\ phase' = "decide"
-  /\ UNCHANGED <<maxR, ceil, items, handed, delivered, ask, denied, grants, unanswered, needless>>
+  /\ UNCHANGED <<maxR, ceil, items, handed, batches, delivered, ask, denied, grants, unanswered, needless>>
 
 \* mode "ok" is round_rules.decide; every other mode is a fault an invariant must catch.
 Decide(mode, lead, named) ==
@@ -64,6 +66,7 @@ Decide(mode, lead, named) ==
      IN /\ delivered' = d
         /\ items' = IF d THEN {} ELSE (IF lead THEN {"lead"} ELSE {}) \cup open \cup (IF carried THEN {"carried"} ELSE {})
         /\ needless' = (needless \/ (~d /\ a2 = "rounds" /\ round < maxR /\ (lead \/ reds \ named # {} \/ carried)))
+        /\ batches' = IF mode = "split" THEN Cardinality(open) ELSE IF open = {} THEN 0 ELSE 1
         /\ handed' = [r \in Reds |-> IF ~d /\ r \in open THEN handed[r] + 1 ELSE handed[r]]
         /\ unanswered' = (unanswered \/ (~d /\ \E r \in reds : r \notin named /\ r \notin open))
         /\ ask' = IF a2 = "cap" THEN "" ELSE a2
@@ -77,12 +80,12 @@ Approve ==
   /\ maxR' = IF ask = "rounds" THEN maxR + 1 ELSE maxR
   /\ ask' = ""
   /\ phase' = IF items = {} THEN "decide" ELSE "work"
-  /\ UNCHANGED <<round, spent, reds, green, items, carried, handed, delivered, denied, ranEmpty, overspent, unanswered,
+  /\ UNCHANGED <<round, spent, reds, green, items, carried, handed, batches, delivered, denied, ranEmpty, overspent, unanswered,
                  needless>>
 
 Deny ==
   /\ phase = "asked" /\ denied' = TRUE /\ phase' = "done" /\ ask' = ""
-  /\ UNCHANGED <<round, maxR, ceil, spent, reds, green, items, carried, handed, delivered, grants, ranEmpty, overspent,
+  /\ UNCHANGED <<round, maxR, ceil, spent, reds, green, items, carried, handed, batches, delivered, grants, ranEmpty, overspent,
                  unanswered, needless>>
 
 \* Ended, or at the model's bound (only a faulty mode works past it): nothing more happens.
@@ -96,6 +99,7 @@ NextDeliverOnLead == Moves("deliverOnLead")
 NextStopAtCap     == Moves("stopAtCap")
 NextEmptyRound    == Moves("emptyRound")
 NextOverspend     == Moves("overspend")
+NextSplit         == Moves("split")
 NextNoHandout     == Moves("noHandout")
 NextIgnoreCarried == Moves("ignoreCarried")
 
@@ -111,6 +115,7 @@ NoEmptyRound == ~ranEmpty
 SpendWithinApproved == ~overspent
 \* Every red is named by a lead item or handed out by the harness.
 EveryRedAnswered == ~unanswered
+SharedCauseOnce == batches <= 1
 \* An approver is asked for rounds only at the round limit, or when there is nothing at all to do: never while planned
 \* work waits and rounds are left.
 AsksOnlyWhenStuck == ~needless

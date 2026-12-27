@@ -297,11 +297,12 @@ CATALOG: dict[str, WorkflowSpec] = {
         name="product",
         action="Shape a product",
         blurb="A product team works out who the product is for and what the best one would be, sets a measurable bar, "
-              "sketches the experience and, when a product exists, uses it as its users would. It builds and tests "
-              "nothing: it hands over a product/ folder (brief, bar, mocks, roadmap, decisions). Nobody is asked "
-              "anything.",
+              "sketches the experience and can review an existing product. Build receives the brief, acceptance "
+              "criteria, mocks, decisions and roadmap in product/.",
         fields=(
             Field("description", "What it is", "multiline", "", help="as short as you like: \"a CRM\""),
+            Field("productV2", "Product v2 (preview)", "bool", False,
+                  help="Use focused research, shared evidence and independent review. Keep the classic workflow by leaving this off."),
             Field("review", "Review what was built", "bool", False,
                   help="a product review of the code in this folder: every journey on the running product, its UX, UI "
                        "and API against the product's hand-over, with findings a build can fix (docs/PRODUCT.md)"),
@@ -359,7 +360,7 @@ CATALOG: dict[str, WorkflowSpec] = {
             Field("gcpProject", "Google Cloud project", "text", "", help="empty: DEPLOY_GCP_PROJECT"),
             Field("gcpRegion", "Region", "text", "", help="empty: DEPLOY_GCP_REGION"),
             Field("public", "Public", "bool", False, help="off: only accounts you allow can open it (asked separately)"),
-            Field("ceilingUsd", "Packaging agent $", "float", 10, advanced=True,
+            Field("ceilingUsd", "Run budget $", "float", 10, advanced=True,
                   help="spent only when no packaging recipe fits the code"),
             Field("watchMinutes", "Watch after the switch (minutes)", "int", 3, advanced=True,
                   help="for a release with an earlier one to roll back to; a first release is not watched"),

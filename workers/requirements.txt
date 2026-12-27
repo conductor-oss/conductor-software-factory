@@ -6,6 +6,7 @@ anthropic>=2.20  # a lead whose prompt holds the whole project plans in one comp
 jsonschema>=4.20  # its answer is checked against the step's schema
 openai-codex==0.144.4
 openai-codex-cli-bin==0.144.4
+google-genai>=3.12,<4
 google-antigravity==0.1.24  # the Antigravity backend (replaced the Gemini CLI)
 pyyaml>=6.0
 pypdf>=5.0.0

@@ -26,9 +26,9 @@ legacy agent/model inputs, then `modelOverrides`. Repository policy is read from
 worktree; `modelsConfig` may select another **relative** path inside that worktree.
 
 Use `modelOverrides` for a deliberate role-level exception. Backend/model combinations are
-validated and a mismatch fails before agent or repository mutation. `maxBudgetUsd` sets the spending
-ceiling. A role tier can lower it. The factory records turn counts for observability and
-ignores legacy turn settings in profiles, task inputs and saved resolutions.
+validated and a mismatch fails before agent or repository mutation. A role selects the backend,
+model and effort. All roles share the [run budget](CODING_AGENT_WORKER.md#7-retry-as-resume).
+The factory ignores legacy turn and spending caps in profiles, task inputs and saved resolutions.
 
 ```json
 {

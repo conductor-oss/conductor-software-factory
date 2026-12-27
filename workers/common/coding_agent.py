@@ -15,10 +15,7 @@ UNATTENDED worker:
     fleet of workers shares one prompt-cache entry (doc §12).
   * ``setting_sources`` pinned + auto-memory disabled for reproducibility (doc §10).
   * optional forced JSON via ``output_format`` (doc §11).
-  * spend control (``max_budget_usd``); runtime deadlines are
-    owned exclusively by the Conductor task definition.
-  * retry == resume: on ``error_max_budget_usd`` the caller
-    resumes ``session_id`` from the SAME ``cwd`` with raised limits (doc §17).
+  * shared run spending and checkpointed continuation after approval.
 
 ``run_coding_agent`` returns a uniform dict:
     {ok, status, result, structured, session_id, num_turns, tokens, cost_usd,
@@ -552,7 +549,7 @@ def _summarize_tool(block: sdk.ToolUseBlock) -> str:
 
 
 async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
-                 on_turn=None, *, pause_network=False) -> dict[str, Any]:
+                 on_turn=None, *, pause_network=False, meter=None, offset=None) -> dict[str, Any]:
     """Iterate the query to completion, collecting turns, denials and the result.
 
     Drains the stream fully rather than breaking on ResultMessage — trailing system
@@ -586,6 +583,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 # session_id is nested in SystemMessage.data in Python (doc §10).
                 if msg.subtype == "init":
                     session_id = (msg.data or {}).get("session_id")
+                    turn_history.session_started(on_turn, session_id)
             elif isinstance(msg, sdk.AssistantMessage):
                 turn += 1
                 blocks = msg.content or []
@@ -607,6 +605,13 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                     # priced per message (the CLI's final cost never arrives when the stream is closed early)
                     message_id = getattr(msg, "message_id", None) or getattr(msg, "id", None) or turn
                     done["cost"][message_id] = (getattr(msg, "model", None) or options.model or "Unknown", msg.usage)
+                if meter and tool_blocks and any(b.name != "StructuredOutput" for b in tool_blocks):
+                    from common.cost import price_usage
+                    usd = sum(price_usage(u, m) for m, u in done["cost"].values())
+                    tokens = sum(usage_tokens(u) for _, u in done["cost"].values())
+                    if not await meter.observe(usd + (offset or {}).get("cost_usd", 0),
+                                               tokens + (offset or {}).get("tokens", 0)):
+                        done["pause"] = True
                 commands = [("Tool unavailable: " if b.name == "Bash" and "Bash" not in (options.tools or []) else "")
                             + _summarize_tool(b) for b in tool_blocks]
                 # A short slice of the assistant's prose that accompanied the tool calls,
@@ -686,7 +691,7 @@ async def _drive(prompt: str, options: sdk.ClaudeAgentOptions,
                 "turn_log": turn_log + ["ended by the harness: the result was handed in; the session was not waited on"],
                 "error": None}
     if result is None:
-        return {"ok": False, "status": "network_blocked" if done.get("blocked") else "no_result",
+        return {"ok": False, "status": "budget_pause" if done.get("pause") else "network_blocked" if done.get("blocked") else "no_result",
                 "blockedHost": done.get("blocked"), "result": "", "structured": None,
                 "structured_attempts": structured_attempts,
                 "session_id": session_id, "num_turns": turn, "turns": turns, **metered,
@@ -763,7 +768,7 @@ async def _until_result(stream, done: dict):
                 log.info("session handed in its result %.0f s ago and is still running: ending it", RESULT_GRACE_S)
                 return
             yield msg
-            if done.get("blocked"):
+            if done.get("blocked") or done.get("pause"):
                 return
     finally:
         aclose = getattr(it, "aclose", None)
@@ -820,6 +825,35 @@ async def _stop_with_run(feedback, session: "asyncio.Future") -> bool:
 
 
 async def run_coding_agent(*args, **kwargs) -> dict:
+    """Re-enter the same provider session after funding, with a fresh usage interval."""
+    from common import run_budget
+    kwargs.pop("max_budget_usd", None)  # Legacy task and Python inputs cannot cap a session.
+    inputs = kwargs.get("session_inputs") or {}
+    run = kwargs.get("usage_run") or inputs.get("spendRunId") or getattr(kwargs.get("feedback"), "run", "")
+    author = kwargs.pop("spend_author", None) or inputs.get("spendAuthor")
+    prior = None
+    while True:
+        meter = await asyncio.to_thread(run_budget.Meter, run, author, kwargs.get("model"),
+                                        local=local_model.is_local(kwargs.get("endpoint")))
+        try:
+            await meter.ready(kwargs.get("permission_ended"), kwargs.get("on_turn"))
+            result = await _attempt(*args, **kwargs, meter=meter)
+        except run_budget.Denied as exc:
+            return {**(prior or {}), "ok": False, "status": "budget_denied", "error": str(exc),
+                    "tokens": (prior or {}).get("tokens", 0), "cost_usd": (prior or {}).get("cost_usd", 0),
+                    "num_turns": (prior or {}).get("num_turns", 0), "turns": (prior or {}).get("turns", []),
+                    "denials": [], "result": "", "structured": None, "turn_log": []}
+        if prior:
+            result = _combine_sessions(prior, result, "Run budget increased")
+        if result.get("status") != "budget_pause" or not result.get("session_id"):
+            return result
+        prior = result
+        kwargs["resume_session_id"] = result["session_id"]
+        args = ()
+        kwargs["prompt"] = "The run budget is available again. Continue the interrupted assignment from your last action."
+
+
+async def _attempt(*args, **kwargs) -> dict:
     """Run one agent session (``_run_session``), then stop anything it left running: an app or server
     an agent started in the background outlives its shell, and a Codex session's `start.sh` held the
     app's ports for the rest of run R067. The session is over, so this is cleanup, not a deadline."""
@@ -852,12 +886,13 @@ async def run_coding_agent(*args, **kwargs) -> dict:
     docker = asyncio.ensure_future(_serve_docker(worktree, session, readiness)) if worktree else None
     try:
         result = await session
+        await asyncio.to_thread(kwargs["meter"].finish, result)
         if readiness.blocked:
-            result.update(ok=False, status="capability_blocked", error=readiness.blocked, structured=None)
+            await asyncio.to_thread(readiness.finish, result, inputs)
         result["domainCount"] = len(kwargs["allowed_domains"])
         result["grantedRootCount"] = len(kwargs.get("granted_roots") or [])
         from common import usage
-        await asyncio.to_thread(usage.record, marker, usage_run, backend_name, kwargs.get("model"), result)
+        await asyncio.to_thread(usage.record, marker, kwargs["meter"].run or usage_run, backend_name, kwargs.get("model"), result)
         return result
     except asyncio.CancelledError:
         if watchdog is None or not watchdog.done() or not watchdog.result():
@@ -889,7 +924,7 @@ async def _run_session(
     model: str | None = None,
     fallback_model: str | None = None,
     effort: str | None = None,
-    max_budget_usd: float | None = 50.0,
+    meter=None,
     resume_session_id: str | None = None,
     output_schema: dict | None = None,
     tools: list[str] | None = None,
@@ -1114,7 +1149,7 @@ async def _run_session(
         prompt += ("\nMeasurement owns every declared command and fixCommand in .cc/checks.json. "
                    "Read those scripts but never execute them. Use a different, focused development probe if needed.")
 
-    on_command = getattr(feedback, "record_completed_command", None) if "Bash" in (tools or []) else None
+    on_command = getattr(feedback, "record_completed_command", None) if tools is None or "Bash" in tools else None
     if be == "codex":
         from .codex import run_codex_agent
         # Native async (openai-codex SDK; internally falls back to the CLI on a
@@ -1128,7 +1163,7 @@ async def _run_session(
             on_turn=on_turn,
             extra_env=await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, _is_write_surface(tools) and not planning, measure_only),
             steer=(feedback.poll_text if feedback is not None and getattr(feedback, "active", False) else None),
-            max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, endpoint=endpoint, host=host,
+            meter=meter, granted_roots=granted_roots, web=web, endpoint=endpoint, host=host,
         )
         if feedback is not None:
             # The same provenance the Claude path records: what the board delivered into the session.
@@ -1143,7 +1178,7 @@ async def _run_session(
             on_command=on_command, response_only=tools == [], planning=planning, write=_is_write_surface(tools), effort=effort,
             output_schema=output_schema, resume_session_id=resume_session_id, on_turn=on_turn,
             extra_env=await asyncio.to_thread(_session_tool_env, worktree_abs, feedback, _is_write_surface(tools) and not planning, measure_only),
-            max_budget_usd=max_budget_usd, granted_roots=granted_roots, web=web, skill_dirs=skill_dirs, readiness=readiness, write_roots=write_roots,
+            meter=meter, granted_roots=granted_roots, web=web, skill_dirs=skill_dirs, readiness=readiness, write_roots=write_roots,
             endpoint=endpoint, host=host,
         )
         if feedback is not None:
@@ -1248,8 +1283,6 @@ async def _run_session(
         opts["effort"] = effort
     # The CLI stops a session at ITS price for the model, and for one it does not know that is a guess: a local
     # session costs nothing and is given no cap.
-    if max_budget_usd is not None and not local:
-        opts["max_budget_usd"] = max_budget_usd
     if resume_session_id:
         opts["resume"] = resume_session_id
     if output_schema:
@@ -1279,9 +1312,9 @@ async def _run_session(
     err_base = {"result": "", "structured": None, "num_turns": 0, "turns": [],
                 "tokens": 0, "cost_usd": 0.0, "denials": [], "turn_log": []}
     try:
-        res = await _drive(prompt, options, on_turn=on_turn, pause_network=bool(permission_run))
+        res = await _drive(prompt, options, on_turn=on_turn, pause_network=bool(permission_run), meter=meter)
         # A sandbox's domain list is fixed at launch. Close the denied session before
-        # waiting, then resume the same transcript with only its remaining budget.
+        # waiting, then resume the same transcript under the same run budget.
         while res.get("blockedHost"):
             import dataclasses
             host = res["blockedHost"]
@@ -1295,21 +1328,17 @@ async def _run_session(
             if not granted:
                 res["error"] = f"Network permission denied for {host}"
                 return _attach(res)
-            budget = None if local or max_budget_usd is None else max_budget_usd - res["cost_usd"]
-            # Message counts include partial responses. Only accumulated spend limits continuation.
-            if budget is not None and budget <= 0:
-                res["status"] = "error_max_budget_usd"
-                res["error"] = f"Access granted for {host}, but the session exhausted its spending budget"
-                return _attach(res)
+            await asyncio.to_thread(meter.update, res["cost_usd"], res["tokens"])
+            await meter.ready(permission_ended, on_turn)
             if not res["session_id"]:
                 res["error"] = f"Access granted for {host}, but the SDK supplied no session ID to resume"
                 return _attach(res)
             allowed_domains.append(host)
-            options = dataclasses.replace(options, resume=res["session_id"], max_budget_usd=budget,
+            options = dataclasses.replace(options, resume=res["session_id"],
                                           sandbox={**options.sandbox, "network": {"allowedDomains": allowed_domains,
                                                                                   "allowLocalBinding": True}})
             more = await _drive(f"Network access to {host} was granted. Retry the blocked operation and continue.",
-                                options, on_turn=on_turn, pause_network=True)
+                                options, on_turn=on_turn, pause_network=True, meter=meter, offset=res)
             res = _combine_sessions(res, more, f"Network permission granted for {host}")
 
         if output_schema and res.get("status") == "error_max_structured_output_retries":

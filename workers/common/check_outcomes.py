@@ -23,8 +23,36 @@ _ASSERTION = re.compile(r"\b(?:AssertionError|AssertionFailedError|AssertionExce
                         r"|^FAILED .+::|^Failures: [1-9]", re.M)
 
 
+# Match the failing resource, even inside a wrapped spec replay. Generic exit
+# codes, arbitrary last lines and shared check-name prefixes are not diagnoses.
+_RESOURCE = re.compile(
+    r"(?:No module named ['\"][\w.-]+['\"]|Cannot find (?:module|package) ['\"][^'\"]+['\"]"
+    r"|Could not resolve [\w.:-]+:[\w.:-]+|[\w.-]+: git ref mismatch: pinned [\w.-]+"
+    r"|cannot find install-sh, install.sh, or shtool in [^\n]+?"
+    r"(?=\\n|\n|$)|[\w./+-]+: command not found)", re.I)
+
+
+def diagnosis(row):
+    """A stable cause for grouping. Preserve distinct evidence when no cause can be identified."""
+    output = str(row.get("output") or "")
+    outcome = row.get("outcome")
+    match = _RESOURCE.search(output)
+    if match and outcome in (None, "UNRESOLVED", "INFRA_FAILURE", "DEPENDENCY_BLOCKED"):
+        return "prerequisite", match[0]
+    if outcome == "INVALID_CHECK" and str(row.get("command")) == "Test target unresolved":
+        return "selector", "missing repair selector"
+    if outcome == "ASSERTION_FAILED":
+        # Only identical assertion evidence may travel together.
+        return "assertion", output.strip() or str(row.get("id"))
+    if outcome in ROUTES and outcome != "PASS":
+        return outcome.lower(), str(row.get("id"))
+    return "", ""
+
+
 def classify(row):
     code, output = row.get("exitCode"), str(row.get("output") or "")
+    if row.get("dependencyBlocked"):
+        return "DEPENDENCY_BLOCKED"
     if row.get("qaOnly") or row.get("unmeasured"):
         return "UNRESOLVED"
     if row.get("stoppedBy") or row.get("stalled") or row.get("overran"):
@@ -43,7 +71,7 @@ def classify(row):
         return "INVALID_CHECK"
     if code == 126 or re.search(r"Permission denied|Operation not permitted|sandbox denied", output, re.I):
         return "PERMISSION_BLOCKED"
-    if _DEPENDENCY.search(output):
+    if _DEPENDENCY.search(output) or _RESOURCE.search(output):
         return "DEPENDENCY_BLOCKED"
     if code in (127, 137, 143) or (isinstance(code, int) and code < 0):
         return "INFRA_FAILURE"
@@ -132,9 +160,11 @@ def recovery_item(item, blockers, checks):
             for path in re.findall(r"(?:^|\s)(?:\./)?(\.cc/checks/[\w./-]+)", str(command)):
                 if ".." not in Path(path).parts and path not in paths:
                     paths.append(path)
+    prerequisite = all(diagnosis(r)[0] == "prerequisite" for r in blockers)
+    title = "Restore prerequisite for " if prerequisite else "Recover verification for "
     reasons = [describe(r) + "\n" + str(r.get("output") or "")[-500:] for r in blockers]
     return {**item, "owns": paths, "verificationOnly": True,
-            "title": "Recover verification for " + ", ".join(str(r["id"]) for r in blockers),
+            "title": title + ", ".join(str(r["id"]) for r in blockers),
             "brief": "Preserve the implementation and requirement. Repair only the named verification inputs. "
                      "For a missing grant use the permission system. Escalate a runner or check registration "
                      "problem to the architect with board decide. Never weaken or delete the check. "

@@ -17,6 +17,7 @@ MAX_ROUNDS, CEILING = 2, 3
 
 class World:
     def __init__(self):
+        self.batches = 0
         self.phase, self.round, self.max_rounds, self.ceiling, self.spent = "work", 0, MAX_ROUNDS, CEILING, 0
         self.reds, self.green, self.items, self.handed = set(), False, {"plan"}, {r: 0 for r in REDS}
         self.delivered, self.ask, self.carried = False, "", False
@@ -33,6 +34,11 @@ class World:
                                    round_no=self.round, max_rounds=self.max_rounds, spent=self.spent,
                                    ceiling=self.ceiling, width=10, handed=dict(self.handed),
                                    carried=1 if self.carried else 0)
+            shared = round_rules.hand_out(
+                [{"id": r, "outcome": "DEPENDENCY_BLOCKED", "output": "No module named 'shared'"}
+                 for r in sorted(self.reds - set(named))], handed={}, slots=10)
+            assert sorted(r["id"] for g in shared for r in g["reds"]) == sorted(self.reds - set(named))
+            self.batches = len(shared)
             self.delivered, self.ask = d["delivered"], d["ask"]
             groups = [g["group"] for g in d["groups"]]
             for g in groups:
@@ -53,7 +59,7 @@ class World:
         return self.ask
 
     def state(self):
-        return {"delivered": self.delivered, "items": sorted(self.items), "handed": dict(self.handed), "phase": self.phase}
+        return {"delivered": self.delivered, "items": sorted(self.items), "handed": dict(self.handed), "phase": self.phase, "batches": self.batches}
 
 
 def _set(v):

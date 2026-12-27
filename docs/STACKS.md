@@ -6,7 +6,7 @@ from the harness is declared once per platform, in `workers/common/stacks.py`:
 | Field | What the harness does with it |
 |---|---|
 | `markers` | Detects the pack from files in the tree (`go.mod`, `Package.swift`, `pubspec.yaml`, ...). |
-| `tools` | Checks the host right after planning (`swarm_host_check`). A missing toolchain (no Xcode for an iOS app) becomes one request to an approver, and the step looks at the host every 5 s until its tools work: installing it is enough, with or without a grant. A grant that leaves a tool missing keeps the step waiting, and its progress says which probe still fails. Denied, the run builds without it and the board says so. |
+| `tools` | The worker checks each tool and required version after planning. A failed probe opens a [worker setup request](PERMISSIONS.md). The worker verifies each approved installation and asks again if the probe still fails. It detects manual recovery every five seconds and respects an explicit refusal. |
 | `caches` | Points the pack's caches inside the tree for every session and check run (the sandbox writes only there). |
 | `hosts` | Adds the pack's package hosts to the sandbox's allowed hosts for this run only. |
 | `tests` | Gives the pack's test runners the expected-duration wrappers (`common/test_budget.py`). |

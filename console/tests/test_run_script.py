@@ -226,3 +226,21 @@ def test_busy_console_port_does_not_register_or_start_workers(tmp_path):
     assert result.returncode != 0
     assert 'Cannot start the console' in result.stderr
     assert not log.exists()
+
+
+def test_launchers_find_docker_desktop_without_overriding_an_explicit_cli(tmp_path):
+    desktop = tmp_path / ".docker/bin"
+    desktop.mkdir(parents=True)
+    chosen = tmp_path / "bin"
+    chosen.mkdir()
+    _executable(desktop / "docker", 'echo desktop')
+    for expected in ("desktop", "chosen"):
+        if expected == "chosen":
+            _executable(chosen / "docker", 'echo chosen')
+        result = subprocess.run(
+            ["/bin/bash", "-eu", "-c",
+             'source "$1"; load_harness_environment .env; load_harness_environment .env; docker', "bash", str(ENV_HELPER)],
+            env={"PATH": str(chosen), "HOME": str(tmp_path), "CSF_HOME": str(tmp_path),
+                 "CODING_HARNESS_ENV_LOADED": "1"}, capture_output=True, text=True, check=True,
+        )
+        assert result.stdout.strip() == expected

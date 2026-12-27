@@ -38,7 +38,7 @@ ensure_server() {
 
   # A failed authenticated operation does not mean the server is absent. Probe transport
   # reachability separately: any HTTP response (including 401/403/5xx) proves a server exists.
-  http_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  http_code=$(curl --max-time 2 --silent --show-error --output /dev/null --write-out '%{http_code}' \
     "${CONDUCTOR_SERVER_URL%/}/metadata/workflow" 2>/dev/null) || http_code=""
   if [ -n "$http_code" ] && [ "$http_code" != "000" ]; then
     if [ "$http_code" = "401" ] || [ "$http_code" = "403" ] || \
@@ -70,7 +70,7 @@ ensure_server() {
       if [ "${CONDUCTOR_BACKEND:-sqlite}" = "postgres" ]; then
         require docker
         echo "[software-factory] starting Postgres-backed Conductor server (docker compose)…"
-        docker compose -f docker-compose.postgres.yml up -d --wait
+        docker compose -f docker-compose.postgres.yml up -d --wait --wait-timeout 300
       else
         echo "[software-factory] starting local Conductor server…"
         if [[ ! $CONDUCTOR_SERVER_URL =~ ^http://(localhost|127\.0\.0\.1):([0-9]+)/api/?$ ]]; then
@@ -150,7 +150,7 @@ PY
   trap 'exit 143' TERM
   console/.venv/bin/python -m "${1:-console.app}" --port "$port" &
   console_pid=$!
-  WORKER_RELOAD_ON_CHANGE=false PORT="$port" "${2:-./start_workers.sh}" &
+  env -u PORT WORKER_RELOAD_ON_CHANGE=false CSF_CONSOLE_PORT="$port" "${2:-./start_workers.sh}" &
   worker_pid=$!
   echo "[software-factory] Console: http://localhost:$port — Ctrl-C stops the console and workers."
   while kill -0 "$console_pid" 2>/dev/null && kill -0 "$worker_pid" 2>/dev/null; do sleep 1; done

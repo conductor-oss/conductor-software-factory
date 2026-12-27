@@ -26,7 +26,7 @@ def measure_only(inputs):
 
 def session(inputs, work):
     run = inputs.get("feedbackRunId") or inputs.get("spendRunId") or inputs.get("runId")
-    grants = permissions.grants(run) if run else {}
+    grants = permissions.grants(run, include_denied=True) if run else {}
     def collect(key):
         value = inputs.get(key) or []
         if isinstance(value, str):
@@ -41,6 +41,18 @@ def session(inputs, work):
         hosts.update(stacks.hosts(stacks.chosen(work)))
     if policy.use_host_credentials:
         hosts.update(v.strip() for v in os.getenv("CSF_DEVELOPMENT_HOSTS", "").split(",") if v.strip())
+        # Apply the same rules even when a workflow already expanded the stack
+        # defaults into its task inputs. A decision made on this run still stands.
+        for (kind, target), rule in permissions.factory_rules().items():
+            if kind != "network":
+                continue
+            if rule["decision"] == "grant":
+                if not inputs.get("allowedDomains"):
+                    hosts.add(target)
+            elif target not in grants.get("allowedDomains", []):
+                hosts = {h for h in hosts if h.lower().rstrip(".") != target}
+    if grants.get("deniedDomains"):
+        hosts = {h for h in hosts if h.lower().rstrip(".") not in grants["deniedDomains"]}
     if "*" in hosts:
         raise ValueError("Use explicit development hosts")
     return sorted(hosts), sorted(collect("writableRoots"))
@@ -149,15 +161,51 @@ class Readiness:
     def __init__(self, run, work, marker):
         self.run, self.work, self.marker = run, os.path.realpath(work), marker
         self.closed = threading.Event()
-        self.blocked = ""
+        self.denied = ""
+        self.missing = set()
         self.lock = threading.Lock()
+
+    @property
+    def blocked(self):
+        with self.lock:
+            return self.denied or (f"{', '.join(sorted(self.missing))}: still unavailable on worker"
+                                   if self.missing else "")
+
+    def finish(self, result, inputs):
+        """Keep a denial binding. Recheck failed tool lookups independently of unrelated requests."""
+        from . import tools
+        with self.lock:
+            self.missing = {tool for tool in self.missing if not tools.on_path(tool)}
+            missing, denied = sorted(self.missing), self.denied
+        # A lead reviewing measured failures can propose repairs. It cannot supply a
+        # passing measurement, and the workflow remeasures its edits before deciding.
+        reuse = inputs.get("reuse")
+        assessment = (inputs.get("templateKey") == "swarm_evaluate" and inputs.get("completion") is False
+                      and isinstance(reuse, dict) and reuse.get("kind") == "lead-review"
+                      and isinstance(reuse.get("checks"), list)
+                      and any(isinstance(c, dict) and isinstance(c.get("exitCode"), int) and c["exitCode"] != 0
+                              for c in reuse["checks"])
+                      and result.get("ok") and isinstance(result.get("structured"), dict)
+                      and bool(result["structured"]))
+        if missing:
+            result["unavailableTools"] = missing
+        if tools.session_action(bool(denied), bool(missing), bool(assessment)) == "block":
+            result.update(ok=False, status="capability_blocked", error=self.blocked, structured=None)
 
     def require(self, name, base, daemon=False):
         from . import docker_relay, tools
+        if isinstance(name, str) and name in tools.SESSION_COMMANDS:
+            from . import tool_shims
+            wrapper = os.path.join(self.work, tool_shims.BIN_REL, name)
+            if os.path.isfile(wrapper) and os.access(wrapper, os.X_OK):
+                return
+            raise FileNotFoundError(f"Missing factory session command: {name}")
         if not isinstance(name, str) or not tools.installable(name):
             raise ValueError("Expected one executable name")
         if not tools.on_path(name):
             self._wait("tool", name, "Executable missing on the worker PATH.", base)
+        with self.lock:
+            self.missing.discard(name)
         if daemon and not docker_relay.host_status()[0]:
             self._wait("decision", "Docker daemon", "Restore Docker access for the worker. "
                        "The worker will check docker info again before continuing.", base)
@@ -184,14 +232,18 @@ class Readiness:
             if kind == "write" and decision == "grant":
                 return
             if decision == "grant" and kind == "tool":
-                with self.lock:
-                    permissions.install_granted(self.run)
+                permissions.install_granted(self.run, only=rid)
             if decision != "deny" and kind != "write" and (
                     tools.on_path(target) if kind == "tool" else docker_relay.host_status()[0]):
                 permissions.answer(self.run, rid, by="harness:runtime", note=f"{target} is available now")
                 return
             if decision:
-                self.blocked = f"{target}: " + ("permission denied" if decision == "deny" else "still unavailable on worker")
+                with self.lock:
+                    if kind == "tool" and decision == "grant":
+                        self.missing.add(target)
+                    else:
+                        reason = "permission denied" if decision == "deny" else "still unavailable on worker"
+                        self.denied = self.denied or f"{target}: {reason}"
                 raise PermissionError(self.blocked)
             self.closed.wait(2)
         raise RuntimeError("The session stopped waiting")

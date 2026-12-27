@@ -24,7 +24,10 @@ update must never break the actual task.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import os
 import threading
 import time
 from typing import Any
@@ -56,6 +59,10 @@ class ProgressReporter:
 
     def __init__(self, task: Any, heartbeat_s: float = 30.0) -> None:
         self._task = task
+        prior = getattr(task, "output_data", None) or {}
+        checkpoint = prior.get("agentCheckpoint") if prior.get("running") else None
+        self._checkpoint = dict(checkpoint) if isinstance(checkpoint, dict) else {}
+        self._legacy = prior.get("sessionId") if prior.get("running") and not checkpoint else None
         self._heartbeat_s = heartbeat_s
         self._lock = threading.Lock()          # guards _latest / _seq
         self._push_lock = threading.Lock()     # serializes HTTP pushes, orders them
@@ -77,6 +84,34 @@ class ProgressReporter:
                                         name="coding_agent-progress")
         self._thread.start()
         return self
+
+    def bind_session(self, worktree: str, tier: dict, role: str) -> str:
+        """Resume only a redelivery of this agent task, on its original backend and tree."""
+        scope = [self._task.workflow_instance_id, self._task.task_id, os.path.realpath(worktree), role,
+                 *(tier.get(k) for k in ("agent", "model", "endpoint", "host"))]
+        key = hashlib.sha256(json.dumps(scope, default=str).encode()).hexdigest()
+        # Before scoped checkpoints, a Claude heartbeat carried only the provider
+        # ID. Recover it only when that transcript belongs to this exact checkout.
+        if self._legacy and tier.get("agent") == "claude":
+            try:
+                from claude_agent_sdk import get_session_info
+                info = get_session_info(self._legacy, directory=worktree)
+                if info and info.cwd and os.path.realpath(info.cwd) == os.path.realpath(worktree):
+                    self._checkpoint = {"scope": key, "sessionId": self._legacy}
+            except (ImportError, OSError, ValueError):
+                log.warning("Cannot verify the legacy session for task %s", self._task.task_id)
+            self._legacy = None
+        with self._lock:
+            if self._checkpoint.get("scope") != key:
+                self._checkpoint = {"scope": key}
+            return self._checkpoint.get("sessionId", "")
+
+    def session_turn(self, output: dict[str, Any]) -> None:
+        """Stateless completions also have request IDs. Only an agent session can resume."""
+        if output.get("sessionId"):
+            with self._lock:
+                self._checkpoint["sessionId"] = output["sessionId"]
+        self.update(output)
 
     def update(self, output: dict[str, Any]) -> None:
         """Record the latest partial output and wake the pusher thread (per-turn
@@ -147,6 +182,8 @@ class ProgressReporter:
             with self._lock:
                 seq = self._seq
                 out = dict(self._latest)
+                if self._checkpoint.get("sessionId"):
+                    out["agentCheckpoint"] = dict(self._checkpoint)
                 reads = self._pending_reads.copy()
             if seq < self._pushed_seq:
                 return

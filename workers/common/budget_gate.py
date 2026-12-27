@@ -1,23 +1,4 @@
-"""Aggregate per-run spend gate (roadmap H5, Phase 0).
-
-The spend cap (`maxBudgetUsd`) is **per-agent**. A swarm multiplies agents by
-reviewers over days, so a run needs an **aggregate** ceiling it cannot exceed. This module:
-
-  * records each agent's real-cost spend as a lock-free, append-only fact on the shared
-    blackboard (per-author-unique keys — hundreds of concurrent writers, no lock,
-    no lost update), pricing it from token usage via ``common.cost``;
-  * folds those facts into a truthful run-level report (total, per-author, per-model, percent of
-    ceiling);
-  * decides ``ok | warn | halt`` purely from accumulated spend vs. the ceiling.
-
-**This is a spend limit, never a wall-clock deadline** (``AGENTS.md`` timeout policy — turn/dollar
-caps are agent limits, not execution deadlines). Nothing here aborts on elapsed time; the only cause
-of a ``halt`` is cumulative spend reaching the ceiling. It makes **no** up-front cost estimate
-(roadmap H5): the human approves an order-of-magnitude ceiling and the run proves or disproves it.
-
-Pure logic only, so it is unit-testable; the thin ``@worker_task`` wrapper lives in
-``campaign/tasks.py``.
-"""
+"""Run spend reporting and decisions. Live admission and settlement use common.run_budget."""
 
 from __future__ import annotations
 

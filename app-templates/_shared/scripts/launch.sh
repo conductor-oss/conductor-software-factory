@@ -28,6 +28,39 @@ launch_env() {
   export RUN_DIR="${RUN_DIR:-$LAUNCH_ROOT/.run}"
   export DATA_DIR="${DATA_DIR:-$RUN_DIR/data}"
   mkdir -p "$RUN_DIR" "$DATA_DIR"
+  # A second start (and stop) must use the actual ports of the first start.
+  if [ -f "$RUN_DIR/ports" ]; then
+    while IFS='=' read -r name value; do
+      if [[ $name =~ ^[A-Z_][A-Z0-9_]*_PORT$ && $value =~ ^[0-9]+$ ]]; then
+        [ -n "${!name:-}" ] || export "$name=$value"
+      fi
+    done < "$RUN_DIR/ports"
+  fi
+  if [ "${0##*/}" = start.sh ]; then
+    local picked
+    rm -f "$RUN_DIR/retry"
+    picked=$(python3 "$LAUNCH_ROOT/scripts/csf-port" defaults)
+    if [ -n "$picked" ]; then
+      printf '%s\n' "$picked" >> "$RUN_DIR/ports"
+      while IFS= read -r line; do export "$line"; done <<< "$picked"
+    fi
+    if [ -z "${CSF_LAUNCH_ID:-}" ]; then trap '_launch_retry "$?"' EXIT; fi
+  elif [ "${0##*/}" = stop.sh ]; then
+    rm -f "$RUN_DIR/ports"
+  fi
+}
+
+_launch_retry() {
+  local status=$1
+  [ "$status" -ne 0 ] && [ -s "$RUN_DIR/ports" ] || return "$status"
+  [ -f "$RUN_DIR/retry" ] && [ "${CSF_START_ATTEMPT:-1}" -lt 3 ] || return "$status"
+  rm -f "$RUN_DIR/retry"
+  while IFS='=' read -r name _; do
+    if [[ $name =~ ^[A-Z_][A-Z0-9_]*_PORT$ ]]; then unset "$name"; fi
+  done < "$RUN_DIR/ports"
+  "$LAUNCH_ROOT/stop.sh" || return "$status"
+  export CSF_START_ATTEMPT=$(( ${CSF_START_ATTEMPT:-1} + 1 ))
+  exec "$LAUNCH_ROOT/start.sh"
 }
 
 launch_help() {
@@ -45,8 +78,21 @@ launch_port() {
   local name="$1" default="$2" part="${3:-}" value
   value="${!name:-$default}"
   export "$name=$value"
-  if [ -n "$part" ] && launch_running "$part"; then return 0; fi   # it is this app's own part, already up
+  # Callers may omit PART. Only reuse a recorded URL when the original process
+  # generation still owns the socket and the service answers.
+  local record saved candidate
+  for record in "$RUN_DIR"/*.url; do
+    [ -s "$record" ] || continue
+    candidate="${record##*/}"; candidate="${candidate%.url}"
+    [ -z "$part" ] || [ "$candidate" = "$part" ] || continue
+    saved=$(cat "$record")
+    if [[ "$saved/" == *":$value/"* ]] && launch_running "$candidate" &&
+       _launch_owned "$saved" "$(cat "$RUN_DIR/$candidate.pid")" && _launch_answers "$saved"; then
+      return 0
+    fi
+  done
   if _launch_in_use "$value"; then
+    touch "$RUN_DIR/retry"
     echo "port $value ($name) is already in use; set $name to another port (./start.sh --help)" >&2
     return 1
   fi
@@ -55,14 +101,24 @@ launch_port() {
 launch_running() {
   local pid
   pid="$(cat "$RUN_DIR/$1.pid" 2>/dev/null)" || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+  [[ "$pid" =~ ^[1-9][0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
+    [ "$(ps -p "$pid" -o lstart=)" = "$(cat "$RUN_DIR/$1.birth" 2>/dev/null)" ]
 }
 
 _launch_answers() {
-  if command -v curl >/dev/null 2>&1; then curl -s -o /dev/null "$1"; return $?; fi
-  local hostport="${1#*://}"; hostport="${hostport%%/*}"
-  (exec 3<>"/dev/tcp/${hostport%:*}/${hostport##*:}") 2>/dev/null && { exec 3>&- 3<&-; return 0; }
-  return 1
+  local status
+  status=$(curl -s --max-time 2 --noproxy '*' -o /dev/null -w '%{http_code}' "$1") || return 1
+  [[ $status =~ ^[234][0-9][0-9]$ ]]
+}
+
+_launch_owned() {
+  local port="${1#*://}" pid="$2" owner found=1
+  port="${port%%/*}"; port="${port##*:}"
+  for owner in $(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null); do
+    [ "$(ps -p "$owner" -o pgid= | tr -d ' ')" = "$pid" ] || return 1
+    found=0
+  done
+  return "$found"
 }
 
 launch_part() {
@@ -77,8 +133,21 @@ launch_part() {
   local pid=$!
   set +m
   echo "$pid" > "$RUN_DIR/$part.pid"
+  ps -p "$pid" -o lstart= > "$RUN_DIR/$part.birth" || :
+  local deadline=$((SECONDS + 120)) progress=$((SECONDS + 10))
   # Wait while the part is alive: it is ready when the URL answers, and failed when it exits first.
-  until _launch_answers "$url"; do
+  until _launch_owned "$url" "$pid" && _launch_answers "$url"; do
+    if grep -Eiq 'EADDRINUSE|address already in use' "$RUN_DIR/$part.log" || (( SECONDS >= deadline )); then
+      echo "$part startup failed on $url" >&2
+      tail -n 10 "$RUN_DIR/$part.log" >&2
+      touch "$RUN_DIR/retry"
+      launch_stop "$part"
+      return 1
+    fi
+    if (( SECONDS >= progress )); then
+      echo "waiting for $part on $url, PID $pid, log bytes $(wc -c < "$RUN_DIR/$part.log")"
+      progress=$((SECONDS + 10))
+    fi
     if ! kill -0 "$pid" 2>/dev/null; then
       echo "$part did not start; the end of $RUN_DIR/$part.log:" >&2
       tail -n 40 "$RUN_DIR/$part.log" >&2
@@ -95,11 +164,15 @@ launch_stop() {
   local part pid
   for part in "$@"; do
     pid="$(cat "$RUN_DIR/$part.pid" 2>/dev/null)" || continue
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    if launch_running "$part"; then
       kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
-      while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+      local deadline=$((SECONDS + 10))
+      while launch_running "$part"; do
+        if (( SECONDS >= deadline )); then kill -KILL -- "-$pid" 2>/dev/null || :; break; fi
+        sleep 0.2
+      done
       echo "stopped $part"
     fi
-    rm -f "$RUN_DIR/$part.pid" "$RUN_DIR/$part.url"
+    rm -f "$RUN_DIR/$part.pid" "$RUN_DIR/$part.url" "$RUN_DIR/$part.birth"
   done
 }

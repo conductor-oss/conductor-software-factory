@@ -237,7 +237,7 @@ def command_receipts(on_command):
 
 
 def _config(*, worktree, model, effort, write, output_schema, conversation_id, resumed, granted_roots, web,
-            skill_dirs, budget_tokens, env, denials, sandboxed, response_only=False, planning=False, local=False, host=None,
+            skill_dirs, env, denials, sandboxed, response_only=False, planning=False, local=False, host=None,
             readiness=None, write_roots=None):
     from google.antigravity import BuiltinTools, CapabilitiesConfig, LocalAgentConfig, LocalOpenAIAgentConfig, types
     from google.antigravity.hooks import policy
@@ -277,7 +277,6 @@ def _config(*, worktree, model, effort, write, output_schema, conversation_id, r
         conversation_id=conversation_id,
         session_continuation_mode=(types.SessionContinuationMode.RESUME if resumed
                                    else types.SessionContinuationMode.CREATE_OR_RESUME),
-        budget_config=types.BudgetConfig(max_total_tokens=budget_tokens) if budget_tokens else None,
         env=env,
     )
     if local:
@@ -295,7 +294,7 @@ def _config(*, worktree, model, effort, write, output_schema, conversation_id, r
 async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None = None, write: bool = True,
                                 effort: str | None = None, output_schema: dict | None = None,
                                 resume_session_id: str | None = None, on_turn=None, extra_env: dict | None = None,
-                                max_budget_usd: float | None = None, granted_roots: list[str] | None = None,
+                                meter=None, granted_roots: list[str] | None = None,
                                 web: bool = False, skill_dirs: list[str] | None = None,
                                 response_only: bool = False, planning: bool = False, on_command=None, readiness=None, write_roots=None,
                                 endpoint: str | None = None, host: str | None = None) -> dict[str, Any]:
@@ -329,12 +328,6 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
     def cost() -> float:
         return price_usage(usage_total, model or "gemini-4-hydrogen")
 
-    # A ceiling the runtime enforces too: the most tokens the budget buys at the model's input rate (input is the
-    # cheaper side, so this never stops a session the harness's own check would let finish).
-    budget_tokens = None
-    if max_budget_usd:
-        per_token = price_usage({"input_tokens": 1_000_000}, model or "gemini-4-hydrogen") / 1_000_000
-        budget_tokens = max(int(max_budget_usd / per_token), 1) if per_token else None
     env = check_execution.inherited_environment({**(extra_env or {}), **(local_model.ANTIGRAVITY_ENV if local
                                                                           else backend_auth.extra("antigravity"))})
     over_budget = False
@@ -348,12 +341,13 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
         config = await asyncio.to_thread(
             lambda: _config(worktree=worktree, model=model, effort=effort, write=write, output_schema=output_schema,
                             conversation_id=session_id, resumed=bool(resume_session_id), granted_roots=granted_roots,
-                            web=web, skill_dirs=skill_dirs, budget_tokens=budget_tokens, env=env, denials=denials,
+                            web=web, skill_dirs=skill_dirs, env=env, denials=denials,
                             sandboxed=sandboxed, response_only=response_only, planning=planning, local=local, host=host,
                             readiness=readiness, write_roots=write_roots))
         if on_command or turn_history.recorder():
             config.hooks.extend(command_receipts(on_command))
         async with Agent(config) as agent:
+            turn_history.session_started(on_turn, session_id)
             started_at = time.monotonic()
             response = await agent.chat(prompt)
             async for call in response.tool_calls:
@@ -375,13 +369,13 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
                                  "tokenUsed": sum(usage_total.values()), "sessionId": session_id})
                     except Exception:  # noqa: BLE001 - progress never costs the session
                         pass
-                if max_budget_usd and getattr(response, "usage_metadata", None) is not None:
+                if getattr(response, "usage_metadata", None) is not None:
                     usage_total = _usage(response.usage_metadata)
-                    if cost() > max_budget_usd:
-                        over_budget = True
-                        await response.cancel()
-                        break
-            text = await response.text()
+                if meter and not await meter.observe(cost(), sum(usage_total.values())):
+                    over_budget = True
+                    await response.cancel()
+                    break
+            text = "" if over_budget else await response.text()
             if response.usage_metadata is not None:
                 usage_total = _usage(response.usage_metadata)
             stop = getattr(response, "stop_reason", None)
@@ -395,6 +389,9 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
                     # The tool is named: asked for "the schema", Qwen3.8 at vLLM reasoned that "no explicit schema
                     # was provided in this conversation" after writing its report as prose, and ended two of eleven
                     # sessions with no result although the work was done (2026-12-17).
+                    if meter and not await meter.observe(cost(), sum(usage_total.values())):
+                        return {**base, "ok": False, "status": "budget_pause", "tokens": sum(usage_total.values()),
+                                "cost_usd": cost(), "session_id": session_id}
                     again = await agent.chat("Call the `finish` tool now, with every required field of its schema "
                                              "filled from the work you did. Do not write the result as text.")
                     await again.text()
@@ -423,15 +420,14 @@ async def run_antigravity_agent(prompt: str, *, worktree: str, model: str | None
 
     quota = stop is not None and getattr(stop, "name", str(stop)).endswith("QUOTA_EXHAUSTED")
     budget_stop = stop is not None and "EXCEEDED" in getattr(stop, "name", str(stop))
-    over_budget = over_budget or budget_stop
-    ok = not over_budget and not quota and (structured is not None or not output_schema)
+    ok = not budget_stop and not over_budget and not quota and (structured is not None or not output_schema)
     lines, writes = reported(denials)
     return {
         **base,
         "denials": lines,
         "denied_writes": writes,
         "ok": ok,
-        "status": "error_max_budget_usd" if over_budget else "success" if ok else "antigravity_error",
+        "status": "budget_pause" if over_budget else "success" if ok else "antigravity_error",
         "result": (text or "").strip(),
         "structured": structured if isinstance(structured, dict) else None,
         "num_turns": max(len(turns), 1),

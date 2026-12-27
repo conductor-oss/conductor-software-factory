@@ -124,7 +124,7 @@
               "design": "none",
               "repair": true,
               "maxWidth": 2,
-              "ceilingUsd": "${work.output.remainingUsd}",
+              "ceilingUsd": "${workflow.input.ceilingUsd}",
               "branchName": "chore-team"
             }
           },
@@ -176,7 +176,7 @@
                     "modelPolicySha256": "${workflow.input.modelPolicySha256}",
                     "modelsConfig": "${workflow.input.modelsConfig}",
                     "modelOverrides": "${workflow.input.modelOverrides}",
-                    "remainingUsd": "${work.output.specialistUsd}",
+                    "remainingUsd": "${workflow.input.ceilingUsd}",
                     "assignment": "${work.output.assignment1}"
                   }
                 }
@@ -200,7 +200,7 @@
                     "modelPolicySha256": "${workflow.input.modelPolicySha256}",
                     "modelsConfig": "${workflow.input.modelsConfig}",
                     "modelOverrides": "${workflow.input.modelOverrides}",
-                    "remainingUsd": "${work.output.specialistUsd}",
+                    "remainingUsd": "${workflow.input.ceilingUsd}",
                     "assignment": "${work.output.assignment2}"
                   }
                 }

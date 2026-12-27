@@ -7,7 +7,7 @@ changes the code under test and starts no fix run.
 It works the way the build swarm does. A lead reads the code and writes a RISK MAP (where bugs hide in this
 code), and the work is posted on the team board as CHARTERS: each a hypothesis of how the code breaks, worked
 by a tester and then attacked by a challenger, in rounds the lead reviews. A charter is a swarm item with
-``flow: "qa"``, so the swarm's dispatch, item workflow, board, model ladder and spend caps carry it unchanged;
+``flow: "qa"``, so the swarm's dispatch, item workflow, board, model ladder and run budget carry it unchanged;
 this module holds only what a QA run decides differently:
 
 * which suites run (``choose_suites``) and which charters a round has (``charters``, ``next_charters``): one
@@ -74,13 +74,6 @@ MAX_TESTS_PER_CHARTER = 12
 PERF_RUNS, PERF_REGRESSION = 3, 0.25
 SOAK_DEFAULT_S, LOAD_DEFAULT_S, TRIAL_S = 180, 30, 30
 TOP_RUNG = 99  # clipped to the ladder's top by swarm_item_prep
-# What one session of a charter needs to do real work. Measured: on a small service testers and challengers ran
-# $0.9 to $1.5 and hit caps of $1.3; on a full web app with a database (QA run R051) five of six testers ran
-# out of $2.04 before their report, and the sessions that finished cost $1.1 to $3.2. A round takes on only as
-# many charters as its budget pays for at this much a session, two sessions a charter; the rest wait for a
-# later round.
-MIN_SESSION_USD = 3.0
-
 # What each suite is for, as its routine charter says it.
 SUITE_TEXT = {
     "functional": ("Functional tests against the stated behaviour: one test per requirement or spec scenario, at "
@@ -402,27 +395,6 @@ def charters(plan: dict, suites: list[str], *, target_url: str = "", kept: int =
             add(risk_charter(risk), "untried-risk")
     return out
 
-
-def round_budget(ceiling: float, spent: float, rounds_left: int) -> float:
-    """What the round that starts now may spend: an even share of what is left of the ceiling over the rounds
-    still to come, so the last round is not left with nothing. (The build swarm's rule gives each session a
-    share of everything that is left, which a QA run of three rounds spent in its first.)"""
-    return max(float(ceiling or 0) - float(spent or 0), 0.0) / max(int(rounds_left or 1), 1)
-
-
-def fit(items: list[dict], budget: float) -> tuple[list[dict], list[dict]]:
-    """``(now, later)``: the charters a round's budget pays for, and the ones that wait: the routine suite
-    charters first, in the order of the suites, then the highest risks. At least one runs. With no ceiling (0)
-    everything runs. (Six suite charters used to run whatever the budget: on a $24 round that left each session
-    $2, and five of six testers ran out before reporting.)"""
-    if not budget or budget <= 0:
-        return list(items), []
-    room = max(int(budget // (2 * MIN_SESSION_USD)), 1)
-    order = {"high": 0, "medium": 1, "low": 2}
-    ranked = sorted(range(len(items)), key=lambda n: (0 if items[n].get("from") == "suite" else 1,
-                                                      order.get(str(items[n].get("risk")), 1), n))
-    keep = set(ranked[:room])
-    return [it for n, it in enumerate(items) if n in keep], [it for n, it in enumerate(items) if n not in keep]
 
 
 def next_charters(review: dict, *, risks: list[dict], tried: list[dict], findings: list[dict], intermittent: list[dict],

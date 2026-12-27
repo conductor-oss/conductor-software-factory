@@ -44,17 +44,18 @@ def test_someone_installing_the_tool_answers_the_request_by_itself(board, monkey
     assert permissions.pending("r1") == []
 
 
-def test_install_it_for_me_installs_it_on_the_runs_worker_once_and_tells_the_agents(board, monkeypatch):
+def test_a_grant_records_one_install_on_the_worker_while_the_executable_is_available(board, monkeypatch):
     from common import team_board
-    monkeypatch.setattr(tools, "on_path", lambda t: "")
     calls = []
+    monkeypatch.setattr(tools, "on_path", lambda t: "/bin/rg" if t in calls else "")
     monkeypatch.setattr(tools, "install", lambda t: calls.append(t) or (True, f"installed {t} with `install ripgrep`"))
     req = permissions.submit("r1", 3, [{"kind": "tool", "target": "rg", "why": "x"}], workdir=".", repo_key="k")["pending"][0]
     permissions.decide("r1", req["id"], "grant", by="human:a@b")
     assert permissions.install_granted("r1")[0]["installed"] is True and calls == ["rg"]
     assert permissions.install_granted("r1") == [] and calls == ["rg"]              # once
-    lessons = [f["data"]["text"] for f in bb.read_facts("r1", kind=team_board.LESSON_KIND)]
-    assert any("`rg` is installed on this host now" in t for t in lessons)
+    events = [f["data"] for f in bb.read_facts("r1", kind=permissions.INSTALL_KIND)]
+    assert [(e["tool"], e["installed"]) for e in events] == [("rg", True)]
+    assert not bb.read_facts("r1", kind=team_board.LESSON_KIND)
 
 
 def test_with_auto_install_a_missing_tool_is_installed_at_once_and_nothing_waits(board, monkeypatch):

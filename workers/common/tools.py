@@ -18,6 +18,8 @@ import shutil
 
 # The Homebrew formula for a command whose formula has another name; any other command is its own formula.
 FORMULAS = {
+    "cargo": "rust", "mix": "elixir", "mvn": "maven", "python3": "python",
+    "mksquashfs": "squashfs", "unsquashfs": "squashfs", "sqfstar": "squashfs", "sqfscat": "squashfs",
     "rg": "ripgrep", "ag": "the_silver_searcher", "fd": "fd", "http": "httpie", "psql": "libpq", "pg_dump": "libpq",
     "convert": "imagemagick", "magick": "imagemagick", "gsed": "gnu-sed", "gawk": "gawk", "gtar": "gnu-tar",
     "rsvg-convert": "librsvg", "dot": "graphviz", "protoc": "protobuf", "kubectl": "kubernetes-cli",
@@ -41,8 +43,13 @@ RESTRICTED = re.compile(r"\bsandbox(?:ed)?\b|operation not permitted|permission 
                         r"shmget|mach_port|\b(?:eperm|eacces)\b", re.I)
 
 
+# Session relays are supplied by the harness. A package manager must never
+# satisfy a request for one of these names, including a legacy or auto grant.
+SESSION_COMMANDS = {"require-tool", "with-docker", "with-network"}
+
+
 def installable(command: str, why: str = "") -> bool:
-    return bool(COMMAND.fullmatch(command) and not RESTRICTED.search(why))
+    return bool(COMMAND.fullmatch(command) and command not in SESSION_COMMANDS and not RESTRICTED.search(why))
 
 
 def requested_command(kind: str, target: str, why: str) -> str:
@@ -78,6 +85,24 @@ def on_path(tool: str) -> str:
     return shutil.which(tool, path=_path()) or "" if tool else ""
 
 
+def provision_action(authorized: bool, present: bool, failed_here: bool) -> str:
+    """A prior failure suppresses duplicate installs only for this host and provider."""
+    if not authorized:
+        return "refuse"
+    if present:
+        return "ready"
+    return "blocked" if failed_here else "install"
+
+
+def session_action(denied: bool, missing: bool, assessment: bool) -> str:
+    """A review of red checks can report findings. Only measurement can turn them green."""
+    if denied:
+        return "block"
+    if missing:
+        return "report" if assessment else "block"
+    return "preserve"
+
+
 def install_command(tool: str) -> list[str] | None:
     """How this host installs ``tool``: Homebrew where it is (macOS, Linuxbrew); None when no installer is known."""
     if not installable(tool):
@@ -89,11 +114,12 @@ def install_command(tool: str) -> list[str] | None:
     return [brew, "install", formula]
 
 
-def install(tool: str, *, runner=None) -> tuple[bool, str]:
+def install(tool: str, *, runner=None, ready=None) -> tuple[bool, str]:
     """Install ``tool`` on this host and check it is on the PATH now: (installed, what happened)."""
     if not installable(tool):
         return False, "expected one executable name"
-    if on_path(tool):
+    available = ready or (lambda: bool(on_path(tool)))
+    if available():
         return True, f"{tool} is on this host already: {on_path(tool)}"
     cmd = install_command(tool)
     if not cmd:
@@ -101,10 +127,15 @@ def install(tool: str, *, runner=None) -> tuple[bool, str]:
     if runner is None:
         from common import exec as ex
         runner = ex.run
-    res = runner(cmd, check=False)
+    try:
+        res = runner(cmd, check=False)
+    except OSError as exc:
+        return False, f"could not start installer for {tool}: {exc.strerror}"
     where = on_path(tool)
-    if res.code == 0 and where:
+    if res.code == 0 and available():
         return True, f"installed {tool} with `{' '.join(cmd[1:])}`: {where}"
+    if ready and res.code == 0:
+        return False, f"The installer finished but the required {tool} probe still fails."
     tail = (res.stderr or res.stdout or "").strip()[-400:]
     return False, f"`{' '.join(cmd[1:])}` " + (f"exited {res.code}" if res.code else f"ran but {tool} is not on the PATH") \
         + (f": {tail}" if tail else "")

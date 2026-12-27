@@ -256,26 +256,11 @@ def test_the_items_loop_runs_its_own_checks_between_the_build_and_the_review():
 
 
 # ─────────────────────────────── what a round's budget reserves ───────────────────────────────
-def test_a_reviewer_is_reserved_a_reviews_floor_not_its_implementers(tmp_path, monkeypatch):
-    """Run R134's round 1 reserved each reviewer its implementer's floor: about $47 for 15 items that spent
-    $18.66, and console-migrate and console-gitlab were left out for budget with $28 of its $60 unspent (2026-12-04)."""
-    monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
-    from common import blackboard as bb, budget_gate
-    assert st._review_floor("run-r") == st.REVIEW_FLOOR_USD == 1.0          # no review has run yet
-    for n, usd in enumerate((0.4, 0.5, 0.9)):
-        bb.post_fact("run-r", f"review:item-{n}", budget_gate.SPEND_KIND, {"usd": usd})
-    bb.post_fact("run-r", "agent:item-0", budget_gate.SPEND_KIND, {"usd": 9.0})   # an implementer's cost is not a review's
-    assert st._review_floor("run-r") == 1.0                                 # 2 x the median $0.50
-    bb.post_fact("run-r", "review:item-3", budget_gate.SPEND_KIND, {"usd": 1.2})
-    bb.post_fact("run-r", "review:item-4", budget_gate.SPEND_KIND, {"usd": 1.4})
-    assert st._review_floor("run-r") == 1.8                                 # 2 x the median $0.90
-    # The round: $10.40 of room, items on rung 1 ($1.60 an implementer, $1.00 a review): four start, at $2.60 each.
-    # Reserving each reviewer the implementer's $1.60 started three.
-    monkeypatch.setattr(st, "_room", lambda run, rnd, ceiling: 10.4)
-    monkeypatch.setattr(st, "_session_floor", lambda run, it: 1.6)
-    monkeypatch.setattr(st, "_review_floor", lambda run: 1.0)
-    start, wait, room = st._affordable("run-r", 1, 60, [{"id": f"i{n}"} for n in range(5)])
-    assert [x["id"] for x in start] == ["i0", "i1", "i2", "i3"] and [x["id"] for x in wait] == ["i4"] and abs(room) < 1e-9
+def test_finished_review_costs_do_not_create_a_floor_for_the_next_review():
+    from common import run_budget, budget_gate
+    run = "review-history"
+    budget_gate.record_spend(run, "review:first", usd=9.99)
+    assert run_budget.check(run, 10)["state"] == "go"
 
 
 def test_an_item_left_out_for_budget_says_so_on_the_rounds_graph():

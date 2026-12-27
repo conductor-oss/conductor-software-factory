@@ -131,9 +131,10 @@ def post_item(correlation_id: str, author: str, item: dict, *, backend=None) -> 
 
 def set_state(correlation_id: str, author: str, item_id: str, state: str, *,
               reason: str = "", attempt: int | None = None, assignee: str = "",
-              backend=None) -> str:
+              waiting_for: str = "", backend=None) -> str:
     """Append a state transition for one item. The current board is the latest transition per item."""
     data = {"item": str(item_id), "state": str(state), "by": str(author), "reason": str(reason)}
+    data["waitingFor"] = waiting_for
     if attempt is not None:
         data["attempt"] = int(attempt)
     if assignee:
@@ -311,6 +312,7 @@ def _fold(item_facts: list[dict], state_facts: list[dict]) -> dict:
             cur["attempt"] = int(data["attempt"])
         if data.get("assignee"):
             cur["assignee"] = _str(data.get("assignee"))
+        cur["waitingFor"] = _str(data.get("waitingFor"))
         cur["reason"] = _str(data.get("reason"))
         cur["by"] = _str(data.get("by"))  # who moved it last: a person's reopen is work to do (reopened_by_people)
     return items

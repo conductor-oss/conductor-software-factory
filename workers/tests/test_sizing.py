@@ -401,23 +401,21 @@ def test_the_plan_is_given_the_rules_of_the_judged_stacks_and_spec_and_the_skill
     assert "- `web`" in out["stacksGuide"] and sorted(out["skills"]["*"]) == ["frontend-design", "go-tools"]
 
 
-def test_a_plan_the_ceiling_will_not_cover_is_told_to_the_people_watching_and_nothing_waits(tmp_path, fake_task_input):
-    """Run R020 asked for money at minute 50 and waited 263 minutes; the estimate now shows at the start."""
+def test_a_plan_with_a_positive_balance_does_not_request_money_based_on_session_estimates(tmp_path, fake_task_input):
     from common import blackboard as bb, team_board
     work = tmp_path / "clone"
     (work / ".cc").mkdir(parents=True)
     out = st.swarm_authoring(fake_task_input(workdir=str(work), plan={"structured": _plan(6)}, runId="run-short",
                                              ceilingUsd=2)).output_data
-    assert out["estimateUsd"] > 2
+    assert "estimateUsd" not in out
     notes = [f["data"] for f in bb.read_facts("run-short", kind=team_board.EXCEPTION_KIND)]
-    assert notes and "Raise the ceiling now" in notes[-1]["detail"]
+    assert not notes
     roomy = st.swarm_authoring(fake_task_input(workdir=str(work), plan={"structured": _plan(1)}, runId="run-roomy",
                                                ceilingUsd=500)).output_data
-    assert roomy["estimateUsd"] > 0 and not bb.read_facts("run-roomy", kind=team_board.EXCEPTION_KIND)
+    assert "estimateUsd" not in roomy and not bb.read_facts("run-roomy", kind=team_board.EXCEPTION_KIND)
 
 
-def test_a_first_attempt_reserves_its_agents_session_only_and_a_rework_its_reviewers_too():
-    """Reserving a review for every item asked run R020's person for money at $0.28 of $15."""
-    one = st._session_need("", {"id": "a"})
-    assert st._session_need("", {"id": "a", "attempt": 2}) > one
-    assert st._session_need("", {"id": "a", "flow": "qa"}) > 0
+def test_rework_and_initial_attempts_share_one_spending_rule():
+    from common import run_budget
+    assert run_budget.decision(.99, 1) == "go"
+    assert run_budget.decision(1, 1) == "wait"

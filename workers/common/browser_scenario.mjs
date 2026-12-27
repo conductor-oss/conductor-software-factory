@@ -23,9 +23,9 @@
 //   and sets exit code 1; the body may also set process.exitCode itself.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { waitForApp } from './readiness.mjs';
+import { waitForApp, launch, dispose } from './readiness.mjs';
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE + '/index.mjs');
 
@@ -33,26 +33,11 @@ function startApp(start, env) {
   const log = [];
   const child = spawn(start[0], start.slice(1), {
     cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...(env || {}) },
+    env: { ...process.env, PORT: undefined, ...(env || {}) },
   });
   for (const s of [child.stdout, child.stderr]) s.on('data', c => { log.push(String(c)); if (log.length > 400) log.shift(); });
   child.on('error', error => { child.spawnError = error; });
   return { child, tail: () => log.join('').slice(-1500) };
-}
-
-function stopApp(app) {
-  if (!app) return;
-  try { process.kill(-app.child.pid, 'SIGTERM'); } catch {}
-  app.child.stdout?.destroy(); app.child.stderr?.destroy(); app.child.unref();
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); });
-  });
 }
 
 // A text box can fit the rectangle but cross a curved outline (R095). Look at
@@ -163,13 +148,16 @@ async function captureView(page, label) {
 }
 
 export async function scenario(body, { viewport, context: contextOptions, setup, start, env, url, ports } = {}) {
-  let browser, app;
+  let browser, app, state;
   try {
-    const given = {};
-    for (const name of ports || []) given[name] = String(await freePort());
-    if (url) url = url.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => given[name] ?? m);
-    if (start) app = startApp(start, { ...(env || {}), ...given });
-    if (url) await waitForApp(url, app?.child, () => app?.tail() || '', fetch);
+    if (start) {
+      state = await launch({ start, env, url, ports }, process.cwd(), {}, false, async attempt => {
+        app = startApp(attempt.cfg.start.map(attempt.fill), attempt.env);
+        url = attempt.url;
+        if (url) await waitForApp(url, app.child, app.tail, fetch, attempt);
+      }, attempt => dispose(attempt, app?.child));
+    } else if (url) await waitForApp(url, null, () => '', fetch);
+    const given = state?.ports || {};
     browser = await chromium.connect(process.env.PLAYWRIGHT_WS_ENDPOINT);
     // `context`: Playwright's context options, e.g. { geolocation: { latitude, longitude }, permissions: ['geolocation'],
     // timezoneId, colorScheme, locale }. Granting them here is what a real browser does; a script that replaced
@@ -194,6 +182,6 @@ export async function scenario(body, { viewport, context: contextOptions, setup,
     process.exitCode = 1;
   } finally {
     if (browser) await browser.close().catch(() => {});
-    stopApp(app);
+    dispose(state, app?.child);
   }
 }

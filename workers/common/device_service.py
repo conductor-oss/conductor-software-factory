@@ -42,7 +42,6 @@ import re
 import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -52,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from common import csf_home
+from common import csf_home, csf_port
 
 HOME = os.environ.get("CONDUCTOR_DEVICE_HOME") or csf_home.cache("devices")
 STATE = os.path.join(HOME, "server.json")
@@ -115,12 +114,7 @@ def _alive(state: dict) -> bool:
     pid, port = int(state.get("pid") or 0), int(state.get("port") or 0)
     if not pid or not port:
         return False
-    try:
-        os.kill(pid, 0)
-        with socket.create_connection(("127.0.0.1", port)):  # loopback: answered at once, no wait needed
-            return True
-    except OSError:
-        return False
+    return pid in csf_port.listeners(port) and csf_port.connected(port)
 
 
 def signature(env: dict | None = None) -> str:
@@ -147,7 +141,7 @@ def ensure(tree: str, packs: list[str]) -> dict:
             # A service started from older code or other settings is replaced, never stopped: it finishes the jobs
             # it holds and then exits by itself (serve), so no run's device job is cut short.
             if not _alive(state) or state.get("signature") != signature():
-                state = _start()
+                state = csf_port.infrastructure("device_service", _start)
         _install_client(tree)
     except OSError:
         return {}
@@ -175,20 +169,11 @@ def _start() -> dict:
     pid = check_execution.start_detached([sys.executable, os.path.abspath(__file__), "serve", token, signature()],
                                          os.path.join(HOME, "server.log"),
                                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    while _pid_alive(pid):
+    for _ in csf_port.startup_ticks("device service", pid):
         state = _read_state()
         if state.get("pid") == pid and _alive(state):
             return state
-        time.sleep(0.2)
     return {}
-
-
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
 
 
 # ---------------------------------------------------------------- the service: one fixed job per request
@@ -417,15 +402,7 @@ def _ios(tree: str, args: list[str], env: dict) -> tuple[int, str, str]:
 
 
 def _free_emulator_port() -> int:
-    for port in range(5554, 5682, 2):  # an emulator takes a console port and the next one
-        try:
-            for p in (port, port + 1):
-                with socket.socket() as s:
-                    s.bind(("127.0.0.1", p))
-            return port
-        except OSError:
-            continue
-    raise RuntimeError("no free emulator port")
+    return int(csf_port.allocate(["CONSOLE"], secrets.token_hex(16), pairs=True)["CONSOLE"])
 
 
 def _emulators_state() -> list[dict]:
@@ -454,14 +431,15 @@ def _new_emulator(avd: str) -> dict:
     with _POOL_LOCK:
         _save_emulators([e for e in _emulators_state() if e.get("pid") != emu.pid]
                         + [{"serial": serial, "pid": emu.pid, "owner": os.getpid()}])
-    _cmd(["adb", "-s", serial, "wait-for-device"])
-    _clear_forwards(serial)  # left by an earlier emulator on the same port
-    while _cmd(["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"]).stdout.strip() != "1":
-        if emu.poll() is not None:
-            _drop_emulator(entry)
-            raise DeviceUnavailable(f"the emulator for {avd} exited (code {emu.returncode}) before it booted")
-        time.sleep(1)
-    return entry
+    try:
+        for _ in csf_port.startup_ticks(serial, emu.pid):
+            if csf_port.command(["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"]) == "1":
+                _clear_forwards(serial)
+                return entry
+        raise DeviceUnavailable(f"{serial} exited before booting ({emu.poll()})")
+    except BaseException:
+        _drop_emulator(entry)
+        raise
 
 
 def _clear_forwards(serial: str) -> None:
@@ -520,7 +498,7 @@ def _android_emulator(args: list[str]):
         raise DeviceUnavailable("this host has no Android virtual device (create one with avdmanager)")
     key = ("android", avd)
     with _SLOTS["android"]:
-        entry = _take(key, _emulator_up) or _new_emulator(avd)
+        entry = _take(key, _emulator_up) or csf_port.infrastructure("Android emulator", lambda: _new_emulator(avd))
         try:
             yield entry["id"]
         finally:

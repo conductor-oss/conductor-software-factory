@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from pathlib import Path
 import shlex
 
@@ -12,8 +11,7 @@ from common import retrospective, blackboard, turn_history
 from common import check_execution, chores, cost, git, links, skills, task_watch
 from common.model_policy import select_role_tier
 from common.coding_agent import run_coding_agent
-from common.exec import record_command_success
-from common.feedback import FeedbackWatcher
+from common.feedback import CommandFeedback
 from common.progress import ProgressReporter
 from common.results import cap, fail, ok
 from common.tool_policy import DEFAULT_ALLOWED_TOOLS, DEFAULT_DISALLOWED_TOOLS
@@ -83,28 +81,9 @@ def change_context(description, repo, base):
             + UNTRUSTED + "\n" + evidence)
 
 
-class ChoreFeedback(FeedbackWatcher):
-    """Receipts come from completed SDK tool calls, independently of the final report."""
-
+class ChoreFeedback(CommandFeedback):
     def __init__(self, run, work):
         super().__init__(run, "chore", worktree=work, run_id=run)
-        self.commands = set()
-
-    def record_completed_command(self, command):
-        command = command.strip()
-        self.commands.add(command)
-        # A successful "cd <this worktree> && command" also proves the exact
-        # command the report lists. Never strip a directory change to another tree.
-        prefix, sep, invocation = command.partition(" && ")
-        root = os.path.realpath(self.worktree)
-        if sep and prefix in {f"cd {shlex.quote(root)}", f'cd "{root}"'} and invocation.strip():
-            self.commands.add(invocation.strip())
-
-    def record_command(self, tool_input, result):
-        if isinstance(result, dict) and not (result.get("interrupted") or result.get("backgroundTaskId")
-                                             or result.get("is_error") or result.get("exitCode", result.get("exit_code", 0)) != 0
-                                             or tool_input.get("run_in_background")):
-            record_command_success(self.record_completed_command, str(tool_input.get("command") or ""), result.get("stdout"))
 
 
 def learning_context(repo, work, task, role):
@@ -155,19 +134,21 @@ def progress_line(snapshot: dict) -> str:
     return f"agent session, turn {snapshot.get('numTurns') or len(turns)}" + (f": {last[:200]}" if last else "")
 
 
-async def agent(prompt, work, run, tools, *, inputs, role, budget=50.0, reporter=None, **kwargs):
+async def agent(prompt, work, run, tools, *, inputs, role, reporter=None, **kwargs):
     # Every turn reaches the step's task output as it happens (turns, the last command, tokens) and the console's
     # Activity tab, which reads them. Without it chore R087's lead ran 257 steps over 20 minutes (a release
     # build, four reports, three startup benchmarks) as one IN_PROGRESS task with empty output (2026-12-13).
     if reporter is not None:
         kwargs["permission_ended"] = reporter.ended
-        kwargs["on_turn"] = lambda snap: reporter.update({**snap, "progress": progress_line(snap)})
+        kwargs["on_turn"] = lambda snap: reporter.session_turn({**snap, "progress": progress_line(snap)})
     watcher = ChoreFeedback(run, work)
     allowed = [t for t in tools if t != "Bash"]
     if "Bash" in tools:
         allowed.extend(t for t in DEFAULT_ALLOWED_TOOLS if t.startswith("Bash("))
-    tier, policy = select_role_tier({**inputs, "maxBudgetUsd": budget},
+    tier, policy = select_role_tier(inputs,
                                     role=role, worktree=work)
+    if reporter is not None and (session := await asyncio.to_thread(reporter.bind_session, work, tier, role)):
+        kwargs["resume_session_id"] = session
     selection = inputs.get("skills", "none") if role == "code" else "none"
     found = None
     if selection and selection != "none":
@@ -187,10 +168,10 @@ async def agent(prompt, work, run, tools, *, inputs, role, budget=50.0, reporter
             backend=tier["agent"], model=tier["model"] or None, endpoint=tier.get("endpoint") or None,
             host=tier.get("host") or None,
             effort=tier.get("effort"),
-            max_budget_usd=tier["maxBudgetUsd"],
+            spend_author="chore:" + role,
             skills=selection, skills_found=found, skill_role=role, setting_sources=[], feedback=watcher, sandbox_enabled=True, **kwargs)
-    if response.get("status") == "error_max_budget_usd":
-        raise SpendExhausted("The agent exhausted its spending budget before finishing the assignment.")
+    if response.get("status") == "budget_denied":
+        raise SpendExhausted("Further run spending was declined.")
     if not response.get("ok"):
         raise ValueError(response.get("error") or response.get("status") or "Agent session failed.")
     if response.get("skillsUnapplied"):
@@ -247,7 +228,7 @@ async def _chore_prepare(task, reporter):
             reporter.update({"status": "IN_PROGRESS", "progress": "choosing the tool for the request"})
             result = await agent(prompt + context + "\n" + advice["text"], target["workdir"], run, [], inputs=values, role="plan", output_schema=schema,
                                  reporter=reporter,
-                                 include_file_tree=False, include_repo_guide=False, budget=ceiling)
+                                 include_file_tree=False, include_repo_guide=False)
             router_cost = result.get("cost_usd") or 0
             retrospective.note_use(run, role="lead", agent="chore-router", given=advice["given"]["ids"], structured=result["structured"])
             return result["structured"]
@@ -314,8 +295,6 @@ async def _chore_run(task, reporter):
             session_tools = read + (["Edit", "Write", "Bash"] if plan["writes"] else
                                     ["Bash"] if requires_execution or plan["category"] in {"Run tests", "Build and package", "Check code",
                                                                     "Inspect dependencies", "Maintain CI"} else [])
-            if remaining <= 0:
-                raise SpendExhausted("Chore spend ceiling reached before work could start.")
             expected = None
             if not specialist and chores.requests_all_examples(plan):
                 expected = await asyncio.to_thread(chores.documented_examples, work, i["base"])
@@ -355,11 +334,13 @@ async def _chore_run(task, reporter):
                 "Leave version control and publication to the factory.\n" + instruction +
                 "\nOriginal request:\n" + plan["description"] + "\nYour assignment:\n" + request + plan.get("previousChore", "") + plan.get("changeContext", "") + "\n" + advice["text"] +
                 ("\nRun these documented examples individually and report each output:\n" + "\n".join(expected) if expected else ""),
-                work, task.workflow_instance_id, session_tools, budget=remaining,
+                work, task.workflow_instance_id, session_tools,
                 inputs=i, role="code", output_schema=report_schema(allows_team), reporter=reporter)
             retrospective.note_use(task.workflow_instance_id, role="implementer", agent="chore", given=advice["given"]["ids"],
                                    structured=response["structured"])
-            remaining -= response.get("cost_usd") or 0
+            from common import run_budget, budget_gate, permissions
+            owner, base = run_budget.account(task.workflow_instance_id)
+            remaining = permissions.ceiling(owner, base) - budget_gate.read_spend(owner)["usd"]
             outcome = agent_outcome(response, requires_execution)
             # R168 delegated a finished review's recommendations, then failed
             # when a specialist echoed its assignment. Only unfinished leads can split.
@@ -383,18 +364,15 @@ async def _chore_run(task, reporter):
                    "commit": head, "originalHead": i["base"], "repoPath": work} if changed else {}
         route = "local"
         if assignments:
-            if remaining <= 0:
-                outcome.update(outcome="Chore incomplete", summary="Spend ceiling reached before delegation.\n\n" + outcome["summary"])
-            else:
-                route = "swarm" if plan["writes"] else "investigate"
-                outcome = {"outcome": "Delegated", "summary": response["structured"]["report"]}
-                blackboard.post_fact(task.workflow_instance_id, "chore-lead", "chore_delegation",
-                                     {"route": route, "assignments": assignments, "head": head})
+            route = "swarm" if plan["writes"] else "investigate"
+            outcome = {"outcome": "Delegated", "summary": response["structured"]["report"]}
+            blackboard.post_fact(task.workflow_instance_id, "chore-lead", "chore_delegation",
+                                 {"route": route, "assignments": assignments, "head": head})
         handover = (plan["description"] + "\n" + instruction + plan.get("previousChore", "") + plan.get("changeContext", "") + "\nLead findings:\n" + outcome["summary"]
                     + "\nRemaining assignments and checks:\n" + "\n".join(assignments)) if assignments else ""
         return ok(task, {**outcome, "route": route, "assignment1": assignments[0] if assignments else "",
                          "assignment2": assignments[1] if assignments else "", "handover": handover,
-                         "remainingUsd": remaining, "specialistUsd": remaining / 2, "head": head, "changed": changed, "sourceHandoff": handoff,
+                         "remainingUsd": remaining, "specialistUsd": remaining, "head": head, "changed": changed, "sourceHandoff": handoff,
                          "agents": int(plan["routed"]) + int(not command)}, [outcome["outcome"]])
     except SpendExhausted as exc:
         return ok(task, {"route": "local", "outcome": "Chore incomplete", "summary": str(exc),

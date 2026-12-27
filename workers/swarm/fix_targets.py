@@ -182,10 +182,57 @@ def for_items(work: str, items: list[dict], run: str = "") -> list[dict]:
     return list(result.values())
 
 
+def _roadmap_build(run: str, work: str) -> bool:
+    """An older console inherited repair=True from a product review it continued.
+
+    Require the original committed roadmap and an exact match of the entire generated
+    request. A PR, CI failure, arbitrary prompt or unavailable history stays targeted.
+    """
+    from common import conductor_config, git, product
+    if not re.fullmatch(r"[a-fA-F0-9-]{36}", run):
+        return False
+    try:
+        workflow = conductor_config.api("GET", f"/workflow/{run}?includeTasks=false")
+        inputs = workflow.get("input") or {}
+        prior = inputs.get("continueFrom") or ""
+        if (workflow.get("workflowName") != "swarm" or inputs.get("repair") is not True
+                or not re.fullmatch(r"[a-fA-F0-9-]{36}", prior)
+                or int(inputs.get("ciRound") or 0) or any(inputs.get(k) for k in
+                    ("ciFailed", "link", "pr", "pullRequest", "startFrom", "mergeBranch"))):
+            return False
+        source = conductor_config.api("GET", f"/workflow/{prior}?includeTasks=false")
+        if source.get("workflowName") != "product" or not (source.get("input") or {}).get("review"):
+            return False
+        handoff = (source.get("output") or {}).get("sourceHandoff") or {}
+        commit = handoff.get("commit") or ""
+        if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+            return False
+        roadmap = git.git(work, "show", f"{commit}:{product.ROADMAP}", check=False)
+        if roadmap.code or not roadmap.stdout:
+            return False
+        steps = [("## " + part).strip() for part in roadmap.stdout.split("\n## ")[1:]]
+        return any(inputs.get("description") == product.build_request(steps, n, True)
+                   for n in range(1, len(steps)))
+    except (OSError, AttributeError, ValueError, TypeError):
+        return False
+
+
 def round_targets(run: str, work: str) -> list[dict] | None:
     from swarm import tasks
     from common import blackboard
-    repair = (Path(work) / REPAIR_MARKER).is_file()
+    marker = Path(work) / REPAIR_MARKER
+    repair = marker.is_file()
+    if repair and run:
+        from common import measure_plan
+        previous = measure_plan.last_measurement(work).get("results") or []
+        if any(r.get("command") == UNRESOLVED for r in previous) and _roadmap_build(run, work):
+            try:
+                marker.replace(marker.with_name("superseded-roadmap-marker"))
+            except FileNotFoundError:
+                pass  # A concurrent retry already restored the build scope.
+            blackboard.post_fact(run, "harness", "verification_scope",
+                                 {"mode": "build", "reason": "Matched the original product roadmap handoff"})
+            repair = False
     if not run:
         return for_items(work, []) if repair else None
     facts = blackboard.read_facts(run, kind=tasks.ROUND_KIND)

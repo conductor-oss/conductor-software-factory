@@ -93,12 +93,10 @@ if (mode === 'qa') {
                 assert qa_run.shared_app(str(work), config) == (url, "")
             assert bool(url) == expect and (not url or qa_run._answers(url))
         finally:
-            state = work / qa_run.SHARED_FILE
             pidfile = service / "service.pid"
-            if pidfile.exists():
-                qa_run.stop_group(int(pidfile.read_text()))
-                pidfile.unlink()
+            pidfile.unlink(missing_ok=True)
+            state = work / qa_run.SHARED_FILE
             if state.exists():
-                qa_run.stop_group(json.loads(state.read_text())["group"])
+                qa_run.launch.cleanup(json.loads(state.read_text()))
                 state.unlink()
                 assert not qa_run._answers(url)

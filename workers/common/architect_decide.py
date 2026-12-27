@@ -76,10 +76,10 @@ def decide(req: dict, *, inputs: dict, worktree: str, request: str = "") -> dict
            # A check it fixes follows the rules every writer of a check is given (check_rules.md, run R121).
            "checkRules": templating.render_default("check_rules", {})}
     prompt = templating.render_default("architect_decide", ctx)
-    prompt += experience.requirements(worktree, "architect_decide")
+    prompt += experience.guidance(worktree, "architect_decide", {})
     out: dict = {}
     try:
-        from common import budget_gate, cost
+        from common import cost
         tier, resolution = select_role_tier(inputs, role="plan", worktree=worktree)
         # The architect may fix the checks and the contract itself: ruling a check defective and leaving it for
         # nobody to fix (only the lead may change them) sent a whole round of agents into working around it while
@@ -93,7 +93,7 @@ def decide(req: dict, *, inputs: dict, worktree: str, request: str = "") -> dict
                      if tier.get("endpoint") == "local" else {})
             res = asyncio.run(run_coding_agent(prompt, worktree=worktree, usage_run=run, model=tier.get("model") or None,
                                                tools=tools, allowed_tools=tools, write_roots=list(CHECK_ROOTS), **local,
-                                               max_budget_usd=2.0, output_schema=SCHEMA))
+                                               spend_author="architect:decision", output_schema=SCHEMA))
         after = {rel: team_mod._sha(os.path.join(worktree, rel)) for rel in team_mod._protected_files(worktree)}
         fixed = sorted(rel for rel in set(before) | set(after) if before.get(rel) != after.get(rel))
         if fixed:
@@ -101,13 +101,6 @@ def decide(req: dict, *, inputs: dict, worktree: str, request: str = "") -> dict
             bb.post_fact(run, "architect", "directive", {
                 "target": "run", "by": "architect", "urgency": "advisory",
                 "text": "ARCHITECT FIXED: " + ", ".join(fixed) + ". Run the checks that drive your part again once."})
-        # The decision is a session like any other: its spend is the run's (it went unrecorded, run R223).
-        try:
-            budget_gate.record_spend(str(inputs.get("spendRunId") or run), "architect:decision",
-                                     usd=float(res.get("cost_usd") or 0.0), tokens=int(res.get("tokens") or 0),
-                                     model=str(res.get("model") or tier.get("model") or ""))
-        except Exception as e:  # noqa: BLE001 - a board write failure must not lose the decision
-            log.warning("architect decision spend not recorded: %s", e)
         structured = res.get("structured")
         if isinstance(structured, str):
             structured = json.loads(structured)

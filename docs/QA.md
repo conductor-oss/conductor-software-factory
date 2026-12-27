@@ -65,16 +65,9 @@ folder that was never committed is tested as it is: its files become the first c
 
 ## Spend
 
-The ceiling holds for the run, and each round gets an even share of what is left of it.
-
-- A round takes on only the charters its share pays for, at about $3 a session and two sessions a charter
-  (a tester and a challenger): the routine suite charters first, in the order of the suites, then the
-  highest risks. The others wait for a later round, and any that never run are named in the report.
-- A session's cap is its share of what is left after what is spent and what the sessions now running may
-  still spend. No charter starts, and none is sent back for rework, unless a tester and a challenger are
-  still paid for on that count.
-- A session that stops because its own cap ran out is not run again. If it had already given its complete
-  report, the report is kept.
+All charters, testers and challengers draw on the same run total. Every planned charter
+enters the graph. When the total is spent, the factory asks for funds before continuing
+paid work. An increase applies immediately to every session.
 
 Measured on a small service: one round of sixteen charters cost about $45. The console's depths are sized
 from that: Quick is one round at $40 (about six charters: one per routine suite; at $30 a web app's fifth suite was never tested), Standard ONE wide round at $75 (about twelve

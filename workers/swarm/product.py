@@ -11,7 +11,7 @@ import os
 
 from conductor.client.worker.worker_task import worker_task
 
-from common import git, product
+from common import git, product, product_v2
 from common.results import fail, ok
 
 HEAD_FILE = os.path.join(".cc-cache", "product-head")
@@ -159,30 +159,32 @@ def _facts(run: str, kind: str) -> list[dict]:
 @worker_task(task_definition_name="product_prepare")
 def product_prepare(task):
     """Turn the lead's first plan into the run: the brief's skeleton, the domain, and the first round's charters, as
-    many as the budget pays for."""
+    many as the plan requires."""
     i = task.input_data or {}
     try:
-        from common import budget_gate
         from common import blackboard as bb
         work, run = str(i["workdir"]), str(i.get("runId") or task.workflow_instance_id)
         plan = _structured(i.get("plan"))
         if not os.path.isfile(os.path.join(work, product.BRIEF)):
             product.write_text(work, product.BRIEF, product.brief_skeleton(str(i.get("request") or ""), plan))
         product.write_domain(work, plan.get("domain"))
-        from common import permissions
-        ceiling, rounds = permissions.ceiling(run, i.get("ceilingUsd")), int(i.get("maxRounds") or 3)
-        spent = budget_gate.read_spend(run)["usd"] if run else 0.0
         fallback = REVIEW_CHARTERS if _review(i) else EXISTING_CHARTERS if plan.get("existing") else FIRST_CHARTERS
         items = product.charters(plan, origin="plan") or product.charters({"charters": fallback}, origin="plan")
+        if product_v2.enabled(i):
+            items = product_v2.assignments(plan, "plan", _review(i))
+            if not items:
+                raise ValueError("Product v2 planner returned no assignments")
         if _review(i):
             items = [product.as_review(x) for x in items]
         commit_product(work, "product: the brief's skeleton")
-        bb.post_fact(run, "harness", PLAN_KIND, {"domain": plan.get("domain"), "kind": plan.get("kind"),
+        bb.post_fact(run, "harness", PLAN_KIND, {"mode": plan.get("mode"), "review": _review(i),
+                                                 "assignments": [{k: x.get(k) for k in ("id", "title", "execution", "lens", "brief", "blueprints")} for x in items],
+                                                 "domain": plan.get("domain"), "kind": plan.get("kind"),
                                                  "existing": plan.get("existing"), "summary": plan.get("summary"),
                                                  "items": [x["id"] for x in items]})
-        return ok(task, {"items": items, "hasWork": bool(items), "domain": str(plan.get("domain") or ""),
+        return ok(task, {"items": items, "mode": plan.get("mode", ""), "hasWork": bool(items), "domain": str(plan.get("domain") or ""),
                          "kind": str(plan.get("kind") or ""),
-                         "roundCeiling": product.round_ceiling(spent, ceiling, rounds, lenses=len(items)),
+                         "roundCeiling": i.get("ceilingUsd") or 0,
                          "schemas": {"evaluate": product.EVALUATE_SCHEMA}},
                   [f"[product_prepare] {len(items)} charter(s): {', '.join(x['id'] for x in items)}"])
     except Exception as e:  # noqa: BLE001
@@ -229,9 +231,15 @@ def product_round(task):
                 product.write_contracts(work, _list(ev.get("bar")) or old(product.JOURNEYS_JSON),
                                         _list(ev.get("roadmap")) or old(product.ROADMAP_JSON))
         product.write_domain(work, ev.get("domain"), keep=True)
-        spent = round(budget_gate.read_spend(run)["usd"], 2)
+        spent = budget_gate.read_spend(run)["usd"]
         from common import team_board
         owed = [x["id"] for x in team_board.reopened_by_people(team_board.fold_board(run))] if run else []
+        v2 = product_v2.enabled(i)
+        gaps, evidence = [], {}
+        if v2:
+            reports = product_v2.records(run)
+            evidence = product_v2.render(work, reports, ev, reviewing)
+            gaps = product_v2.resolve(ev, reports, _facts(run, PLAN_KIND)[-1])
         outcome = product.decide(ev, round_no=rnd, max_rounds=max_rounds, ceiling=ceiling, spent=spent, owed=owed)
         if not reviewing:
             screen_problems += product.contract_problems(work)  # the bar and roadmap as the next stages' contract
@@ -245,6 +253,8 @@ def product_round(task):
         # problem it had handed out twice and never got built (2026-12-04).
         left = (f"{len(screen_problems)} screen problem(s)" if screen_problems else "") or \
             (f"{len(owed)} item(s) a person reopened" if owed else "")
+        if gaps:
+            left = left or f"{len(gaps)} evidence gaps"
         if outcome["stop"] and left and run:
             from swarm.approval import repo_key as approval_repo_key
             key = approval_repo_key(i.get("target"), str(i.get("repoPath") or work))
@@ -268,6 +278,8 @@ def product_round(task):
         product.record_decisions(work, rnd, ev, outcome)
         _record_skeptics(work, run, rnd, _list(ev.get("decisions")))
         nxt = [] if outcome["stop"] else product.charters(ev, origin=f"round-{rnd}")
+        if v2 and not outcome["stop"]:
+            nxt = product_v2.assignments(ev, f"round-{rnd}", reviewing)
         if owed and not outcome["stop"]:
             nxt += product.reopened_charters(team_board.reopened_by_people(team_board.fold_board(run)),
                                              chartered={x["id"] for x in nxt}, origin=f"reopened-{rnd}")
@@ -275,19 +287,29 @@ def product_round(task):
             nxt.append(product.stamp({"id": "screens-contract", "lens": "design", "title": "Make the screens and the bar a contract",
                                       "brief": "Fix these so the build and QA can read the hand-over by code:\n"
                                                + "\n".join(f"- {p}" for p in screen_problems[:40])}, origin=f"screens-{rnd}"))
+        if v2:
+            for item in nxt:
+                if not item.get("productV2"):
+                    item.update(productV2=True, execution="prototype" if item["lens"] == "design" else "repository")
+            if not reviewing:
+                nxt = product_v2.with_browser(nxt, f"round-{rnd}")
         if reviewing:
             nxt = [product.as_review(x) for x in nxt]
         if outcome["stop"]:
             product.write_text(work, product.REPORT_MD, product.render_readme(
                 work, request=request, why=outcome["why"], spent=spent, ceiling=ceiling))
+            if v2:
+                links = "[Evidence](evidence.json)" + ("" if reviewing else " · [Backlog](TODO.md)")
+                product.write_text(work, product.REPORT_MD, product.read_text(work, product.REPORT_MD) + "\n" + links + "\n")
         head = commit_product(work, f"product: round {rnd} ({'hand-over' if outcome['stop'] else 'next round'})")
         # Work the person reopened and the run never did (its budget ran out first) is not delivered.
-        delivered = not owed and ((outcome["stop"] and bool(review)) if reviewing else (
+        delivered = not gaps and not owed and ((outcome["stop"] and bool(review)) if reviewing else (
             outcome["stop"] and bool(_list(ev.get("roadmap"))) and bool(product.read_text(work, product.BAR))
             and not screen_problems))
-        summary = (f"round {rnd}: {'HANDED OVER' if outcome['stop'] else 'NEXT ROUND'} ({outcome['why']}); "
+        summary = (f"round {rnd}: {'HANDED OVER' if delivered else 'INCOMPLETE' if outcome['stop'] else 'NEXT ROUND'} ({outcome['why']}); "
                    f"${spent:.2f} of ${ceiling:.2f} spent")
         bb.post_fact(run, "harness", ROUND_KIND, {
+            "evidence": evidence, "gaps": gaps,
             "round": rnd, "stop": outcome["stop"], "why": outcome["why"], "spentUsd": spent,
             "bar": [_mapping(j).get("id") for j in _list(ev.get("bar"))],
             "roadmap": [_mapping(s).get("title") for s in _list(ev.get("roadmap"))],
@@ -296,7 +318,7 @@ def product_round(task):
             "head": head, "summary": str(ev.get("summary") or "")[:2000], **({"review": review} if reviewing else {})})
         return ok(task, {
             "stop": outcome["stop"], "why": outcome["why"], "items": nxt,
-            "roundCeiling": product.round_ceiling(spent, ceiling, max_rounds - rnd, lenses=len(nxt)),
+            "roundCeiling": i.get("ceilingUsd") or 0,
             "verdict": ("REVIEWED" if delivered else "INCOMPLETE") if reviewing else ("DELIVERED" if delivered else "INCOMPLETE"),
             "delivered": delivered, "report": summary, "fixRequest": "",
             **({"review": review, "fixRequest": product.fix_request(review, run)} if reviewing and outcome["stop"] else {}),

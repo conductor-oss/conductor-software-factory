@@ -81,7 +81,7 @@ def unmeasured(check: dict, why: str) -> dict:
 
 def plan(checks: list[dict], *, tree: str, incremental: bool, previous: dict | None = None,
          last: dict | None = None, shared: list[dict] | None = None, moved: list[str] | None = None,
-         env_changed: bool = False, after_review: bool = False) -> dict:
+         env_changed: bool = False, after_review: bool = False, changed_inputs=()) -> dict:
     """``{"reuse": bool, "decisions": {check id: {"action", "result", "note"}}}`` for ``checks`` (``id``,
     ``command``) measured on ``tree``.
 
@@ -102,7 +102,7 @@ def plan(checks: list[dict], *, tree: str, incremental: bool, previous: dict | N
 
     def touched(rid: str) -> bool:
         """The check's own files changed since ``previous``: its script is named in its command or by its id."""
-        return any(p in commands[rid] or p.endswith(rid) for p in moved or [])
+        return rid in changed_inputs or any(p in commands[rid] or p.endswith(rid) for p in moved or [])
 
     # Rule 2.
     if previous.get("tree") and previous.get("results") is not None and docs_only(list(moved or [])):

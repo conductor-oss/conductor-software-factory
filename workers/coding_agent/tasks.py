@@ -14,7 +14,6 @@ Inputs (task.input_data):
   agent / model     (optional) explicit backend/model override for this one task role
   fallbackModel     (optional) model to fall back to when the primary is overloaded
   effort            (optional) low|medium|high|xhigh|max
-  maxBudgetUsd      (optional) spend cap (default 50.0)
   resumeSessionId   (optional) resume a prior session — MUST use the same worktree
   allowedWriteRoots (optional) repository-relative paths that tighten the normal
                     worktree write boundary
@@ -564,7 +563,10 @@ def _other_models(resolution: dict, role: str, current: dict) -> list[dict]:
 def _on_tier(current: dict, tier: dict) -> dict:
     """The session's settings moved onto another tier of the profile. Where the model is served is the tier's own:
     a cloud model that takes over from a local one is not sent to the local server, nor the other way round."""
-    return {**{k: v for k, v in current.items() if k not in ("endpoint", "host")}, **tier}
+    selected = {**{k: v for k, v in current.items() if k not in ("endpoint", "host")}, **tier}
+    selected.pop("maxBudgetUsd", None)
+    selected.pop("maxTurns", None)
+    return selected
 
 
 def _skill_personas(structured) -> list[dict]:
@@ -889,7 +891,7 @@ def coding_agent(task):
                          "its review stands, no session started (common/memo.py)"])
         else:
             result = asyncio.run(_coding_agent(task))
-            if (review_key and _completed(result) and _structured_ok(result)
+            if (review_key and _completed(result) and _structured_ok(result) and not result.output_data.get("unavailableTools")
                     and tree_before and _left_as_found(str((task.input_data or {}).get("worktreePath") or ""), tree_before)):
                 _memo_put("lead-review", review_key, dict(result.output_data or {}), str(task.workflow_instance_id))
         if review_key and _completed(result):
@@ -1259,7 +1261,19 @@ async def _coding_agent(task):
         )
         prompt = _append_context_paths(prompt, agent_context_paths)
 
-        from common import capabilities
+        from common import capabilities, product_v2
+        packet = await asyncio.to_thread(product_v2.packet, i, wt, context_in or {}, output_schema)
+        if packet:
+            output_schema = packet["schema"]
+            packet["prompt"] += asked
+            prompt = packet["prompt"]
+            from common.templating import _resolution
+            prompt_resolution = _resolution(prompt, "bundled:" + i["templateKey"] + "_v2", i["templateKey"] + "_v2")
+            if packet["direct"] and not required_skills:
+                packet_only = packet["route"] != "research"
+                project = None
+            if required_skills:
+                prompt += "\nUse the required skills and include their evidence."
         planning = i.get("templateKey") in capabilities.PLANNERS
         read_only_plan = i.get("templateKey") in capabilities.READ_ONLY_PLANNERS
         plan_tools = capabilities.READ_TOOLS if read_only_plan else capabilities.PLANNING_TOOLS
@@ -1280,7 +1294,11 @@ async def _coding_agent(task):
                 architect_decide.decide(req, inputs=i, worktree=wt, request=str(request or ""))
             except Exception as e:  # noqa: BLE001
                 log.warning("architect decision failed: %s", e)
-        watcher = FeedbackWatcher(
+        watcher_class = FeedbackWatcher
+        if packet and packet["route"] in ("benchmark", "browser"):
+            from common.feedback import CommandFeedback
+            watcher_class = CommandFeedback
+        watcher = watcher_class(
             str(i.get("feedbackCorrelationId") or ""), str(i.get("feedbackItem") or ""),
             since_ts=float(i.get("feedbackSince") or 0) or None,
             every=int(i.get("feedbackEveryTurns") if i.get("feedbackEveryTurns") not in (None, "") else 1),
@@ -1290,13 +1308,32 @@ async def _coding_agent(task):
             from common import cost as _cost
             refused_models: list[str] = []
 
+            resumed = ""
+
             async def _session(model_tier):
+                nonlocal resumed
+                resumed = await asyncio.to_thread(reporter.bind_session, wt, model_tier, role)
+                if not resumed and model_tier is first_tier:
+                    resumed = i.get("resumeSessionId") or ""
+                toolset, allowed = _as_list(i.get("tools")), _as_list(i.get("allowedTools"))
+                if packet and packet["direct"] and not required_skills:
+                    toolset = allowed = ["WebSearch", "WebFetch"] if packet["route"] == "research" else []
                 effort = i.get("effort") or i.get("judgedEffort") or model_tier.get("effort") or None
                 if i.get("templateKey") == "swarm_design":
                     effort = "medium"
                 if model_tier.get("endpoint") == "local":
                     effort = model_tier.get("effort") or None
-                if project is not None and model_tier is first_tier:
+                if packet and packet["direct"] and not required_skills and not resumed:
+                    from common import product_inference
+                    if product_inference.available(model_tier, packet):
+                        reporter.update({"status": "IN_PROGRESS", "progress": "Product v2 · " + packet["route"]})
+                        from common.run_budget import Meter
+                        meter = await asyncio.to_thread(Meter, task.workflow_instance_id,
+                                                        i.get("spendAuthor"), model_tier.get("model"))
+                        await meter.ready(reporter.ended, reporter.update)
+                        answer = await asyncio.to_thread(product_inference.run, model_tier, packet)
+                        return await asyncio.to_thread(meter.finish, answer)
+                if project is not None and model_tier is first_tier and not resumed:
                     from common import completion
                     from common.templating import read_repo_guide
                     guide = read_repo_guide(wt) if str(i.get("includeRepoGuide", "true")).lower() not in ("false", "0", "no") else None
@@ -1306,10 +1343,9 @@ async def _coding_agent(task):
                          f"reviewing this repository; follow it:\n\n{guide[1]}\n\n---\n\n{prompt}") if guide else prompt,
                         worktree=wt, model=str(model_tier.get("model") or ""), schema=output_schema,
                         effort=effort,
-                        usage_run=str(i.get("spendRunId") or i.get("feedbackRunId") or task.workflow_instance_id or ""),
+                        usage_run=str(task.workflow_instance_id or ""),
                         author=str(i.get("spendAuthor") or "") or None,
-                        max_budget_usd=(float(model_tier["maxBudgetUsd"]) if model_tier.get("maxBudgetUsd") is not None else None),
-                        on_turn=reporter.update)
+                        on_turn=reporter.update, ended=reporter.ended)
                     if answered.get("ok"):
                         return answered
                     # The API refused or no answer matched the schema: the step runs as a session, as it would have,
@@ -1320,25 +1356,24 @@ async def _coding_agent(task):
                     spent = None
                 res = await run_coding_agent(
                     prompt,
-                    usage_run=str(i.get("spendRunId") or i.get("feedbackRunId") or i.get("runId") or task.workflow_instance_id or ""),
+                    usage_run=str(task.workflow_instance_id or ""),
                     worktree=wt,
                     model=model_tier.get("model") or None,
                     fallback_model=i.get("fallbackModel") or None,
                     effort=effort,
-                    max_budget_usd=(float(model_tier["maxBudgetUsd"]) if model_tier.get("maxBudgetUsd") is not None else 50.0),
-                    resume_session_id=i.get("resumeSessionId") or None,
+                    resume_session_id=resumed or None,
                     output_schema=output_schema,
                     session_inputs=i, permission_ended=reporter.ended,
                     setting_sources=[] if planning else _resolve_setting_sources(i.get("settingSources")),
                     session_store=_SESSION_STORE,
-                    on_turn=reporter.update,
+                    on_turn=reporter.session_turn,
                     # Optional tightening: restrict the tool surface (e.g. a read-only
                     # planner passes tools=["Read","Grep","Glob"]). `tools` is an
                     # availability gate — it can only remove built-ins, never add.
-                    tools=[] if packet_only else plan_tools if planning else _as_list(i.get("tools")),
+                    tools=[] if packet_only else plan_tools if planning else toolset,
                     # Web search and fetch for this session (a product team's research); off by default.
                     web=not packet_only and str(i.get("web") or "").strip().lower() in ("true", "1", "yes"),
-                    allowed_tools=[] if packet_only else plan_tools if planning else _as_list(i.get("allowedTools")),
+                    allowed_tools=[] if packet_only else plan_tools if planning else allowed,
                     disallowed_tools=_as_list(i.get("disallowedTools")),
                     # Prime the prompt with the dir listing (skips the agent's first
                     # ls/Glob turn). Default on; set includeFileTree:false to disable.
@@ -1436,7 +1471,7 @@ async def _coding_agent(task):
         logs = [
             f"[coding_agent] backend={backend} model={res.get('model') or '(default)'}"
             f"{' endpoint=' + str(res['endpoint']) if res.get('endpoint') else ''} status={res['status']} "
-            f"{'resumed ' + str(i.get('resumeSessionId'))[:8] if i.get('resumeSessionId') else 'cold-start'} "
+            f"{'resumed ' + str(resumed)[:8] if resumed else 'cold-start'} "
             f"session={str(res.get('session_id'))[:8]}",
             f"[coding_agent] prompt-template requested={i.get('promptTemplateSource') or '(auto)'} "
             f"resolved={prompt_resolution.source} key={prompt_resolution.template_key or '(none)'} "
@@ -1478,6 +1513,7 @@ async def _coding_agent(task):
             "fileChanges": file_changes,
             "result": cap(res.get("result"), 2000),
             "structured": res.get("structured"),
+            **({"unavailableTools": res["unavailableTools"]} if res.get("unavailableTools") else {}),
             # The last StructuredOutput payloads the agent submitted, whole — including the ones the
             # validator rejected — so a consumer can salvage a mangled payload (run R182's
             # retrospective) instead of recording the placeholder the agent sent to get past it.
@@ -1485,6 +1521,7 @@ async def _coding_agent(task):
             "structuredSalvaged": bool(res.get("structured_salvaged")),
             "timing": timing(res.get("command_times")),
             "sessionId": res.get("session_id") or "",
+            "resumed": bool(resumed),
             # `turns` is the per-turn array (turn number + commands run + tokens);
             # `numTurns` is the scalar count for quick reference.
             "turns": res.get("turns") or [],
@@ -1513,7 +1550,8 @@ async def _coding_agent(task):
             "interruptedBy": res.get("interruptedBy"),
             "checkpoints": res.get("checkpoints") or [],
             "restoredCheckpoint": res.get("restoredCheckpoint"),
-            "execution": {"planning": planning, "packetOnly": packet_only, "domainCount": res.get("domainCount", 0),
+            "execution": {"productRoute": packet["route"] if packet else "",
+                          "direct": bool(res.get("productRoute")), "planning": planning, "packetOnly": packet_only, "domainCount": res.get("domainCount", 0),
                           "grantedRootCount": res.get("grantedRootCount", 0)},
             "contextPaths": context_paths,
             "promptTemplate": {
@@ -1531,17 +1569,7 @@ async def _coding_agent(task):
         # A session asked for a structured answer (a scout, the Architect, a reviewer) is judged by that
         # answer: "found nothing runnable" with no file changed is its outcome, not a failure to retry
         # three times at sixty turns each (run R115).
-        # A run that keeps its spend on its board (the swarm) has it recorded the moment each session
-        # ends, so the console shows live spend and the next dispatch sizes its caps on the truth.
         spend_run = str(i.get("spendRunId") or "").strip()
-        if spend_run:
-            try:
-                from common import budget_gate
-                budget_gate.record_spend(spend_run, str(i.get("spendAuthor") or "agent"),
-                                         usd=float(out.get("costUsd") or 0.0),
-                                         tokens=int(out.get("tokenUsed") or 0), model=str(out.get("model") or ""))
-            except Exception as e:  # noqa: BLE001 - a board write failure must not fail the session
-                logs.append(f"[coding_agent] spend not recorded: {e}")
         use_run = spend_run or str(i.get("feedbackRunId") or "").strip()
         if learn_given and use_run:
             try:
@@ -1550,6 +1578,28 @@ async def _coding_agent(task):
                                        prompt=prompt_resolution.template_key or "")
             except Exception as e:  # noqa: BLE001 - a board write failure must not fail the session
                 logs.append(f"[coding_agent] learnings used not recorded: {e}")
+        if packet and i["templateKey"] == "product_work" and out["structured"] and spend_run:
+            from common import blackboard as bb
+            s = out["structured"]
+            # Receipts may include environment variables. Only publish command fingerprints.
+            if packet["route"] == "prototype" and res["ok"]:
+                try:
+                    product_v2.draw(wt, s)
+                except ValueError as error:
+                    s.update(done=False, blockers=[str(error)])
+            from hashlib import sha256
+            commands = getattr(watcher, "commands", set())
+            if packet["route"] == "benchmark":
+                commands = commands.intersection({s.pop("measuredCommand", "").strip()})
+            s["commands"] = sorted(sha256(c.encode()).hexdigest() for c in commands)
+            # Only the renderer can supply images for an independent visual review.
+            s.pop("browser", None)
+            if packet["capture"]:
+                s["browser"] = packet["capture"]
+                s["files"] = packet["capture"]["images"]
+            bb.post_fact(spend_run, "product", "product_draft",
+                         {"item": packet["item"]["id"], "summary": s.get("summary"),
+                          "findings": s.get("findings"), "journeys": s.get("journeys")})
         answered = bool(i.get("schema")) and bool(out.get("structured"))
         if res["ok"] and denied_without_changes(changed, out["denials"]) and not answered:
             err = "agent made no changes after one or more tool denials"
@@ -1597,7 +1647,7 @@ async def _coding_agent(task):
             # sessions for 25 dispatches, $86 against a $40 ceiling). The step that follows reads the status
             # (`error_max_budget_usd`) and decides: a swarm item goes to its release as `cap_reached`.
             return fail(task, "coding_agent", err, logs, output=out,
-                        terminal=res["status"] in ("error_max_budget_usd", "network_blocked", "capability_blocked") or refused_for_good(err))
+                        terminal=res["status"] in ("budget_denied", "error_max_budget_usd", "network_blocked", "capability_blocked") or refused_for_good(err))
 
         return ok(task, out, logs)
     except Exception as e:  # noqa: BLE001

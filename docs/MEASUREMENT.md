@@ -7,13 +7,84 @@ checks, and what the harness computes itself. Each check that runs is a Conducto
 | Task | What it does |
 |---|---|
 | `measure_prepare` | commits the shared tree, runs the harness's in-process checks, has the planner decide every check, and groups the checks that run. A measurement that runs nothing (a skipped review, a tree measured before, the baseline) is finished here |
-| `measure_build` | builds the app once for every check (`.cc/build.json`), or does nothing |
-| `check_run` (dynamic fork) | one task per check run side by side, the slowest first; a build tool's checks (they share a build directory) are a chain of `check_run` tasks, one after another, each a task of its own (they were one task looping over them); the TLA+ spec is one task |
+| `measure_build` | Runs the unscoped legacy app build. Declared graph builds run inside the fork. |
+| `measure_graph` | Runs the declared inputs, scoped app build, checks and proof as Conductor branches. Each branch joins its own prerequisites. |
+| `check_run` (dynamic fork) | one task per check run side by side, the slowest first; a build tool's checks (they share a build directory) are a chain of `check_run` tasks, one after another, each a task of its own (they were one task looping over them); the TLA+ proof precedes a parallel replay |
 | `measure_alone` (`alone_first`) | which checks must run alone now: a check known to need it, one that failed beside others unless it failed with the same last line as last time, one that passed last time and fails now. They run as ONE chain of `check_run` tasks, one after another, each a task of its own with its second run in it; they ran inside `measure_settle`, out of Conductor's sight |
 | `measure_settle` | rule 6: the checks held back run only if everything in doubt passed; it runs no check |
 | `check_run` (second fork) | the held checks, when they run. If the proof is carried and replay is still required, this task runs replay even when another check failed. |
 | `measure_alone` (`alone_later`) | the held checks' alone chain, as above |
 | `measure_finish` | every result in the planner's order with the harness's checks and the screens; the clone's last measurement |
+
+### Declaring immutable dependencies
+
+The architect declares shared preparation in `.cc/build.json`. A check that works on its own
+should still work outside a measurement, including during local item acceptance. When an input is
+supplied, read it directly. Keep mutable outputs, signing keys, test data and independent rebuilds
+private. Never replace an operation under test with its cached result.
+
+```json
+{
+  "dependencies": [
+    {
+      "id": "sources",
+      "command": "sh .cc/checks/prepare-sources.sh",
+      "inputs": ["sources.lock", "tools/fetch"],
+      "required": ["manifest", "packages"],
+      "consumers": ["package-list", "spec-conformance"]
+    },
+    {
+      "id": "index",
+      "command": "sh .cc/checks/index.sh",
+      "needs": ["sources"],
+      "required": ["index.db"],
+      "consumers": ["lookup"]
+    }
+  ]
+}
+```
+
+The example lets the spec proof, source preparation and unrelated checks start together.
+Package listing and indexing can both begin when sources finish. Lookup waits for the index.
+Replay waits for proof and sources. The final join collects the results. The planner still decides
+which checks are due and whether held checks should run. Baselines and reused checks need no
+preparation. A shared producer used in both forks runs once.
+
+A producer gets a clean checkout of the measured commit. Write its output to the absolute
+directory in `CSF_DEP_OUTPUT`. Verify every pin before exiting successfully. List extra files and
+directories that invalidate this input under `inputs`. Declare expected output paths in
+`required`. A missing path, an empty required directory, an external link or a failed command
+blocks dependent checks and prevents delivery. A retried task reads the recorded outcome.
+The factory removes write permissions and publishes the completed tree by atomic rename.
+Consumers are trusted local processes under the same account. File modes prevent accidental
+writes and do not provide a security boundary against a process that changes permissions.
+
+Each consumer gets its direct dependencies as `CSF_DEP_<UPPERCASE_ID>`. For example, the
+indexer reads `CSF_DEP_SOURCES`, and lookup reads `CSF_DEP_INDEX`. IDs start with a lowercase
+letter and contain lowercase letters, digits or underscores. The names `app` and `output` are
+reserved. Cycles and unknown references are invalid. Checks using immutable inputs and no
+shared app run in private Git checkouts. They need to declare every generated input they use.
+Replay also receives the proof's trace file. Existing adapters that unconditionally download
+dependencies need to use the supplied paths in reset, build and reproducibility code.
+
+For an app build, add top-level `command`, optional `env`, `needs` and `consumers`.
+Its consumers run with `APP_BUILT=1` in the shared build tree. Checks that write to the
+same JVM build directory stay ordered. A command with no graph fields retains the legacy
+build behavior. Item acceptance, QA, delivery and previously dispatched graphs keep their own
+execution contracts. Run `make prove-replay` to exercise the graph and replay isolation.
+
+### Parallel conformance
+
+A due spec gets a `measure_spec` workflow. The proof runs once or uses the planner's
+existing verdict. Independent traces fan out into `check_run` tasks, each with a
+private checkout. The steps of one trace stay together and run in order. A local SQLite
+checkpoint records passes against the measured tree, spec and trace data. Divergences
+belong to the current measurement. A single verdict checks every lane and the complete
+trace count. A missing lane or an interrupted adapter cannot certify the program.
+
+The worker converts an older queued `check_spec` to the same graph on redelivery,
+using its existing worker domain. The original task reports the replay workflow ID.
+Run `make prove-replay` to compare sequential and parallel adapters on identical traces.
 
 In a conformance replay, the adapter spent much of its time sleeping in simulated connectors.
 Disable artificial latency for functional replay when time is outside the property being checked.
@@ -175,10 +246,14 @@ rework attempt resumes that reviewer on the same tree if a session ID is availab
 fresh review follow. The lead fixes outstanding failures, including the checks themselves, or retires invalid
 checks with a reason. A red measurement cannot reuse a cached review.
 
-- **One still red:** the review is skipped (no session is spent), the item is not accepted, and it goes back to an
-  agent with the check's command, exit code and the end of its output, once, a rung up, like any item its review did
-  not accept. Only the check's own answer counts: one that stalled, overran or could not be run proves nothing, and the
-  item goes to its review as before.
+- **An assertion failed.** The worker skips review and gives the implementer the command,
+  exit code and output. After the first retry, continuing requires a new file revision or a
+  newly passing check. Returning to a previous revision or repeating the same report leaves
+  the decision with the architect. Each attempt checks the shared balance before starting.
+- **Verification was blocked.** A missing prerequisite, invalid selector or missing permission
+  cannot justify changing product behavior. The board identifies the blocker. Checks with
+  the same diagnostic can share a repair, even across components. The harness keeps each
+  check ID and requires passing evidence for all of them.
 - **All green:** the reviewer is told which checks the harness ran, and each pass is recorded for the tree it ran on
   (`measure_plan.checkpoint`, the tree named by `git.working_tree` without a commit). The round's measurement then
   keeps the pass when it commits that same tree (rule 3), carries it in a round of fixes (rule 4), and runs the check

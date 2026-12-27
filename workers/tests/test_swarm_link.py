@@ -225,7 +225,7 @@ def test_a_pull_request_run_pushes_to_the_pull_requests_own_branch(remote, monke
 
 @pytest.mark.parametrize("state,round_no,rounds,remaining,expected", [
     ("green", 0, 2, 10, "ready"), ("none", 0, 2, 10, "ready"), ("red", 0, 2, 10, "followup"),
-    ("red", 2, 2, 10, "stop"), ("red", 0, 2, 0.5, "stop"), ("timeout", 0, 2, 10, "stop")])
+    ("red", 2, 2, 10, "stop"), ("red", 0, 2, 0.5, "followup"), ("red", 0, 2, False, "stop"), ("timeout", 0, 2, 10, "stop")])
 def test_ci_decides_ready_a_bounded_follow_up_or_stop(state, round_no, rounds, remaining, expected):
     assert link._decide(state, round_no, rounds, remaining) == expected
 
