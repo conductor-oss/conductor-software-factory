@@ -2,18 +2,79 @@
 
 | Intent | Workflow | Required inputs |
 |---|---|---|
-| Build a request in a local repository | `swarm` | `repoPath`, `description` |
-| Work from a GitHub issue, pull request or repository | `swarm` | `link` |
+| [Design or review a product](PRODUCT.md) | `product` | `repoPath` or `link`. Set `review` to `true` to assess an existing product. |
+| Build a request in a local repository | `swarm_coder` | `repoPath`, `description` |
+| Work from a GitHub issue, pull request or repository | `swarm_coder` | `link` |
 | Push a finished run and open its pull request | `ship_run` | `repoPath`, `branch`, `head`, `title` |
 | Review a pull request and post the review | `pr_review` | `repo`, `prNumber` |
 | Test code that already exists and report | `qa` | `repoPath` or `link` |
 
-`swarm_item` is internal: `swarm` starts one per work item, and `qa` one per test charter. `qa` is its own
+`swarm_item` is an internal workflow for existing assignments. `qa` is its own
 workflow with its own area in the console: it tests and reports, changes nothing in the code and is never
 part of a build ([QA](QA.md)). The complete, definition-backed contract,
 including every optional input and its default, is the [workflow input reference](workflow-inputs.md).
 
+## Build with `swarm_coder`
+
+Choose **New run** under Build or start `swarm_coder` version 1. The console, factory API,
+A2A Build agent and delegated chores all use this workflow. Open **Change assessment**
+on the Board or Dependency graph to see what the run will keep, change and add. After setup restores
+the project, a single read-only assessment considers the request, current files, prior run, architecture,
+specification and test inventory. It also selects planning effort, stacks and optional skills.
+The decision is recorded in `changeAssessment` outside the planning loop.
+
+Planning gets at most three passes and execution gets at most five. Both read human and
+supervisor messages before dispatch and before deciding the outcome. If the last allowed
+pass leaves a requirement unresolved, the workflow returns `INCOMPLETE` with its evidence.
+See the [build workflow contract](proposals/swarm_coder/README.md) for product scope,
+incremental planning, owner tests, integration and the terminal report.
+
+| Action | When it applies | What planning does |
+| --- | --- | --- |
+| `NONE` | Specs are disabled or executable tests express the whole requirement | Leaves any spec files alone |
+| `PRESERVE` | The change leaves the existing contract intact | Keeps the spec as reference, checks that it is unchanged and skips spec writing and proof |
+| `UPDATE` | The request changes an existing contract | Revises the affected requirements and validates the result |
+| `CREATE` | A new specification is warranted or a requested format is missing | Writes and validates the new specification |
+
+For example, adding runnable examples to an interpreter normally preserves its language model.
+Changing how the interpreter evaluates an expression can require a model update. The architect
+plans the affected workstreams and their dependencies. Existing checks retain their owners or
+are assigned to a current workstream for regression coverage. The team plans new scenarios and
+any required specification in parallel. Corrections use the same assessment.
+
+To verify a delivered run against its local Git history, Conductor tasks and console board, run
+`PYTHONPATH=workers workers/.venv/bin/python scripts/prove_coder_assessment.py RUN_ID PRESERVE`.
+Replace `PRESERVE` with the action expected for that request.
+
+In each planning pass, `sections` generates a named `SIMPLE` task for each assignment.
+Conductor runs them in the `swarm_coder_plan_graph` child. Multiple assignments share one
+static fork and its matching join. A single assignment runs directly. The parent reads
+the results from `plan_parts` before it reviews the plan.
+
+After planning, the architect breaks every workstream into small tasks, one session per
+workstream at the same time (`breakdown`, `task_parts`). `task_graph` puts all the tasks into one
+dependency graph, and the board tracks them.
+
+The execution loop then runs up to five iterations. In each one `compile` returns a workflow
+definition holding every task that is not delivered, and Conductor runs it as one native
+`SUB_WORKFLOW` named `swarm_coder_work_graph`. Open **Dependency graph** to inspect the tasks and
+their timings. The child inherits the parent's worker domain and budget. Independent tasks use
+`FORK_JOIN` tasks paired with a `JOIN`, and a task starts when the tasks it depends on are delivered.
+
+Each task is one `coding_agent` session. The architect gives it what to build and how to test it.
+The agent writes the code and its tests, runs them and fixes the task until they pass, then
+reports delivered or not delivered. The factory runs no checks or reviews of its own in this loop.
+
+A task that is not delivered leaves a note for the architect with the reason. The tasks that depend
+on it are skipped with a note, without starting a session. In the next iteration the architect
+replans the outstanding work from those notes. It can reopen a delivered task with a reason. When
+every task is delivered, the parent handles Git handoff and the selected publication and CI options.
+
 ## The swarm
+
+This section documents the legacy `swarm` workflow for historical executions. Retrying a failed task
+resumes that execution. Starting over, editing and running again, and creating a follow-up each
+start a new `swarm_coder` run. The factory API routes older `workflow: "swarm"` requests there as well.
 
 A run moves through these phases; the run page in the console names the phase it is in.
 
@@ -35,11 +96,11 @@ A run moves through these phases; the run page in the console names the phase it
    every item planned in an earlier round that is not done (never started, waiting, or reopened and not handed out
    again); an item a later one replaces is closed on the board. Their dependencies make one graph: a dependency on a
    done item is met, one on an item nothing in the round will build is dropped and said to the lead, and a cycle is
-   broken (its members run side by side). The graph is at most three levels deep. `swarm_dispatch` compiles it into
-   a workflow of nested fork/join and starts it as the sub-workflow `graph_r<n>`, so Conductor runs the dependencies:
-   items that do not depend on each other are branches of one fork; an item whose dependencies all lie on one branch runs
-   in that branch right after the last of them (several such items in a fork of their own); only an item that needs
-   several branches waits for their join, in the next stage. An item others wait on runs its first build as a task of its own (`build_<item>`), and what waits on it starts when that build is done, while it is reviewed; when the build's session did not finish, they wait for the item's own loop instead. An item never waits for an item it does not depend on (in
+   broken (its members run side by side). Dependency chains can be arbitrarily long. The generated round
+   uses at most three nested control nodes. Each producer runs in its own branch of the outer fork.
+   Its review can overlap its consumers. A leaf can share its last producer's branch. Conductor joins
+   readiness signals for each remaining prerequisite, including dependencies across branches.
+   An item others wait on runs its first build as a task of its own (`build_<item>`), and what waits on it starts when that build is done, while it is reviewed; when the build's session did not finish, they wait for the item's own loop instead. An item never waits for an item it does not depend on (in
    waves, round 1's repair-j5 would have waited 8 s more for three unrelated items; nested, it started the moment its one
    dependency finished). A fork is as wide as its items: Conductor queues what the worker fleets cannot take yet until a
    session slot frees. A fleet runs one agent session per GB of its host's memory (three quarters of it, at least 32;
@@ -62,10 +123,11 @@ A run moves through these phases; the run page in the console names the phase it
    work ends, when a measurement ends, and, by the workers' recovery loop, once the run is not running
    (`common/compose_sweep.py`). Two builds had left 26 stacks up for as long as 20 hours, until
    Docker's address pools ran out and an item could not create a network.
-4. **Measure and resolve exceptions.** The [measurement workflow](MEASUREMENT.md) commits the combined
-   tree and runs the checks that still need results. With complete item reviews, current passing evidence
+4. **Verify the integrated build.** The [measurement workflow](MEASUREMENT.md) runs once after
+   the initial graph joins, before the repair loop. Repairs check failed, new or changed inputs.
+   A review that assigns more work defers checks until those edits land. With complete item reviews, current passing evidence
    and no open questions, Conductor goes straight to the round decision. Otherwise the architect sees
-   `measure.output.reviewReason`, the affected reports and measured results. The architect resolves
+   `fold.output.reviewReason`, the affected reports and measured results. The architect resolves
    the gap or assigns repairs. An unchanged tree keeps the original measurement.
 5. **Independent verification.** Automatic probes need a specific unanswered requirement. An explicit
    [verifier count](workflow-inputs.md) also requests probes. A broad focus label alone starts none.
@@ -82,6 +144,24 @@ A run moves through these phases; the run page in the console names the phase it
 If remaining work requires
 more budget or rounds, the run asks for [permission](PERMISSIONS.md) and waits. A refusal
 ends the run with the work completed so far.
+
+### Checking round dependencies
+
+For an acyclic round, let `P(v)` be the declared predecessors of item `v`.
+The scheduled predecessors of `v`, including indirect ones, must equal the
+transitive closure of `P(v)`. An edge inside a branch runs after its producer.
+An edge crossing branches joins the producer's readiness signal. A producer
+signals after its first completed work report or, if it did not finish, after
+its own item loop. Independent branches have no shared barrier before the final
+join. Grouping controls the layout only. Never shorten a chain by deleting edges.
+
+Run `python scripts/prove_round_graph.py` from the worker environment for bounded
+enumeration of the 32,768 graphs on six topologically ordered vertices. With
+`--live product`, `--live qa` or `--live swarm`, a disposable Conductor execution
+uses the installed dispatcher and the generated control tasks. Small deterministic
+bodies stand in for model calls so execution order can be checked separately
+from model quality. The coding workflow uses its own acceptance rule documented
+in [Workstream recovery](WORKSTREAM_RECOVERY.md).
 
 ### The size of a build
 
@@ -295,6 +375,15 @@ log names the error.
 
 ## The console
 
+In Build, QA, Product, Review and Chores, choose a location in **All repositories** above search.
+The selection stays with its section as you switch tabs. Choose **All runs** for completed work.
+Local paths distinguish checkouts with the same folder name. A follow-up in `.cc-worktrees` belongs
+to its original checkout. Reviews of different PRs in one repository appear together.
+
+To list locations use `GET /api/swarm-runs?area=build&repositories=1`. Pass the exact URL-encoded
+`repository` value to return its history, including runs older than the default page.
+The other area names are `qa`, `product`, `review` and `chore`.
+
 `make console` serves <http://localhost:8750>. The local operator is a registered human on the shared board.
 Browser writes carry that author. A2A requests use a [revocable API key](A2A.md).
 
@@ -302,10 +391,10 @@ Browser writes carry that author. A2A requests use a [revocable API key](A2A.md)
   specs, design, architects and verifiers.
 - **Run page**: the phase, the agents working now and their last commands, each item's state and
   timeline, the board (lessons, decisions, constraints), spend against the ceiling, and changed files.
-  The Board tab draws each round as its dependency graph (`console.html` `graphLayout`): a column per wave, each
-  group of items joined to one another in a band of its own, the items of a column ordered so that lines do not
-  cross, items that wait for the same set joined through one junction, a line that skips a column routed through a
-  gap of its own, and a line another path already implies left out. A line is green once what it comes from is done.
+  **Board** groups cards by status. **Dependency graph** shows the order of work for each round. Follow the
+  arrows across a row and down to the next, where the direction reverses. Select a node to view its details.
+  A green line means the prerequisite finished. A shared junction groups identical dependencies. The graph omits
+  redundant arrows when another path already shows the dependency.
 - **Steering**: a plain-language message to the run, a nudge or stop for one item, reopen or
   reprioritize an item, lift or replace a constraint, or terminate the run. Steering is advisory; the
   agents take it at their next step and nothing waits for it.

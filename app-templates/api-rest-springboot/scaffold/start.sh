@@ -7,10 +7,7 @@ cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
 JAR=target/app-0.1.0.jar
-if launch_running api; then
-  echo "READY api http://127.0.0.1:$(cat "$RUN_DIR/api.port" 2>/dev/null || echo "${API_PORT:-18180}")/actuator/health/readiness (already running)"
-  exit 0
-fi
+if launch_reuse api; then exit 0; fi
 launch_port API_PORT 18180
 # Build the jar the first time, and again whenever a source is newer than it.
 if [ ! -f "$JAR" ] || [ -n "$(find pom.xml src -type f -newer "$JAR" -print -quit)" ]; then

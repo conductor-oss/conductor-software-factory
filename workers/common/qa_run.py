@@ -175,21 +175,37 @@ def tests_hash(root: str, charter: str, script: str = "") -> str:
                     digest.update(fh.read())
             except OSError:
                 continue
-    return digest.hexdigest()[:16]
+    return digest.hexdigest()
 
 
 OUTPUT_LINES_KEPT = 400   # the end of a run's output, kept in its out folder (output.txt)
 
 
-def record(root: str, command: list, code: int, *, seconds: float, shared: bool, label: str, sha: str, out: str = "") -> None:
-    """Every run of a test through this runner is written down, whoever started it: the tester's and the
-    challenger's runs are evidence the harness need not produce again. The harness used to run every test five
+def execution_key(root, command, shared, purpose="primary"):
+    """The same executable test, helpers, target, prepared tree, mode and baselines."""
+    charter = charter_of(command)
+    version = tests_hash(root, charter, script_of(command))
+    config = app_config(root)
+    digest = hashlib.sha256(json.dumps([command, version, shared, purpose, config],
+                                        sort_keys=True).encode())
+    for name in (".cc-cache/qa-inputs.json", ".cc-cache/qa-base.json"):
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                digest.update(fh.read())
+    return digest.hexdigest(), version
+
+
+def record(root: str, command: list, code: int, *, seconds: float, shared: bool, label: str, sha: str, out: str = "",
+           receipt=None) -> None:
+    """Every run of a test through this runner is written down, whoever started it: the trial ledger is diagnostic.
+    Only the worker's independent receipt can authorize reuse. The harness used to run every test five
     more times at the end of a round whatever its tester and challenger had already run: 87 runs, ten minutes of
     a 35-minute run (QA run R112)."""
     charter = charter_of(command)
     if not charter:
         return
-    line = json.dumps({"charter": charter, "command": " ".join(map(str, command)), "sha": sha, "exitCode": code,
+    line = json.dumps({**(receipt or {}), "charter": charter, "command": shlex.join(command), "sha": sha, "exitCode": code,
                        "seconds": round(seconds, 1), "shared": bool(shared), "label": label, "ts": round(time.time(), 1),
                        "out": out,
                        # "harness" for the harness's own runs (outside any agent's sandbox), else an agent's
@@ -198,6 +214,8 @@ def record(root: str, command: list, code: int, *, seconds: float, shared: bool,
         with open(os.path.join(root, LEDGER_REL), "a", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
     except OSError:
         pass
 
@@ -280,16 +298,6 @@ def sweep(root: str) -> list:
 
 
 SERVICES_REL = os.path.join(".cc-cache", "qa-services")
-# The services' start command is asked for again only this long after it last succeeded: often enough that a
-# service that died comes back, without every test waiting its turn for a command that has nothing to do.
-SERVICES_FRESH_S = 30
-
-
-def _listening(port: int) -> bool:
-    import socket
-    with socket.socket() as s:
-        s.settimeout(2)
-        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def _code(root: str, dst: str) -> None:
@@ -340,7 +348,7 @@ def service_ports(root: str, config: dict) -> dict:
 
 def fill_ports(text: str, ports: dict) -> str:
     """``{NAME}`` in a command written as the app's ports are (common/qa_kit.mjs ``_fill``)."""
-    return re.sub(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: str(ports.get(m.group(1), m.group(0))), str(text or ""))
+    return launch.fill_ports(text, ports)
 
 
 def services_project(root: str) -> str:
@@ -367,34 +375,52 @@ def start_services(root: str, config: dict) -> str:
     with open(os.path.join(root, ".cc-cache", "qa-services.lock"), "a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         ports = service_ports(root, config)
+        try:
+            health = launch.service_probe(named.get("health"), ports)
+        except ValueError as exc:
+            return str(exc)
         if not os.path.isdir(home):
             _code(root, home)
-        try:
-            with open(stamp) as fh:
-                previous = json.load(fh)
-        except (ValueError, OSError):
-            previous = {}
-        if not isinstance(previous, dict):
-            previous = {}
-        if previous.get("ports") == ports and previous.get("start") == named["start"]:
-            if ports and all(_listening(int(p)) and launch.service_owned(p, previous["token"], project)
-                             for p in ports.values()):
+        pending = stamp + ".pending"
+        for path in (pending, stamp):
+            try:
+                with open(path) as fh:
+                    previous = json.load(fh)
+            except (ValueError, OSError):
+                continue
+            if not isinstance(previous, dict) or not previous.get("token"):
+                continue
+            if (path == stamp and previous.get("ports") == ports and previous.get("start") == named["start"]
+                    and previous.get("health", "tcp") == health
+                    and launch.dependency_health({**previous, "health": health}, project, _answers)[1]):
                 return ""
-            if not ports and time.time() - os.path.getmtime(stamp) < SERVICES_FRESH_S:
-                return ""
+            launch.cleanup(previous)
+            os.remove(path)
         for attempt in range(1, launch.ATTEMPTS + 1):
             token = uuid.uuid4().hex
-            if attempt > 1 or any(_listening(int(p)) and not launch.service_owned(p, previous.get("token"), project)
-                                  for p in ports.values()):
+            if attempt > 1 or any(launch.service_status(p, token, project) == "foreign" for p in ports.values()):
                 ports = launch.allocate(ports, token, ports.values())
                 launch.atomic(os.path.join(root, SERVICE_PORTS_FILE), json.dumps(ports))
-            env = {**{k: v for k, v in os.environ.items() if k != "PORT"}, **ports, **launch.configure(home, config, ports), "CSF_LAUNCH_ID": token,
-                   "COMPOSE_PROJECT_NAME": project}
-            problem, retry = launch.start_dependencies(shlex.split(fill_ports(named["start"], ports)), home,
-                                                       env, ports, attempt)
-            if not problem:
-                launch.atomic(stamp, json.dumps(dict(ports=ports, token=token, start=named["start"])))
-                return ""
+            state = dict(ports=ports, token=token, start=named["start"])
+            published = False
+            try:
+                state["health"] = launch.service_probe(named.get("health"), ports)
+                env = {**{k: v for k, v in os.environ.items() if k != "PORT"}, **ports,
+                       **launch.configure(home, config, ports), "CSF_LAUNCH_ID": token,
+                       "COMPOSE_PROJECT_NAME": project}
+                argv = shlex.split(fill_ports(named["start"], ports))
+                problem, retry = launch.start_dependencies(argv, home, env, state, attempt, _answers, pending)
+                if not problem:
+                    launch.atomic(stamp, json.dumps(state))
+                    published = True
+                    return ""
+            except (ValueError, OSError) as exc:
+                return str(exc)
+            finally:
+                if not published:
+                    launch.cleanup(state)
+                if os.path.exists(pending):
+                    os.remove(pending)
             if not retry:
                 break
         return problem
@@ -426,7 +452,7 @@ def _java_tmpdir(options: str, folder: str) -> str:
     return " ".join([*kept, f"-Djava.io.tmpdir={folder}"])
 
 
-def _answers(url: str) -> bool:
+def _answers(url: str, *, strict=False) -> bool:
     """The shared instance this run started on this machine answers. A certificate it signed itself is trusted:
     nothing else on this machine could have signed it. An app with a self-signed one never answered, and every
     `--shared` test was refused (QA run R239). Any other certificate error is still refused."""
@@ -454,7 +480,7 @@ def _answers(url: str) -> bool:
                 raise
             return get(ssl._create_unverified_context())
     except urllib.error.HTTPError as e:
-        return e.code < 500
+        return not strict and e.code < 500
     except (OSError, ValueError):
         return False
 
@@ -562,15 +588,16 @@ def stop_services(root: str) -> list:
     the code). Called when the run ends, however it ends."""
     home = os.path.join(root, SERVICES_REL)
     previous = {}
-    try:
-        stamp = os.path.join(root, ".cc-cache", "qa-services.stamp")
-        with open(stamp) as fh:
-            previous = json.load(fh)
-        if isinstance(previous, dict):
-            launch.cleanup(previous)
-        os.remove(stamp)
-    except (OSError, ValueError):
-        pass
+    stamp = os.path.join(root, ".cc-cache", "qa-services.stamp")
+    for path in (stamp + ".pending", stamp):
+        try:
+            with open(path) as fh:
+                previous = json.load(fh)
+            if isinstance(previous, dict):
+                launch.cleanup(previous)
+            os.remove(path)
+        except (OSError, ValueError):
+            pass
     if not os.path.isdir(home):
         return []
     for path in (SHARED_FILE, SHARED_FILE + ".pending"):
@@ -618,6 +645,45 @@ def source_only(config: dict) -> bool:
 
 def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: str = "", shared: bool = False,
         tree: bool = False) -> int:
+    """Serialize only callers of the same attempt. A crashed owner never licenses a second launch."""
+    private = os.environ.pop("CSF_QA_RECEIPTS", "")
+    if tree or not charter_of(command):
+        return _execute(root, command, label, seconds, result, shared, tree)
+    config = app_config(root)
+    shared = bool(shared and not source_only(config) and not config.get("targetUrl"))
+    purpose = os.environ.get("QA_SAMPLE") if os.environ.get("QA_RUN_BY") == "harness" else None
+    purpose = purpose or "primary"
+    key, version = execution_key(root, command, shared, purpose)
+    folder = private or os.path.join(root, ".cc-cache", "qa-attempts")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, key)
+    with open(path + ".lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(path):
+            try:
+                with open(path) as fh:
+                    receipt = json.load(fh)
+            except (OSError, ValueError):
+                receipt = {}
+            if (not isinstance(receipt, dict) or receipt.get("attempt") != key or receipt.get("sha") != version
+                    or not isinstance(receipt.get("exitCode"), int) or not receipt.get("out")):
+                print("qa-run: previous launch has no terminal receipt. Reconcile before retry.", file=sys.stderr)
+                return NOT_RUN
+            if result:
+                launch.atomic(result, json.dumps(receipt))
+            output = os.path.join(receipt["out"], "output.txt")
+            if os.path.isfile(output):
+                with open(output, "rb") as fh:
+                    shutil.copyfileobj(fh, sys.stdout.buffer)
+            print("qa-run: reused recorded attempt", key[:12], file=sys.stderr)
+            return receipt["exitCode"]
+        receipt = dict(attempt=key, purpose=purpose, sha=version, pid=os.getpid())
+        actual = (label or "trial") + "-" + key[:20]
+        return _execute(root, command, actual, seconds, result, shared, False, receipt, path)
+
+
+def _execute(root, command, label, seconds, result, shared, tree, receipt=None, receipt_path=None):
+    original_command = command
     config = app_config(root)
     target = str(config.get("targetUrl") or "").strip()
     deployed = bool(target)        # a deployed target has no code here; the shared instance (below) does
@@ -659,7 +725,9 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
     remove_tree(out)
     os.makedirs(out, exist_ok=True)
     started = time.time()
-    code = 1
+    # No test outcome exists until the child actually returns. Setup errors
+    # (including a refused port lease) and interrupted launches are not reds.
+    code = NOT_RUN
     apps_stopped = False
     sha = tests_hash(root, charter_of(command), script_of(command)) if charter_of(command) else ""  # the test as it is when it starts
     # A stopped session ends this process with a signal: the clean-up below still runs.
@@ -705,6 +773,20 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
                # The services' ports, for the kit to write into the app's start (`{DB_PORT}`) and for the test itself.
                "QA_SERVICE_PORTS": json.dumps(service_ports(root, app_config(root)))}
         env.pop("PORT", None)
+        nonce = None
+        if receipt:
+            if tests_hash(dst, charter_of(command), script_of(command)) != receipt["sha"]:
+                print("qa-run: test changed while copying", file=sys.stderr)
+                return NOT_RUN
+            env["QA_RESULT"] = os.path.join(scratch, "qa-" + uuid.uuid4().hex + ".json")
+            env["QA_ATTEMPT"] = receipt["attempt"]
+            # The installed adapter captures the one-use challenge before loading
+            # the project. Copying the attempt ID into a result file proves nothing.
+            if os.path.basename(command[0]) in ("node", "nodejs") and env.get("QA_KIT"):
+                nonce = uuid.uuid4().hex
+                env["QA_CHALLENGE"] = nonce
+                command = [command[0], "--import", env["QA_KIT"], *command[1:]]
+            env.pop("QA_SAMPLE", None)
         if not target and config.get("start"):
             local = launch.normalize(config, dst)
             direct = launch.allocate(local["ports"], uuid.uuid4().hex)
@@ -723,6 +805,8 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
             # agent's shell) owns stopping it, and sees its output as it comes.
             # Its output is also kept (the run's `out/output.txt`): a tester's run is the result of its test, with no
             # harness run after it, so what it printed is what the report shows (2026-12-04, "no QA on QA").
+            if receipt:
+                launch.atomic(receipt_path, json.dumps(receipt))
             proc = subprocess.Popen(command, cwd=dst, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE)
             tail: list[bytes] = []
@@ -747,21 +831,37 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
                 t.join()
             with open(os.path.join(out, "output.txt"), "wb") as fh:
                 fh.write(b"".join(tail))
+            if receipt:
+                try:
+                    with open(env["QA_RESULT"]) as fh:
+                        event = json.load(fh)
+                except (OSError, ValueError):
+                    event = None
+                if (nonce and isinstance(event, dict) and event.get("attempt") == receipt["attempt"]
+                        and event.get("challenge") == nonce):
+                    receipt["kind"] = event.get("kind")
         except OSError as e:
             print(f"qa-run: could not start {command[0]!r}: {e}", file=sys.stderr)
             code = 127
         collect(dst, out)
+    except (OSError, ValueError) as exc:
+        if code != NOT_RUN:
+            raise
+        print(f"qa-run: the test did not run: {exc}", file=sys.stderr)
     finally:
         if not apps_stopped:
             stop_apps(dst)
         if not target and uses_compose(app_config(root)):
             compose_down(project_name(dst))  # whether the test stopped its app or was cut off before it could
         remove_tree(dst)
-        if not tree and not str(app_config(root).get("targetUrl") or "").strip():
-            record(root, command, code, seconds=time.time() - started, shared=shared, label=label, sha=sha, out=out)
+        answer = dict(exitCode=code, seconds=round(time.time() - started, 1), out=out, label=label)
+        if receipt:
+            answer.update(receipt, sha=receipt["sha"], kind=receipt.get("kind", "unknown"))
+            launch.atomic(receipt_path, json.dumps(answer))
+            record(root, original_command, code, seconds=answer["seconds"], shared=shared, label=label,
+                   sha=receipt["sha"], out=out, receipt=answer)
         if result:
-            with open(result, "w", encoding="utf-8") as fh:
-                json.dump({"exitCode": code, "seconds": round(time.time() - started, 1), "out": out, "label": label}, fh)
+            launch.atomic(result, json.dumps(answer))
     return code
 
 

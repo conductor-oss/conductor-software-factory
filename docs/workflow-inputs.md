@@ -1,8 +1,7 @@
 # Workflow input reference
 
-This is the input contract for the four workflows in `workers/workflows/`: `swarm` (build a
-request), its internal `swarm_item`, `ship_run` (push a finished run and open its pull request) and
-`pr_review` (review a pull request). An input is **required** when it is listed in `inputParameters`
+Workflow definitions live in `workers/workflows/`. Start builds with `swarm_coder`, publish finished
+work with `ship_run` and request pull request review with `pr_review`. An input is **required** when it is listed in `inputParameters`
 and has no value in `inputTemplate`; every other listed input is **optional**, with the shown default.
 
 Empty strings mean “use the normal runtime default” for that field. Model fields are blank by
@@ -44,6 +43,21 @@ Paste a screenshot into a run description, QA focus or PR review guidance. Revie
 
 The console accepts up to four images. It converts them to JPEG, up to 2048 pixels on the longest edge and 384 KiB combined. API clients can send the same JPEG data URLs in `values.descriptionImages`. Workers place them under `.cc-cache/description-images/` in the run checkout and exclude them from Git.
 
+## `swarm_coder`
+
+Supply `repoPath` and `description` or a supported `link`. Use `continueFrom` to give
+the assessment the prior run and `restoreHarnessFrom` to recover the associated harness when the
+published branch omits it. Existing projects are assessed even without a prior run ID.
+
+With `specs=auto`, the [change assessment](workflows.md#build) decides whether the change needs
+a specification. `none` disables specification work. `tla` and `openspec` require their respective
+format. A matching specification can be preserved if the contract is unchanged. The independent
+`design` setting controls design documentation. `auto` follows the assessed need, `always` writes
+`design/workstreams.md`, and `none` leaves design documents alone. All modes retain executable checks.
+
+The input defaults below are shared with historical `swarm` executions. The
+[build guide](workflows.md#build) describes how `swarm_coder` schedules work and tests it.
+
 ## `swarm`
 
 Required: none.
@@ -58,6 +72,8 @@ link is supplied. The build accepts `requiredChecks` (local IDs), `requiredCi` (
 and `requireCi` (positive published evidence). A linked CI repair preserves its failed check names.
 `ready=trigger` authorizes taking a draft out of draft before CI. The final `delivery` result covers
 the local tree, the published revision and any CI repair.
+
+### Historical `swarm` rounds
 
 After each round's decision, `swarm_permissions` settles the permission requests the round review returned (docs/PERMISSIONS.md): by the run's earlier decisions, the repository's standing grants and the policy, else it waits for an approver deciding through `POST /api/permissions/decide`; `permissionWaitMinutes` bounds the wait (`0`: until decided). Granted paths reach the next round's sessions as `writableRoots`, granted hosts as `allowedDomains`. `skills` (`all`, `none`, names or GitHub links; blank: the worker's `CONDUCTOR_SKILLS`, else all) picks the installed skills every agent of the run is offered, the same on Claude, Codex and Antigravity: `swarm_setup` settles the list once (a link such as `https://github.com/owner/name` is fetched and the skills it holds are installed in the harness's own folder, reported in `skillsInstalled`; a name no skill folder has stops the run there; a skill over 20 MB is left out of `all` and named in `skillsLeftOut`, and refused when a role names it) and every session lists those skills in its prompt (docs/CODING_AGENT_WORKER.md §15). `skills` may also give a role its own skills and require one of it, `{"*": "all", "review": [{"name": "conductor-dev:team-review", "required": true}]}`: a required review skill runs in every item review, the lead rules on its findings at its round review (`findingRulings`), and the loop goes on until it is clean, settled, not converging or at its pass cap (§15).
 
@@ -222,7 +238,11 @@ Required: none.
 
 Optional: `descriptionImages` = `[]`; `repoPath` = `""`; `link` = `""`; `description` = `""`; `ceilingUsd` = `100`; `maxRounds` = `3`; `maxWidth` = `8`; `permissionWaitMinutes` = `0`; `branchName` = `""`; `skills` = `""`; `mobilePlatform` = `""`; `template` = `""` (the product team's mocks wear its design; the build after it lays down its scaffold); `theme` = `""` (the UX theme the mocks are drawn in; Material 3 when blank and no template); `review` = `false` (a product review of what was built: every journey on the running product, its UX, UI and API against the hand-over, written to `product/review.md` with a fix request for a build); `continueFrom` = `""` (the run this one continues: its agents are handed what changed since it and where it ended); `restoreHarnessFrom` = `""` (set by the console on a follow-up of published work: the ref its harness files are brought back from).
 
-The product team (docs/PRODUCT.md): from a request as short as "a CRM" it decides who the product is for, what the best one of its kind would be, its bar, its experience (mocks) and a roadmap of build requests; when a product exists it uses it and critiques it. It builds and tests nothing and starts no other run. Give a `repoPath` (an empty or new folder is a new product) or a `link`. `ceilingUsd` is its budget, shared over its rounds; `maxRounds` the most rounds (its lead hands over earlier when satisfied); `maxWidth` how many lenses work at once. Its lenses and its lead may search and read the web. The run works on a private clone on branch `product/<name>-<run>`, commits only the `product/` folder (brief, bar, roadmap, decisions, mocks, research), hands the branch back to the repository, and ends with a `run_retrospective` that files what it learned under the product's domain.
+[Product](PRODUCT.md) uses the same evidence and review workflow for every run. Give it a `repoPath` or
+a `link`. A new folder starts a design. Set `review` to `true` to assess an existing product. The planner
+chooses assignments for the request, including research, repository inspection, benchmarking, prototyping
+and browser checks when needed. The assignments share the run budget. The team hands off its evidence,
+decisions and roadmap or review on the product branch.
 
 ## `deploy`
 

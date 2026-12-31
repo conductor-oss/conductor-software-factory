@@ -106,6 +106,21 @@ a{color:var(--accent)}
 .rail-actions{padding:0 18px 12px;display:flex;flex-direction:column;gap:10px}
 .rail-actions .btn.primary{width:100%;padding:10px 14px}
 .search{width:100%;border:1px solid var(--surface-line);background:var(--wash);border-radius:var(--control-radius);padding:8px 10px}
+.repo-picker{position:relative;font-size:13px}
+.repo-picker::after{content:"";position:absolute;right:14px;top:calc(50% - 5px);width:6px;height:6px;
+  border:solid var(--ink-2);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+#repositoryFilter{min-width:0;text-overflow:ellipsis;padding-right:32px}
+#repositoryFilter::placeholder{color:var(--ink-2)}
+#repositoryFilter.active[aria-expanded="false"]{background:var(--accent-soft);color:var(--accent)}
+#repositoryList{position:absolute;z-index:10;top:calc(100% + 5px);left:0;width:100%;max-height:min(340px,42dvh);
+  overflow:auto;overscroll-behavior:contain;background:var(--sheet);border:1px solid var(--rule-strong);
+  border-radius:var(--surface-radius);box-shadow:var(--shadow);padding:4px;overflow-wrap:anywhere}
+#repositoryList > div{padding:8px;border-radius:var(--control-radius)}
+#repositoryList [role=option]{cursor:pointer;font-weight:500}
+#repositoryList [aria-selected=true]::before{content:"✓";float:right;margin-left:6px;color:var(--accent)}
+#repositoryList small{display:block;font-size:12px;color:var(--ink-2);font-weight:400}
+#repositoryList [role=option]:hover{background:var(--wash)}
+#repositoryList [role=option].highlight{color:var(--accent);background:var(--accent-soft)}
 .seg{display:flex;background:transparent;border-bottom:1px solid var(--surface-line);gap:4px}
 .seg button{flex:1;border:0;border-bottom:2px solid transparent;background:transparent;padding:5px 0;cursor:pointer;color:var(--ink-2);font-size:13px;font-weight:500}
 .seg button[aria-pressed="true"]{border-bottom-color:var(--accent);color:var(--accent)}
@@ -198,8 +213,8 @@ button.cell:hover{transform:scale(1.25)}
 .legend .cell{width:10px;height:10px}
 
 /* ── tabs ────────────────────────────────────────────── */
-.tabs{display:flex;gap:4px;margin-top:30px;border-bottom:1px solid var(--rule)}
-.tabs button{border:0;background:none;padding:10px 12px;cursor:pointer;color:var(--ink-2);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 2px;margin-top:30px;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;background:none;padding:10px clamp(6px,calc(3vw - 32px),12px);cursor:pointer;color:var(--ink-2);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--sunk);font-size:12px;margin-left:6px;text-align:center}
 .tabs .n.hot{background:var(--blocked);color:var(--on-accent)}
@@ -391,7 +406,26 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .rnums{display:flex;flex-wrap:wrap;gap:26px;margin:4px 0 14px}
 .rnum b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}.rnum b small{font-size:13px;font-weight:400;color:var(--ink-3)}
 .rnum span{font-size:12.5px;color:var(--ink-3)}.rnum.bad b{color:var(--blocked)}
-.rsvg{overflow-x:auto;padding-bottom:4px}
+.rsvg{padding-bottom:4px}
+.rsvg>svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.rgraph{container-type:inline-size}
+@container (max-width:480px){
+  .rtable thead{display:none}
+  .rtable tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 0;border-top:1px solid var(--rule)}
+  .rtable td{border:none;padding:0;overflow-wrap:anywhere}
+  .rtable td::before{content:attr(data-label);display:block;font-size:12px;font-weight:400;color:var(--ink-3)}
+  .rnums{gap:12px}
+}
+.run-path{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:6px 0 14px}
+.run-path button{color:var(--ink-2);background:var(--sunk);font:600 13px var(--sans);padding:7px 9px;border:1px solid var(--rule);border-radius:6px;cursor:pointer;text-align:left}
+.run-path button:hover{border-color:var(--ink-3)}
+.run-path button[data-state]{background:var(--phase-bg);border-color:var(--phase-border);color:var(--ink)}
+.run-path button[data-state="done"]::before{content:"✓ ";color:var(--done)}
+.run-path small{display:block;margin-top:3px;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.rsvg .node:focus rect{stroke-width:2.6}
+.rsvg .phase-name{font:600 10px var(--sans);fill:var(--ink-3);letter-spacing:.07em}
+.card .stage-name{font:600 11px var(--sans);color:var(--ink-3);margin-bottom:3px}
+.flow-detail{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .rsvg .edge{fill:none;stroke:var(--ink-3);stroke-width:1.5}.rsvg .edge.met{stroke:var(--done)}
 .rsvg .hub{fill:var(--ink-3)}.rsvg .hub.met{fill:var(--done)}
 .rnote{margin:8px 0 0;font-size:12.5px;color:var(--ink-3);max-width:90ch}
@@ -401,13 +435,17 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .rtable{border-collapse:collapse;font-size:13px;margin-top:12px;width:100%;max-width:760px;font-variant-numeric:tabular-nums}
 .rtable th,.rtable td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--rule)}.rtable th{font-weight:500;color:var(--ink-3)}
 .rtable tr{cursor:pointer}.rtable tr:hover td{background:var(--sunk)}.rtable tr.on td{font-weight:600}
-.kanban{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;align-items:start;padding-bottom:12px}
+.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(204px,1fr);gap:14px;align-items:start;padding-bottom:12px;overflow-x:auto}
 .col h4{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
 .col h4 .c{color:var(--ink-3);font-weight:400}
 .col h4 i{width:8px;height:8px;border-radius:2px;display:inline-block}
 .card{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px 11px;margin-bottom:8px;cursor:pointer;display:block;width:100%;text-align:left;color:inherit}
 .card:hover{border-color:var(--rule-strong)}
-.card .id{font-weight:600;font-size:14px}
+.card .id{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.card.test-card .id{display:flex;align-items:center;gap:7px}
+.card.test-card .id::before{content:"";width:7px;height:7px;border:1.5px solid currentColor;border-radius:2px;transform:rotate(45deg)}
+.rsvg .node.test-node .nid{font-style:italic}
+.test-command{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 var(--mono)}
 .card .d{font-size:13px;color:var(--ink-2);margin-top:3px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .card .f{font-size:12px;color:var(--ink-3);margin-top:6px;display:flex;gap:8px}
 .card.compact{padding:7px 11px;margin-bottom:6px}.card.compact .d{-webkit-line-clamp:1}.card.compact .f{margin-top:3px}
@@ -779,6 +817,12 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
       <button class="btn primary" id="newRun" type="button">
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span id="newRunLabel">New run</span></button>
+      <div class="repo-picker">
+        <input class="search" id="repositoryFilter" role="combobox" placeholder="All repositories"
+          aria-label="Filter by repository location" aria-controls="repositoryList" aria-expanded="false"
+          aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="repositoryList" role="listbox" aria-label="Repositories" hidden></div>
+      </div>
       <input class="search" id="search" type="search" placeholder="Find a run" aria-label="Find a run">
       <div class="seg" role="group" aria-label="Show">
         <button type="button" data-filter="active" aria-pressed="true">Active</button>
@@ -860,19 +904,23 @@ const STATES = [
   ["backlog","Queued"],["budget","Waits for budget"],["blocked","Blocked"],["done","Done"]];
 const STATE_LABEL = Object.fromEntries(STATES);
 const CELL_ORDER = ["done","review","in_progress","reopened","ready","backlog","budget","blocked"];
-const BOARD_ORDER = ["in_progress","review","reopened","done","blocked","ready","backlog","budget"];
+const BOARD_ORDER = ["backlog","ready","in_progress","review","reopened","blocked","budget","done"];
 
 try { localStorage.removeItem("swarmToken"); } catch {}
 const ui = window.factoryView || {};
 let READY = false;
 let RUNS = [], FILTER = "active", QUERY = "", CURRENT = null, VIEW = null, TAB = "activity", TIMER = null;
-let GRAPH_ROUND = null;   // the round the Board tab draws as a graph (null: the latest)
+let GRAPH_ROUND = null;   // null follows the latest round
+const graphObserver = new ResizeObserver(entries=>{
+  for(const {target} of entries) if(target.isConnected) drawGraph(target);
+});
 // Backend workflows can remain available to API clients without a console area.
 const consoleWorkflow = name => name !== "deploy";
+const BUILD_WORKFLOW = "swarm_coder_v3";  // new builds; runs of swarm_coder and swarm stay readable
 const AREAS = ["chore", "build", "qa", "product", "review"];
 let AREA = "build", QA_NEW = null; try { const a = localStorage.getItem("swarmArea"); AREA = AREAS.includes(a) ? a : "build"; } catch (e) {}
 const AREA_PREFIX = {chore:"/chore", build: "", qa: "/qa", product: "/product", review: "/review"};
-const runHref = id => "#" + AREA_PREFIX[ui.aggregate ? ui.area(RUNS.find(run=>run.id===id)?.workflow || VIEW?.run?.workflow || "swarm") : AREA] + "/run/" + encodeURIComponent(id);
+const runHref = id => "#" + AREA_PREFIX[ui.aggregate ? ui.area(RUNS.find(run=>run.id===id)?.workflow || VIEW?.run?.workflow || BUILD_WORKFLOW) : AREA] + "/run/" + encodeURIComponent(id);
 let LAUNCHERS = null, DRAWER_ITEM = null;
 const THREADS = {};  // run id -> [{q, a, pending, error}]: the conversation survives every refresh
 
@@ -986,23 +1034,115 @@ async function loadWho(){
 
 /* ── run list ────────────────────────────── */
 let runListMessage = "Loading runs…";
+const repoByArea = new Map();
+const repositoryOf = run => run.repository || run.repoName || "";
+const repoInput = $("#repositoryFilter"), repoList = $("#repositoryList");
+const repoName = path => path.split("/").filter(Boolean).pop() || path;
+let repoOptions = [], visibleRepos = [], listGeneration = 0;
+function highlightRepo(option){
+  repoList.querySelector(".highlight")?.classList.remove("highlight");
+  if(!option){ repoInput.removeAttribute("aria-activedescendant"); return; }
+  option.classList.add("highlight");
+  repoInput.setAttribute("aria-activedescendant",option.id);
+  option.scrollIntoView({block:"nearest"});
+}
+function showRepositories(typing=false){
+  const value = repoByArea.get(AREA) || "";
+  repoInput.classList.toggle("active",!!value);
+  repoInput.title=value || "Filter by repository location";
+  if(repoList.hidden){
+    const name=repoName(value);
+    repoInput.value=name===value ? name : name+" — "+value;
+    return;
+  }
+  // Polling can add repositories while someone types. Keep the query and highlighted path.
+  const query = repoInput.value.trim().toLowerCase();
+  const locations = new Set(ui.readOnly ? RUNS.map(repositoryOf).filter(Boolean) : repoOptions);
+  if(value) locations.add(value);
+  const paths = [...locations].filter(path=>path.toLowerCase().includes(query))
+    .sort((a,b)=>repoName(a).localeCompare(repoName(b)) || a.localeCompare(b));
+  if(!query) paths.unshift("");
+  const previous = typing ? null : repoList.querySelector(".highlight")?.dataset.path;
+  if(!typing && repoList.childElementCount && paths.length===visibleRepos.length && paths.every((p,i)=>p===visibleRepos[i])) return;
+  visibleRepos=paths;
+  repoList.innerHTML=paths.map((path,i)=>{
+    const name=repoName(path);
+    const detail = name===path ? "" : `<small>${esc(path)}</small>`;
+    return `<div role="option" id="repo-option-${i}" aria-selected="${path===value}" data-path="${esc(path)}">${esc(name || "All repositories")}${detail}</div>`;
+  }).join("") || '<div role="status" class="dim">No matching repositories</div>';
+  highlightRepo(paths.length ? repoList.children[Math.max(0,paths.indexOf(previous))] : null);
+}
+function openRepositories(event){
+  if(event.type!=="input"){
+    if(!repoList.hidden) return;
+    repoInput.value="";
+  }
+  repoInput.placeholder="Type a name or path";
+  repoInput.setAttribute("aria-expanded","true");
+  repoList.hidden=false;
+  showRepositories(event.type==="input");
+}
+function closeRepositories(){
+  repoList.hidden=true;
+  visibleRepos=[];
+  repoList.replaceChildren();
+  repoInput.setAttribute("aria-expanded","false");
+  repoInput.removeAttribute("aria-activedescendant");
+  repoInput.placeholder="All repositories";
+  showRepositories();
+  if(document.activeElement===repoInput) repoInput.select();
+  repoInput.scrollLeft=0;
+}
+function chooseRepository(option){
+  if(!option) return;
+  repoByArea.set(AREA,option.dataset.path);
+  closeRepositories();
+  renderRuns();
+  if(!CURRENT && !SETTINGS_TAB && !QA_NEW) renderHome();
+  if(!ui.readOnly) loadRuns();
+}
+repoInput.addEventListener("focus",openRepositories);
+repoInput.addEventListener("click",openRepositories);
+repoInput.addEventListener("blur",closeRepositories);
+repoInput.addEventListener("input",openRepositories);
+repoInput.addEventListener("keydown",event=>{
+  if(event.isComposing) return;
+  const key=event.key;
+  if(!["ArrowDown","ArrowUp","Enter","Escape"].includes(key)) return;
+  if(key==="Escape" && repoList.hidden) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if(key==="Escape") return closeRepositories();
+  if(repoList.hidden) return openRepositories(event);
+  const current=repoList.querySelector(".highlight");
+  if(key==="Enter") return chooseRepository(current);
+  if(current) highlightRepo((key==="ArrowDown" ? current.nextElementSibling : current.previousElementSibling) || current);
+});
+repoList.addEventListener("mousedown",event=>event.preventDefault());
+repoList.addEventListener("click",event=>chooseRepository(event.target.closest('[role="option"]')));
 async function loadRuns(){
   const area = AREA;
-  const kind=({build:"swarm",review:"pr_review"}[area]||area);
+  const kind=({build:BUILD_WORKFLOW,review:"pr_review"}[area]||area);
   if(ui.readOnly) return ui.loadLists(kind);
-  const r=await api("/api/swarm-runs" + (area==="build" ? "" : "?area=" + area)).catch(()=>null);
-  if(area!==AREA) return;
+  const generation = ++listGeneration;
+  const query = new URLSearchParams({area, repositories:"1", repository:repoByArea.get(area)||""});
+  const r=await api("/api/swarm-runs?" + query).catch(()=>null);
+  if(area!==AREA || generation!==listGeneration) return;
+  if(r?.body.repositories) repoOptions = r.body.repositories;
   RUNS = (r?.body.items || []).filter(run=>consoleWorkflow(run.workflow));
   runListMessage = r?.body.error || (!r?.ok || !Array.isArray(r.body.items) ? "Run history is unavailable. Retrying automatically." : "");
   renderRuns(runListMessage);
   if(!CURRENT && !SETTINGS_TAB && !QA_NEW) renderHome(runListMessage);
 }
-function matches(x){ if(!QUERY) return true; const q=QUERY.toLowerCase();
-  return [x.title,x.repoName,x.id,x.subsystem,ui.aggregate && ui.area(x.workflow)].some(v=>String(v||"").toLowerCase().includes(q)); }
+function matchesRepo(x){ const selected=repoByArea.get(AREA); return !selected || repositoryOf(x)===selected; }
+function matches(x){ if(!matchesRepo(x)) return false; if(!QUERY) return true; const q=QUERY.toLowerCase();
+  return [x.title,x.repoName,x.repository,x.id,x.subsystem,ui.aggregate && ui.area(x.workflow)].some(v=>String(v||"").toLowerCase().includes(q)); }
 function renderRuns(error=runListMessage){
-  const byId = Object.fromEntries(RUNS.map(r=>[r.id,r]));
-  const tops = RUNS.filter(r => !r.parent || !byId[r.parent]);
-  const kids = {}; RUNS.filter(r=>r.parent && byId[r.parent]).forEach(r=>(kids[r.parent] ||= []).push(r));
+  showRepositories();
+  const filtered = RUNS.filter(matchesRepo);
+  const byId = Object.fromEntries(filtered.map(r=>[r.id,r]));
+  const tops = filtered.filter(r => !r.parent || !byId[r.parent]);
+  const kids = {}; filtered.filter(r=>r.parent && byId[r.parent]).forEach(r=>(kids[r.parent] ||= []).push(r));
   let shown = tops.filter(r => FILTER==="all" || runState(r)[0]==="running" || r.id===CURRENT || (kids[r.id]||[]).some(k=>k.id===CURRENT));
   shown = shown.filter(r => matches(r) || (kids[r.id]||[]).some(matches));
   const row = (r, child) => { const [cls,label] = runState(r);
@@ -1010,7 +1150,7 @@ function renderRuns(error=runListMessage){
     return `<a class="runrow${child?" child":""}" href="${runHref(r.id)}" aria-current="${r.id===CURRENT}">
       <span class="dot ${cls}" title="${label}"></span>
       <span class="t">${esc(child ? (r.subsystem||r.title) : r.title)}</span><span class="s">${spend}</span>
-      ${child ? "" : `<span class="m"><span>${r.workflow==="pr_review" ? "review" : r.continues ? "Follow-up" : esc(r.workflow==="qa" ? qaShort(r) : r.workflow)}</span>${r.repoName?`<span>${esc(r.repoName)}</span>`:""}${WORKERS.enabled && r.worker?`<span class="mono" title="The worker it runs on">${esc(r.worker)}</span>`:""}<span>${waitingFor(r) ? "waiting for "+esc(r.worker)+" to come online" : label==="Running"?"started "+ago(r.startTime):ago(r.endTime||r.startTime)}</span></span>`}
+      ${child ? "" : `<span class="m"><span>${r.workflow==="pr_review" ? "review" : r.continues ? "Follow-up" : /^swarm/.test(r.workflow) ? "Build" : esc(r.workflow==="qa" ? qaShort(r) : r.workflow)}</span>${r.repoName?`<span>${esc(r.repoName)}</span>`:""}${WORKERS.enabled && r.worker?`<span class="mono" title="The worker it runs on">${esc(r.worker)}</span>`:""}<span>${waitingFor(r) ? "waiting for "+esc(r.worker)+" to come online" : label==="Running"?"started "+ago(r.startTime):ago(r.endTime||r.startTime)}</span></span>`}
     </a>`; };
   let html = error ? `<div class="banner">${esc(error)}</div>` : "";
   if(!shown.length && ui.readOnly){ if(!error) html += `<div class="empty">${FILTER==="active" ? "No ongoing runs match in this area. Choose All to browse finished runs." : "No runs match."}</div>`; }
@@ -1021,7 +1161,7 @@ function renderRuns(error=runListMessage){
     if(open) html += ks.slice().sort((a,b)=>toMs(a.startTime)-toMs(b.startTime)).map(k=>row(k,true)).join("");
   }
   html += ui.more?.() || "";
-  $("#runlist").innerHTML = html;
+  patchMarkup($("#runlist"),html);
 }
 $("#search").addEventListener("input", e => { QUERY = e.target.value.trim(); renderRuns(); if(ui.aggregate && !CURRENT) renderHome(); });
 function setRunFilter(value){
@@ -1047,8 +1187,8 @@ function renderHome(error=runListMessage){
 let lastDesk = "";
 function paintDesk(error, services=""){
   const [name, description, action] = DESKS[AREA];
-  const rows = RUNS.filter(run=>AREA==="qa" || !run.parent);
-  const active = ui.readOnly ? ui.ongoing : rows.filter(run=>runState(run)[0]==="running");
+  const rows = RUNS.filter(run=>(AREA==="qa" || !run.parent) && matchesRepo(run));
+  const active = ui.readOnly ? ui.ongoing.filter(matchesRepo) : rows.filter(run=>runState(run)[0]==="running");
   const recent = rows.filter(run=>runState(run)[0]!=="running").sort((left,right)=>toMs(right.endTime||right.startTime)-toMs(left.endTime||left.startTime)).slice(0,5);
   const list = (title, runs) => `<section class="ledger"><h2>${title}</h2>${runs.map(run=>{
     const [state, label] = runState(run);
@@ -1069,12 +1209,15 @@ function paintDesk(error, services=""){
 }
 
 /* ── run page ────────────────────────────── */
+let runRequest = 0;
 async function loadRun(){
   if(!CURRENT) return;
   const id = CURRENT;
   if(ui.readOnly) return ui.loadRun(id);
+  const request = ++runRequest;
   const [r, d] = await Promise.all([api("/api/run?run="+encodeURIComponent(id)), api("/api/discussion?run="+encodeURIComponent(id))]);
-  if(id!==CURRENT) return;
+  if(id!==CURRENT || request!==runRequest) return;
+  if(!r.ok && r.status>=500 && VIEW && TAB==="graph") return;
   if(!r.ok){ VIEW=null; $("#page").innerHTML=`<div class="banner">${esc(r.body.error||'Run details unavailable.')}</div>`; return; }
   if(r.body.canEdit===false && !READ_TABS.includes(TAB)) TAB='activity';
   VIEW = r.body; VIEW.discussion = (d.body && d.body.posts) || []; renderRun();
@@ -1089,6 +1232,55 @@ function tickLive(){
   document.querySelectorAll("[data-since]").forEach(el=>{ const since=Number(el.dataset.since); if(!since) return;
     el.textContent = (el.dataset.prefix||"") + (el.dataset.fmt==="dur" ? dur(since*1000) : elapsedText(since)) + (el.dataset.suffix||""); });
 }
+// Keep interactive nodes mounted as live data changes. Graph tasks are keyed by their
+// stable work IDs even when a new dependency changes the order of the SVG nodes.
+function patchMarkup(root, html, {keepGraph=false}={}){
+  const template=document.createElement("template");
+  template.innerHTML=html;
+  function identity(node){
+    if(node.nodeType!==Node.ELEMENT_NODE) return "";
+    const key=node.id || node.getAttribute("data-item") || node.getAttribute("data-phase") ||
+      (node.localName==="a" && node.getAttribute("href")) || node.getAttribute("role") || node.classList[0] || "";
+    return node.localName+"|"+key;
+  }
+  function patch(parent, next){
+    const available=new Map();
+    for(const child of parent.childNodes){
+      const key=identity(child) || child.nodeName;
+      if(!available.has(key)) available.set(key,[]);
+      available.get(key).push(child);
+    }
+    let cursor=parent.firstChild;
+    for(const wanted of [...next.childNodes]){
+      const key=identity(wanted) || wanted.nodeName;
+      const old=available.get(key)?.shift();
+      if(!old){
+        parent.insertBefore(wanted,cursor);
+        continue;
+      }
+      if(old!==cursor){
+        if(parent.moveBefore && old.nodeType===Node.ELEMENT_NODE) parent.moveBefore(old,cursor);
+        else parent.insertBefore(old,cursor);
+      }
+      cursor=old.nextSibling;
+      if(old.isEqualNode(wanted)) continue;
+      if(old.nodeType!==Node.ELEMENT_NODE){
+        old.nodeValue=wanted.nodeValue;
+        continue;
+      }
+      if(keepGraph && old.classList.contains("rgraph")) continue;
+      for(const name of old.getAttributeNames()){
+        if(!wanted.hasAttribute(name)) old.removeAttribute(name);
+      }
+      for(const {name,value} of wanted.attributes){
+        if(old.getAttribute(name)!==value) old.setAttribute(name,value);
+      }
+      patch(old,wanted);
+    }
+    for(const unused of available.values()) for(const child of unused) child.remove();
+  }
+  patch(root,template.content);
+}
 function rerenderRun(){ $("#page").dataset.key = ""; renderRun(); }
 function renderRun(){
   const v = VIEW; if(!v) return;
@@ -1098,7 +1290,8 @@ function renderRun(){
   // page every four seconds, collapsing every open panel and resetting the scroll position.
   // The Files tab's own state (a folder listed, a file opened) is part of what the reader sees: left out,
   // a loaded folder never drew and the tab sat on "Loading the run's files…".
-  const key = viewKey(v) + (TAB==="board" ? "|round:" + GRAPH_ROUND : "") + (TAB==="files" ? "|files:" + [FILES.run, FILES.at, FILES.dir, FILES.folder?FILES.folder.dir+":"+(FILES.folder.entries||[]).length:"",
+  if(page.dataset.run!==CURRENT) GRAPH_ROUND=null;
+  const key = viewKey(v) + (TAB==="graph" ? "|round:" + GRAPH_ROUND : "") + (TAB==="files" ? "|files:" + [FILES.run, FILES.at, FILES.dir, FILES.folder?FILES.folder.dir+":"+(FILES.folder.entries||[]).length:"",
     FILES.open, FILES.source?"src":"", FILES.file?(FILES.file.path||"")+":"+((FILES.file.content||"").length):"",
     FILES_MODE, FILES.changesAt||"", FILES.diff?(FILES.diff.path||"")+":"+((FILES.diff.diff||"").length):"",
     // the changed view's own state: folders opened or shut, the filter and the statuses shown
@@ -1107,6 +1300,10 @@ function renderRun(){
   const openDetails = new Set([...page.querySelectorAll("details[open]")].map(d=>d.querySelector("summary")?.textContent.trim()).filter(Boolean));
   const openClamps = new Set([...page.querySelectorAll(".open")].map(e=>e.textContent.trim().slice(0,120)).filter(Boolean));
   const scrollY = page.dataset.run===CURRENT ? window.scrollY : 0;
+  const previousBoard = page.dataset.run===CURRENT && page.dataset.tab===TAB ? page.querySelector(".kanban") : null;
+  const sameGraph = page.dataset.run===CURRENT && page.dataset.tab==="graph" && TAB==="graph";
+  const mainScroll = sameGraph ? $("#main").scrollTop : null;
+  if(!sameGraph) graphObserver.disconnect();
   const run = v.run, snap = v.snapshot||{}, board = v.board||{}, roll = board.rollup||{};
   const [cls,label] = runState(run);
   const running = cls==="running";
@@ -1123,7 +1320,7 @@ function renderRun(){
   const brief = v.input?.description || v.input?.request || "";
   const keepComposer = page.querySelector("#msg")?.value || "";
   const focusMsg = document.activeElement?.id === "msg";
-  page.innerHTML = `
+  const html = `
     ${v.parent ? `<div class="crumb"><a href="#/run/${encodeURIComponent(v.parent)}">${esc(parent ? parent.title : "Parent program")}</a> / ${esc(run.subsystem||"team")}</div>` : ""}
     ${v.conductor ? `<div class="banner">${esc(v.conductor)}</div>` : ""}
     <div class="head">
@@ -1182,16 +1379,22 @@ function renderRun(){
     ${checksStrip(v)}
     ${skillReviewPanel(v.skillReview)}
     <div class="tabs" role="tablist">
-      ${v.review ? tab("review","Review", (v.review.draft?.comments||[]).length || null, !!v.review.waiting) : ""}${v.product ? tab("product","Product", (v.product.rounds||[]).length || null) : ""}${v.qa ? tab("report","Report", qaFound(v.qa) || null, qaFound(v.qa)>0) + tab("risks","Risk map", (v.qa.plan?.risks||[]).length || null) : ""}${tab("activity","Activity", (v.live?.running||[]).length || null, (v.live?.running||[]).length>0)}${tab("timeline","Timeline", (v.live?.steps||[]).length || null)}${tab("board","Board", (board.items||[]).length)}
+      ${v.review ? tab("review","Review", (v.review.draft?.comments||[]).length || null, !!v.review.waiting) : ""}${v.product ? tab("product","Product", (v.product.rounds||[]).length || null) : ""}${v.qa ? tab("report","Report", qaFound(v.qa) || null, qaFound(v.qa)>0) + tab("risks","Risk map", (v.qa.plan?.risks||[]).length || null) : ""}${tab("activity","Activity", (v.live?.running||[]).length || null, (v.live?.running||[]).length>0)}${tab("timeline","Timeline", (v.live?.steps||[]).length || null)}${tab("board","Board", boardStages(board).length)}${tab("graph","Dependency graph",null)}
       ${tab("escalations","Escalations", escs.length, escs.length>0)}${tab("constraints","Constraints", cons.length)}${tab("learnings","Lessons", (board.lessons||[]).length)}${tab("files","Files", FILES.run===CURRENT && FILES.overview ? FILES.overview.changedTotal || null : null)}${ui.aggregate ? "" : tab("ask", runState(v.run)[0]==="running" ? "Tell or ask" : "Ask", null)}
     </div>
     <div class="panel" role="tabpanel">${renderTab(v)}</div>`;
+  if(sameGraph) patchMarkup(page,html,{keepGraph:true});
+  else page.innerHTML=html;
   if(page.querySelector("#msg")){ page.querySelector("#msg").value = keepComposer; if(focusMsg) page.querySelector("#msg").focus(); }
   // What the reader had opened stays open; where they were stays where they were.
   page.querySelectorAll("details").forEach(d=>{ if(openDetails.has(d.querySelector("summary")?.textContent.trim())) d.open = true; });
   page.querySelectorAll(".clamp, .feed li>div").forEach(e=>{ if(openClamps.has(e.textContent.trim().slice(0,120))) e.classList.add("open"); });
+  const graph = page.querySelector(".panel > .rgraph");
+  if(previousBoard && page.querySelector(".kanban")) page.querySelector(".kanban").scrollLeft=previousBoard.scrollLeft;
+  if(graph){ drawGraph(graph,true); graphObserver.observe(graph); }
   page.dataset.run = CURRENT; page.dataset.tab = TAB; page.dataset.key = key;
   ui.afterRun?.();
+  if(mainScroll!==null && $("#main").scrollTop!==mainScroll) $("#main").scrollTop=mainScroll;
   if(scrollY) window.scrollTo(0, scrollY);
   document.title = run.title + " · Conductor Software Factory";
 }
@@ -1303,6 +1506,7 @@ function whyNotPanel(w){
   return `<div class="result none"><h3>Why it is not delivered</h3>
     <div class="d">It ended because ${esc(w.ended)}. ${w.checks ? `${w.green} of ${w.checks} checks pass.` : ""}</div>
     ${(w.red||[]).length ? `<ul class="list">${w.red.slice(0,12).map(r=>`<li><span class="mono">${esc(r.id)}</span><div class="faint mono" style="font-size:12px">${esc(r.said)}</div></li>`).join("")}</ul>` : ""}
+    ${w.passes ? `<details><summary>Pass history and remaining work</summary><pre style="white-space:pre-wrap">${esc(JSON.stringify(w.passes,null,2))}</pre></details>` : ""}
     ${w.lead ? `<details><summary>The lead's last review</summary><p>${esc(w.lead)}</p></details>` : ""}
     <div class="d faint">Continue this work starts a follow-up on this branch for what is left.</div></div>`;
 }
@@ -1346,7 +1550,9 @@ function resultPanel(r){
   if(r.error) return `<div class="result none"><h3>Where the work is</h3><div class="d">${esc(r.error)}</div></div>`;
   const a = r.actions||{}, pr = r.pullRequest||{};
   // A QA run that found defects: a build run can be started from its report to fix them.
-  const fixable = VIEW && VIEW.qa ? (((VIEW.qa.report||{}).defects)||[]).length : 0;
+  const qaReport = VIEW?.qa?.report || {};
+  const repairable = new Set((qaReport.findings||[]).filter(f=>!["partial","disputed"].includes(f.status)).map(f=>f.id));
+  const fixable = (qaReport.defects||[]).filter(d=>(d.tests||[]).some(id=>repairable.has(id))).length;
   const branch = branchLabel(r.branch);
   if(!r.exists) return `<div class="result none"><h3>Branch ${branch} is gone</h3><div class="d">It was deleted or renamed in ${esc(r.repo)}.</div></div>`;
   const delta = r.inPlace ? `Committed straight onto your branch in ${esc(r.repo)}.`
@@ -1489,7 +1695,7 @@ function failurePanel(f, actions){
       ${actions.startOver ? `<button class="btn sm" type="button" onclick="askStartOver()">Start over</button>` : ""}
       ${actions.editAndRun ? `<button class="btn sm" type="button" onclick="editAndRun()">Edit and run again</button>` : ""}</div>` : ""}</div>`;
 }
-const READ_TABS=["activity","timeline","board","files"];
+const READ_TABS=["activity","timeline","board","graph","files"];
 function visibleReadTab(id){return READ_TABS.includes(id) || ui.tab?.(id);}
 function tab(id, label, n, hot){ if(readOnlyRun() && !visibleReadTab(id)) return ""; return `<button role="tab" type="button" aria-selected="${TAB===id}" onclick="setTab('${id}')">${label}${n!=null?`<span class="n${hot?" hot":""}">${n}</span>`:""}</button>`; }
 function setTab(id){ if(readOnlyRun() && !visibleReadTab(id)) return; TAB=id; history.replaceState(null,"",`${runHref(CURRENT)}/${id}`); ui.beforeRoute?.(); renderRun(); }
@@ -1541,6 +1747,58 @@ function itemActivity(it){
     budget:"Awaiting budget",reopened:"Awaiting reassignment"})[it.state] || "";
 }
 function legend(){ return `<div class="legend">${["done","review","in_progress","reopened","blocked","budget"].map(s=>`<span><i class="cell ${s}"></i>${STATE_LABEL[s]}</span>`).join("")}<span><i class="cell"></i>Not started</span></div>`; }
+
+function boardStages(board){
+  if(board.runGraph){
+    const cards = new Map((board.items||[]).map(item=>[item.id,item]));
+    const graph = board.runGraph.items.filter(node=>!node.historical).map(node=>{
+      const item = cards.get(node.id);
+      cards.delete(node.id);
+      return item ? {...item, ...node} : node;
+    });
+    return [...graph,...cards.values()];
+  }
+  if(!board.rounds?.some(r=>r.numbers?.tests)) return board.items || [];
+  const cards = new Map((board.items||[]).map(item=>[item.id,item]));
+  const stages = new Map();
+  for(const round of board.rounds||[]){
+    if(!round.numbers?.tests) continue;
+    for(const node of round.items){
+      if(node.testId) stages.set(node.owner, [...(stages.get(node.owner)||[]), node]);
+      else {
+        stages.set(node.id, []);
+        if(cards.has(node.id)) cards.set(node.id, {...cards.get(node.id), ...node});
+      }
+    }
+  }
+  return [...cards.values()].flatMap(card=>[card, ...(stages.get(card.id)||[])]);
+}
+function flowNode(id){ return VIEW?.board?.runGraph?.items.find(node=>node.flowStage && node.id===id); }
+function stageCard(node){
+  return `<button class="card compact stage-card" type="button" data-item="${esc(node.id)}" onclick="openItem(this.dataset.item)">
+    <div class="stage-name">${esc(node.phase)}</div><div class="id">${esc(node.title)}</div>
+    <div class="f">${esc(testLabel({...node,result:node.result||STATE_LABEL[node.state]||""}))}</div></button>`;
+}
+function showPhase(button){
+  const box=document.querySelector(".rsvg");
+  const el=[...box.querySelectorAll(".node")].find(el=>el.dataset.item===button.dataset.target);
+  if(!el) return;
+  el.scrollIntoView({block:"center",inline:"nearest"});
+  el.focus({preventScroll:true});
+}
+function testNode(id){
+  return VIEW?.board?.rounds?.flatMap(r=>r.items).find(node=>node.testId && node.id===id);
+}
+function testLabel(node){
+  if(node.seconds == null) return node.result;
+  const time = node.seconds < 1 ? Math.round(node.seconds*1000)+" ms" : span(node.seconds);
+  return node.result+" · "+time;
+}
+function testCard(node){
+  return `<button class="card test-card compact" type="button" data-item="${esc(node.id)}" onclick="openItem(this.dataset.item)">
+    <div class="id">${esc(node.title)}</div><div class="d">${esc(node.testId)}</div>
+    <div class="f">${esc(testLabel(node))}${node.attempt>1 ? " · attempt "+Number(node.attempt) : ""}</div></button>`;
+}
 
 function renderTab(v){
   const snap=v.snapshot||{}, board=v.board||{};
@@ -1659,19 +1917,20 @@ function renderTab(v){
         <h4>Browse</h4><div class="dim mono" style="padding:0 12px 6px;font-size:12px;overflow-wrap:anywhere">${crumbs}</div>${browse}
       </div><div class="view">${view}</div></div>`;
   }
+  if(TAB==="graph") return board.runGraph || board.rounds?.length
+    ? '<section class="rgraph" aria-label="Dependency graph"></section>'
+    : '<div class="empty">No dependencies to display yet. The graph appears when the plan is ready.</div>';
   if(TAB==="board"){
-    const items = board.items||[];
+    const items = boardStages(board), byId = new Map(items.map(it=>[it.id, it]));
     if(!items.length) return `<div class="empty">The board fills in once the plan is cut into work items.</div>`;
     const by = {}; items.forEach(it=>(by[it.state] ||= []).push(it));
     const live = runState(v.run)[0]==="running";
-    // Done comes right after the active columns, not last behind the queue, and empty columns are left out (Working
-    // stays while the run is live): Done was the column nobody could find (run R065).
-    return roundGraph(board.rounds||[]) + `<div class="kanban">${BOARD_ORDER.map(s=>[s, STATE_LABEL[s]]).filter(([s])=>by[s]?.length || (live && s==="in_progress")).map(([s,label])=>`
+    return `<div class="kanban">${BOARD_ORDER.map(s=>[s, STATE_LABEL[s]]).filter(([s])=>by[s]?.length || (live && ["backlog","in_progress","done"].includes(s))).map(([s,label])=>`
       <div class="col"><h4><i style="background:var(--${{in_progress:"working",review:"review",reopened:"reopened",ready:"queued",backlog:"queued",budget:"budget",blocked:"blocked",done:"done"}[s]})"></i>${label}<span class="c">${(by[s]||[]).length}</span></h4>
-        ${(by[s]||[]).map(it=>`<button class="card${s==="done"?" compact":""}" type="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)"><div class="id">${esc(it.id)}</div>
+        ${(by[s]||[]).map(it=>it.flowStage ? stageCard(it) : it.testId ? testCard(it) : `<button class="card${s==="done"?" compact":""}" type="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)">${it.phase?`<div class="stage-name">${esc(it.phase)}</div>`:""}<div class="id">${esc(it.id)}</div>
           <div class="d">${esc(it.title||it.description||"")}</div>
           ${itemActivity(it)?`<div class="f"><strong>${esc(itemActivity(it))}</strong></div>`:""}
-          <div class="f">${it.deliverable==="docs"?"<span>documents</span>":""}${it.attempt ? (VIEW && VIEW.qa && it.round ? `<span>round ${esc(it.round)}</span>` : `<span>attempt ${Number(it.attempt)}</span>`) : ""}${cardTime(it)}${it.rung!=null?`<span title="${esc(it.rungReason||"")}">rung ${esc(String(it.rung))}</span>`:""}${(it.files||[]).length?`<span>${it.files.length} file${it.files.length>1?"s":""}</span>`:""}${pendingDeps(it).length && !/starts when/.test(it.reason||"")?`<span title="${esc(pendingDeps(it).join(", "))}">waits for ${esc(pendingDeps(it).join(", "))}</span>`:""}</div>${["backlog","budget","blocked","reopened"].includes(it.state)&&it.reason?`<div class="d faint" style="font-size:12.5px">${esc(it.reason)}</div>`:""}</button>`).join("")}
+          <div class="f">${it.deliverable==="docs"?"<span>documents</span>":""}${it.attempt ? (VIEW && VIEW.qa && it.round ? `<span>round ${esc(it.round)}</span>` : `<span>attempt ${Number(it.attempt)}</span>`) : ""}${cardTime(it)}${it.rung!=null?`<span title="${esc(it.rungReason||"")}">rung ${esc(String(it.rung))}</span>`:""}${(it.files||[]).length?`<span>${it.files.length} file${it.files.length>1?"s":""}</span>`:""}${pendingDeps(it, byId)}</div>${["backlog","budget","blocked","reopened"].includes(it.state)&&it.reason?`<div class="d faint" style="font-size:12.5px">${esc(it.reason)}</div>`:""}</button>`).join("")}
       </div>`).join("")}</div>`;
   }
   if(TAB==="escalations"){
@@ -1713,8 +1972,10 @@ function pickRound(n){ GRAPH_ROUND = n; renderRun(); }
 // their own, and each group of items joined to one another has a band of its own, so two groups' lines never share
 // the space between two columns. Each column once listed its items in plan order: run R134's round 1 drew eight lines up to
 // `server-wiring` across the six coming down from `console-foundation` (2026-12-04).
-function graphLayout(items, waves){
-  const W = 270, H = 60, GX = 128, GY = 14, PAD = 8, THIN = 16, BAND = 34;
+function graphLayout(items, waves, available=Infinity){
+  const lifecycle = items.some(it=>it.flowStage), hasTests = items.some(it=>it.testId || it.flowStage);
+  const minWidth = Math.min(lifecycle ? 176 : hasTests ? 192 : 270, Math.max(176,available-56));
+  const H = lifecycle ? 76 : 60, GX = lifecycle ? 34 : hasTests ? 48 : 128, GY = 14, PAD = 8, THIN = 16, BAND = 34;
   const col = {}; (waves||[]).forEach((ids, c)=>ids.forEach(id=>{ col[id] = c; }));
   const deps = {}; (items||[]).forEach(it=>{ if(col[it.id] !== undefined)
     deps[it.id] = [...new Set(it.dependsOn||[])].filter(d=>col[d] !== undefined && col[d] < col[it.id]); });
@@ -1802,81 +2063,155 @@ function graphLayout(items, waves){
     ids.forEach(id=>{ y[id] += cursor - top; });
     cursor = Math.max(...ids.map(id=>y[id] + tall(id)/2)) + BAND;
   }
-  const pos = {}, x = c=>PAD + c*(W+GX);
-  order.forEach((ids, c)=>ids.forEach(id=>{ y[id] += PAD; if(!thin.has(id)) pos[id] = {x: x(c), y: y[id] - H/2}; }));
-  let width = order.length ? PAD*2 + order.length*W + (order.length-1)*GX : 0;
-  let height = order.length ? Math.max(...Object.keys(y).map(id=>y[id] + tall(id)/2)) + PAD : 0;
-  // 3. Lines: out of the right side of the item waited for, into the left side of the one that waits, level at both
-  // ends; through a stand-in a line runs straight across that column. `pts` are each line's turning points.
-  const bend = (x1, y1, x2, y2)=>{ const m = (x1+x2)/2; return `C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
+  // Fold only between dependency columns. Alternate direction so an edge that crosses a
+  // fold can turn in the outer gutter, without crossing the cards in either row.
+  const margin = order.length*(minWidth+GX)-GX+2*PAD > available ? 28 : PAD;
+  const fit = Math.max(1, Math.floor((available-2*margin+GX)/(minWidth+GX)));
+  const rows = Math.max(1, Math.ceil(order.length/fit));
+  const columns = Math.max(1, Math.ceil(order.length/rows));
+  const room = Math.floor((available-2*margin-(columns-1)*GX)/columns);
+  const W = rows>1 ? Math.max(minWidth,Math.min(minWidth+44,room)) : minWidth;
+  const row = c=>Math.floor(c/columns), dir = c=>row(c)%2 ? -1 : 1;
+  const x = c=>margin + (dir(c)>0 ? c%columns : columns-1-c%columns)*(W+GX);
+  const exit = c=>x(c)+(dir(c)>0 ? W : 0), entry = c=>x(c)+(dir(c)>0 ? 0 : W);
+  const pos = {}, turns = [];
+  let width = order.length ? 2*margin+columns*W+(columns-1)*GX : 0, height = 0;
+  for(let c=0; c<order.length; c+=columns){
+    const ids = order.slice(c,c+columns).flat();
+    if(!ids.length) continue;
+    const top = Math.min(...ids.map(id=>y[id]-tall(id)/2));
+    const offset = (c ? height+30 : PAD)-top;
+    turns[row(c)] = height+15;
+    for(const id of ids){
+      y[id] += offset;
+      if(!thin.has(id)) pos[id] = {x:x(col[id]), y:y[id]-H/2};
+    }
+    height = Math.max(...ids.map(id=>y[id]+tall(id)/2));
+  }
+  if(height) height += PAD;
+  const bend = (x1,y1,x2,y2,m=(x1+x2)/2)=>`C${m} ${y1} ${m} ${y2} ${x2} ${y2}`;
   const edges = chains.map(chain=>{
-    const a = chain[0], b = chain[chain.length-1], pts = [[x(col[a]) + W, y[a]]];
-    let d = `M${pts[0][0]} ${pts[0][1]}`, px = pts[0][0], py = pts[0][1];
-    chain.slice(1).forEach(id=>{ const last = id === b, tx = x(col[id]) - (last ? 7 : 0);
-      d += " " + bend(px, py, tx, y[id]); px = tx; py = y[id]; pts.push([px, py]);
-      if(!last){ px = x(col[id]) + W; d += ` L${px} ${py}`; pts.push([px, py]); } });
-    return {from: [a], to: b, d, pts, arrow: true};
+    const a=chain[0], b=chain[chain.length-1], pts=[[exit(col[a]),y[a]]];
+    let d=`M${pts[0][0]} ${y[a]}`;
+    for(const id of chain.slice(1)){
+      const c=col[id], last=id===b, tx=entry(c)-(last ? 6*dir(c) : 0);
+      const [px,py]=pts[pts.length-1];
+      const turn=row(c)!==row(c-1) ? px+dir(c-1)*(margin+2) : undefined;
+      d += " "+bend(px,py,tx,y[id],turn);
+      pts.push([tx,y[id]]);
+      if(!last){
+        d += ` L${exit(c)} ${y[id]}`;
+        pts.push([exit(c),y[id]]);
+      }
+    }
+    return {from:[a], to:b, d, pts, arrow:true};
   });
-  const mean = ids=>ids.reduce((s, id)=>s + y[id], 0) / ids.length, dots = [];
+  const mean = ids=>ids.reduce((s,id)=>s+y[id],0)/ids.length, dots=[];
   bundles.forEach(g=>{
-    const c = col[g.to[0]], hx = x(c) - GX/2, hy = (mean(g.from) + mean(g.to)) / 2;
-    dots.push({x: hx, y: hy, from: g.from});
-    g.from.forEach(a=>{ const sx = x(col[a]) + W;
-      edges.push({from: [a], to: null, d: `M${sx} ${y[a]} ${bend(sx, y[a], hx, hy)}`, pts: [[sx, y[a]], [hx, hy]], arrow: false}); });
-    g.to.forEach(b=>{ const tx = x(c) - 7;
-      edges.push({from: g.from, to: b, d: `M${hx} ${hy} ${bend(hx, hy, tx, y[b])}`, pts: [[hx, hy], [tx, y[b]]], arrow: true}); });
+    const c=col[g.to[0]], fold=row(c)!==row(c-1);
+    const hx=entry(c)-dir(c)*(fold ? margin-5 : GX/2);
+    const hy=fold ? turns[row(c)] : (mean(g.from)+mean(g.to))/2;
+    dots.push({x:hx, y:hy, from:g.from});
+    g.from.forEach(a=>{ const sx=exit(c-1);
+      edges.push({from:[a], to:null, d:`M${sx} ${y[a]} ${bend(sx,y[a],hx,hy)}`, pts:[[sx,y[a]],[hx,hy]], arrow:false}); });
+    g.to.forEach(b=>{ const tx=entry(c)-dir(c)*6;
+      edges.push({from:g.from, to:b, d:`M${hx} ${hy} ${bend(hx,hy,tx,y[b])}`, pts:[[hx,hy],[tx,y[b]]], arrow:true}); });
   });
-  // 4. The items joined to nothing: a grid of their own, under the rest.
+  // Items without dependencies have no arrows and can use all the available space.
   let caption = null;
   if(loose.length){
-    const fit = Math.max(order.length, loose.length <= 6 ? 1 : Math.min(4, Math.ceil(loose.length/6)));
-    const rows = Math.ceil(loose.length / fit), gap = 22, y0 = height ? height + 38 : PAD;
-    if(height) caption = {x: PAD, y: height + 22};
-    loose.forEach((id, k)=>{ pos[id] = {x: PAD + Math.floor(k/rows)*(W+gap), y: y0 + (k%rows)*(H+GY)}; });
-    width = Math.max(width, PAD*2 + fit*W + (fit-1)*gap);
-    height = y0 + rows*H + (rows-1)*GY + PAD;
+    const gap=22, y0=height ? height+38 : PAD;
+    const count=Math.min(loose.length, Math.max(1, Math.floor((available-2*PAD+gap)/(W+gap))));
+    const rows=Math.ceil(loose.length/count);
+    if(height) caption = {x:PAD, y:height+22};
+    loose.forEach((id,k)=>{ pos[id]={x:PAD+(k%count)*(W+gap), y:y0+Math.floor(k/count)*(H+GY)}; });
+    width=Math.max(width, PAD*2+count*W+(count-1)*gap);
+    height=y0+rows*H+(rows-1)*GY+PAD;
   }
   const left = pairs.length, implied = Object.keys(deps).reduce((n, b)=>n + deps[b].length, 0) - left;
   return {pos, edges, dots, width, height, W, H, caption, implied};
 }
 const GRAPH_COLOR = {in_progress:"working", review:"review", reopened:"reopened", done:"done", blocked:"blocked", ready:"queued", backlog:"queued", budget:"budget"};
-function roundGraph(rounds){
+function phaseButton(phase,items){
+  // Parallel branches can be in different phases. Count current checks once
+  // and link to actual work, never an old failed attempt on the same path.
+  const steps=items.filter(it=>it.phase===phase && !it.historical);
+  if(!steps.length) return "";
+  const order=["in_progress","review","blocked","budget","reopened","ready","backlog","done"];
+  const counts=new Map(order.map(s=>[s,steps.filter(it=>it.state===s).length]));
+  const target=order.map(s=>steps.find(it=>it.state===s)).find(Boolean) || steps[0];
+  const state=target.state, color=GRAPH_COLOR[state]||"queued", done=counts.get("done");
+  const progress=steps.length>1 ? done+"/"+steps.length+" "+(phase==="Test"?"passed":"done") : "";
+  const states=order.filter(s=>s!=="done" && counts.get(s)).map(s=>
+    (steps.length>1 ? counts.get(s)+" " : "")+(steps.length>1 ? STATE_LABEL[s].toLowerCase() : STATE_LABEL[s]));
+  const details=[progress,...states].filter(Boolean).join(" · ") || (phase==="Test"?"Passed":"Done");
+  return `<button type="button" data-phase="${phase}" data-state="${esc(state)}" data-target="${esc(target.id)}"
+    style="--phase-bg:var(--${color}-soft);--phase-border:var(--${color})"
+    onclick="showPhase(this)">${phase}<small>${esc(details)}</small></button>`;
+}
+const graphMarkup = new WeakMap();
+function drawGraph(container, dataChanged=false){
+  const style=getComputedStyle(container);
+  const width=Math.floor(container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight));
+  if(width<=0 || (!dataChanged && width===Number(container.dataset.width))) return;
+  container.dataset.width=width;
+  const board=VIEW.board;
+  const html=roundGraph(board.rounds||[],board.runGraph,width);
+  if(graphMarkup.get(container)===html) return;
+  graphMarkup.set(container,html);
+  patchMarkup(container,html);
+  const headers=[...container.querySelectorAll(".rtable th")];
+  for(const row of container.querySelectorAll(".rtable tbody tr")){
+    [...row.cells].forEach((cell,i)=>cell.dataset.label=headers[i].textContent);
+  }
+}
+function roundGraph(rounds, flow, available){
+  if(flow) rounds = [...rounds.filter(r=>r.round!==flow.round),flow];
   if(!rounds.length) return "";
   const r = rounds.find(x=>x.round===GRAPH_ROUND) || rounds[rounds.length-1], n = r.numbers||{};
-  // An id is wrapped over two lines at its hyphens, never cut: "repair-native-registration-af…" said nothing.
-  const lines = id => { if(id.length <= 34) return [id, ""];
-    const cut = id.lastIndexOf("-", 34) > 12 ? id.lastIndexOf("-", 34) + 1 : 34;
-    const rest = id.slice(cut); return [id.slice(0, cut), rest.length > 34 ? rest.slice(0, 33) + "…" : rest]; };
-  const g = graphLayout(r.items||[], r.waves||[]), pos = g.pos, W = g.W, H = g.H, width = Math.ceil(g.width), height = Math.ceil(g.height);
-  const stateOf = {}; (r.items||[]).forEach(it=>{ stateOf[it.id] = it.state; });
+  const g = graphLayout(r.items||[], r.waves||[], available), pos = g.pos, W = g.W, H = g.H, width = Math.ceil(g.width), height = Math.ceil(g.height);
+  const limit = Math.floor((W-24)/8);
+  const lines = id => { if(id.length <= limit) return [id, ""];
+    const at = Math.max(id.lastIndexOf("-",limit-1),id.lastIndexOf(" ",limit-1));
+    const cut = at>=6 ? at+1 : limit;
+    const rest = id.slice(cut); return [id.slice(0, cut), rest.length > limit ? rest.slice(0, limit-1) + "…" : rest]; };
+  const stateOf = {}, names = {};
+  (r.items||[]).forEach(it=>{ stateOf[it.id] = it.state; names[it.id] = it.testId || it.flowStage ? it.title : it.id; });
   // A line is green once every item it comes from is done: what still holds an item back stays dark.
   const met = from => from.every(a=>stateOf[a]==="done");
   const edges = g.edges.map(e=>`<path d="${e.d}" class="edge${met(e.from)?" met":""}"${e.arrow?` marker-end="url(#${met(e.from)?"arrow-met":"arrow"})"`:""}/>`).join("")
     + g.dots.map(d=>`<circle cx="${d.x}" cy="${d.y}" r="3" class="hub${met(d.from)?" met":""}"/>`).join("")
-    + (g.caption ? `<text x="${g.caption.x}" y="${g.caption.y}" class="nst">Independent items: they need no other item, and no other item needs them</text>` : "");
+    + (g.caption ? `<text x="${g.caption.x}" y="${g.caption.y}" class="nst">Independent items</text>` : "");
   const nodes = (r.items||[]).map(it=>{ const p = pos[it.id]; if(!p) return ""; const c = GRAPH_COLOR[it.state] || "queued";
     const pend = (it.dependsOn||[]).filter(d=>stateOf[d] !== undefined && stateOf[d] !== "done");
-    const [l1, l2] = lines(it.id), waits = it.state!=="done" && r.running && pend.length > 0;
-    const state = it.waitsForBudget ? (r.running ? "Next round: waits for budget" : "Left out of this round for budget") : waits ? "Waits for " + pend.length + (pend.length===1?" item":" items") : (STATE_LABEL[it.state]||it.state||"");
-    return `<g class="node" tabindex="0" role="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)" onkeydown="if(event.key==='Enter')openItem(this.dataset.item)">
-      <title>${esc(it.id)}: ${esc(it.title||"")}${(it.dependsOn||[]).length?` (after ${esc(it.dependsOn.join(", "))})`:""}</title>
+    const [l1, l2] = lines(names[it.id]), waits = it.state!=="done" && r.running && pend.length > 0;
+    const state = it.flowStage ? testLabel({...it,result:it.result||STATE_LABEL[it.state]||""}) : it.testId ? testLabel(it) : it.waitsForBudget ? (r.running ? "Next round: waits for budget" : "Left out of this round for budget") : waits ? "Waits for " + pend.length + (pend.length===1?" item":" items") : (STATE_LABEL[it.state]||it.state||"");
+    const offset = r.lifecycle ? 16 : 0;
+    return `<g data-phase="${esc(it.phase||"")}" data-state="${esc(it.state)}" data-historical="${!!it.historical}" class="node${it.testId?" test-node":""}${it.flowStage?" stage-node":""}" tabindex="0" role="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openItem(this.dataset.item)}">
+      <title>${esc(names[it.id])} · ${esc(it.testId||it.title||"")} · ${esc(state)}${(it.dependsOn||[]).length?` (after ${esc(it.dependsOn.map(id=>names[id]||id).join(", "))})`:""}</title>
       <rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="9" style="fill:var(--${c}-soft);stroke:var(--${c})${it.state==="budget"?";stroke-dasharray:5 4":""}"/>
-      <text x="${p.x+12}" y="${p.y+19}" class="nid">${esc(l1)}</text>${l2?`<text x="${p.x+12}" y="${p.y+35}" class="nid">${esc(l2)}</text>`:""}
-      <text x="${p.x+12}" y="${p.y+(l2?52:38)}" class="nst">${esc(state)}</text></g>`; }).join("");
+      ${r.lifecycle?`<text x="${p.x+12}" y="${p.y+17}" class="phase-name">${esc(it.phase.toUpperCase())}</text>`:""}
+      <text x="${p.x+12}" y="${p.y+offset+19}" class="nid">${esc(l1)}</text>${l2?`<text x="${p.x+12}" y="${p.y+offset+35}" class="nid">${esc(l2)}</text>`:""}
+      <text x="${p.x+12}" y="${p.y+offset+(l2?52:38)}" class="nst">${esc(state)}</text></g>`; }).join("");
   const chips = rounds.map(x=>`<button type="button" class="rchip${x.round===r.round?" on":""}" onclick="pickRound(${x.round})" title="${x.compiled?"run as its dependency graph":"before the graph: items started one another"}">Round ${x.round}${x.compiled?"":" (old)"}</button>`).join("");
   const num = (v, label, bad) => `<div class="rnum${bad?" bad":""}"><b>${v}</b><span>${label}</span></div>`;
-  const ended = !r.running;
-  return `<section class="rgraph">
-    <div class="rhead"><h3>Round ${r.round}${r.running?" (running)":""} as its dependency graph</h3><div class="rchips">${chips}</div></div>
-    <p class="rsub">${r.compiled ? "Conductor runs it as one workflow of nested fork/join: what does not depend on each other runs side by side, and an item starts the moment what it needs is done." : "Before the graph: each finished item started what was ready from inside its own run."}</p>
-    <div class="rnums">${num(n.items||0, "items")}${num(n.peakAtOnce||0, "sessions at once, at most")}${num(span(n.longestQueueSeconds||0), "longest a ready item waited", (n.longestQueueSeconds||0) > 120)}${num(n.held||0, "held", (n.held||0) > 0)}${r.running ? num(n.waiting||0, "waiting for a dependency") : num(n.neverStarted||0, "never started", (n.neverStarted||0) > 0)}</div>
-    ${(r.items||[]).length ? `<div class="rsvg"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Round ${r.round}'s items and what each waits for">
+  const phases = ["Plan","Build","Test","Fix","Integrate","Review","Delivery"];
+  const path = phases.map(phase=>phaseButton(phase,r.items)).join("");
+  const childUrl = r.revision && VIEW?.conductorUrl ? new URL(encodeURIComponent(r.revision),VIEW.conductorUrl).href : "";
+  return `
+    ${r.lifecycle ? `<div class="rhead"><h3>Dependency graph</h3><div class="rchips">${rounds.length>1?chips:""}${childUrl?`<a class="conductor-link" href="${esc(childUrl)}" target="_blank" rel="noopener">Work graph · Round ${esc(String(r.round))} ↗</a>`:""}</div></div>
+    <div class="run-path" aria-label="Jump to a stage">${path}</div>` : `
+    <div class="rhead"><h3>Round ${r.round}${r.running?" (running)":""}</h3><div class="rchips">${chips}</div></div>
+    <p class="rsub">${n.tests ? "Select a test to see its result and the workstream responsible for it." : r.compiled ? "Conductor runs it as one workflow of nested fork/join: what does not depend on each other runs side by side, and an item starts the moment what it needs is done." : "Before the graph: each finished item started what was ready from inside its own run."}</p>
+    <div class="rnums">${num(n.items||0, n.tests?"workstreams":"items")}${n.tests ? num(n.tests,"tests") : ""}${num(n.peakAtOnce||0, "sessions at once, at most")}${num(span(n.longestQueueSeconds||0), "longest a ready item waited", (n.longestQueueSeconds||0) > 120)}${num(n.held||0, "held", (n.held||0) > 0)}${r.running ? num(n.waiting||0, "waiting for a dependency") : num(n.neverStarted||0, "never started", (n.neverStarted||0) > 0)}</div>
+    `}
+    ${(r.items||[]).length ? `<div class="rsvg"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="${r.lifecycle?"Run graph from planning to delivery":"Round "+r.round+" dependencies"}">
       <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--ink-3)"/></marker>
         <marker id="arrow-met" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--done)"/></marker></defs>
       ${edges}${nodes}</svg></div>
-    ${g.edges.length ? `<p class="rnote">A line runs from an item to one that waits for it, and turns green when the first is done.${g.implied ? ` ${g.implied} ${g.implied===1?"line is":"lines are"} left out because another path already says it: an item that waits for B, which waits for A, shows no line of its own to A.` : ""}</p>` : ""}` : `<div class="dim">No items in this round.</div>`}
+    ${r.lifecycle ? `<p class="rnote">Parallel branches run together. Each workstream tests its own changes and fixes failed checks before dependent work starts.</p>` : g.edges.length ? `<p class="rnote">A line runs from an item to one that waits for it, and turns green when the first is done.${g.implied ? ` ${g.implied} ${g.implied===1?"line is":"lines are"} left out because another path already says it: an item that waits for B, which waits for A, shows no line of its own to A.` : ""}</p>` : ""}` : `<div class="dim">No items in this round.</div>`}
     ${rounds.length > 1 ? `<table class="rtable"><thead><tr><th>Round</th><th>Items</th><th>Sessions at once</th><th>Longest a ready item waited</th><th>Held</th><th>Never started</th></tr></thead><tbody>${rounds.map(x=>{const m=x.numbers||{}; return `<tr class="${x.round===r.round?"on":""}" onclick="pickRound(${x.round})"><td>${x.round}${x.compiled?"":" <span class=\"dim\">old</span>"}${x.running?" <span class=\"dim\">running</span>":""}</td><td>${m.items||0}</td><td>${m.peakAtOnce||0}</td><td>${span(m.longestQueueSeconds||0)}</td><td>${m.held||0}</td><td>${x.running?`<span class="dim">${m.waiting||0} waiting</span>`:(m.neverStarted||0)}</td></tr>`;}).join("")}</tbody></table>` : ""}
-  </section>`;
+`;
 }
 
 /* ── actions ─────────────────────────────── */
@@ -1885,9 +2220,13 @@ function go(id){ location.hash = runHref(id); }
 function span(seconds){ const s = Math.round(seconds||0); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s/60)} min` : `${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min`; }
 // The items an item still waits for: its dependencies that are not done. A card kept saying "waits for
 // runtime-build-foundation" after that item was done and its dependents had started (run R120).
-function pendingDeps(it){ const items = (VIEW && VIEW.board && VIEW.board.items) || [];
-  const done = new Set(items.filter(x=>x.state==="done").map(x=>x.id));
-  return (it.dependsOn||[]).filter(d=>!done.has(d)); }
+function pendingDeps(it, byId){
+  if(/starts when/.test(it.reason||"")) return "";
+  const pending = (it.dependsOn||[]).filter(id=>byId.get(id)?.state!=="done")
+    .map(id=>byId.get(id)?.testId ? byId.get(id).title : id);
+  const labels = esc(pending.join(", "));
+  return pending.length ? `<span title="${labels}">waits for ${labels}</span>` : "";
+}
 function cardTime(it){ const t = it.timing; if(!t) return "";
   const who = VIEW && VIEW.qa ? ["tester","challenger"] : ["agent","reviewer"];
   return `<span class="took" title="${who[0]} ${span(t.workSeconds)}${t.reviewSeconds ? `, ${who[1]} ${span(t.reviewSeconds)}` : ""}">${span(t.seconds)}${t.running ? " so far" : ""}</span>`; }
@@ -1971,8 +2310,8 @@ function followUpChore(){
                        descriptionImages:VIEW.brief?.images || []});
 }
 function continueRun(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, product: !!VIEW.product};
-  openLaunch(VIEW.product ? "product" : "swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo,
-    ...(VIEW.product ? {productV2:!!VIEW.product.plan?.mode,review:!!VIEW.workflowInput?.review} : {})}); }
+  openLaunch(VIEW.product ? "product" : BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo,
+    ...(VIEW.product ? {review:!!VIEW.workflowInput?.review} : {})}); }
 // A product run's hand-off as a build run: the request is left empty, and the console fills it from the team's roadmap.
 function continueDuplicate(run, repo, branch){
   CONTINUE_FROM = {run, title: "the earlier build of this step", branch};
@@ -1984,9 +2323,9 @@ function productReview(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURREN
   openLaunch("product", {repoPath: VIEW.result.continueIn || VIEW.result.repo, review: true}); }
 // A build that fixes what a product review found: the console fills its request from the review.
 function fixFromReview(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, build: true, reviewFix: true};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
 function buildProduct(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, build: true};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
 async function openPullRequest(){
   const r = await write("/api/ship", {run:CURRENT, how:"pr"});
   if(r.ok){ toast("Pushing the branch and opening the pull request."); loadRun(); }
@@ -2343,7 +2682,7 @@ async function openFile(path){
   if(FILES.run!==run || FILES.open!==path) return; FILES.file = r.body||{error:"could not read it"}; renderRun();
 }
 async function refreshDrawerTrace(){
-  if(readOnlyRun() || !DRAWER_ITEM || DRAWER_TRACE_BUSY) return;
+  if(readOnlyRun() || !DRAWER_ITEM || DRAWER_TRACE_BUSY || flowNode(DRAWER_ITEM) || testNode(DRAWER_ITEM)) return;
   const id = DRAWER_ITEM; DRAWER_TRACE_BUSY = true;
   try{ const t = await api(`/api/trace?run=${encodeURIComponent(CURRENT)}&item=${encodeURIComponent(id)}`);
        if(DRAWER_ITEM!==id) return; DRAWER_ITEM_TRACE = t.body.timeline||[]; DRAWER_ITEM_FILES = t.body.files||null; renderDrawerState(); }
@@ -2383,7 +2722,35 @@ function showItemFile(path){
 function drawerHistoryHtml(){ return `<h3>History</h3>${DRAWER_ITEM_TRACE===null ? `<div class="empty">Loading…</div>` : DRAWER_ITEM_TRACE.length ?
         `<ol class="timeline">${DRAWER_ITEM_TRACE.map(e=>`<li><div class="when">${clock(e.ts)} · ${esc(e.kind)}</div><div>${esc(e.summary)}</div></li>`).join("")}</ol>` : `<div class="empty">No history yet.</div>`}`; }
 function renderDrawerState(){
-  const it = (VIEW?.board?.items||[]).find(x=>x.id===DRAWER_ITEM) || {id:DRAWER_ITEM};
+  const stage = flowNode(DRAWER_ITEM);
+  if(stage){
+    const drawer = $("#drawer"), all = VIEW.board.runGraph.items;
+    drawer.dataset.item = stage.id;
+    const previous = stage.dependsOn.map(id=>all.find(n=>n.id===id)).filter(Boolean);
+    patchMarkup(drawer,`<header><div style="flex:1"><h2>${esc(stage.title)}</h2>
+      <div id="drawerBadge">${esc(stage.phase)} · ${esc(testLabel({...stage,result:stage.result||STATE_LABEL[stage.state]||""}))}</div></div>
+      <button class="btn quiet" type="button" onclick="closeDrawer()" aria-label="Close">Close</button></header>
+      <div class="body">${stage.detail?`<section class="flow-detail">${esc(stage.detail)}</section>`:""}
+      ${previous.length?`<section><h3>Depends on</h3>${previous.map(n=>`<button class="btn quiet sm" data-item="${esc(n.id)}" onclick="openItem(this.dataset.item)">${esc(n.flowStage||n.testId?n.title:n.id)}</button>`).join(" ")}</section>`:""}</div>`);
+    return;
+  }
+  const test = testNode(DRAWER_ITEM);
+  if(test){
+    const detail = VIEW.board.testDetails?.[test.id] || {};
+    const drawer = $("#drawer");
+    drawer.dataset.item = test.id;
+    patchMarkup(drawer,`<header><div style="flex:1"><h2>${esc(test.title)}</h2>
+      <div id="drawerBadge">${esc(testLabel(test))}${test.attempt ? " · attempt " + Number(test.attempt) : ""}</div></div>
+      <button class="btn quiet" type="button" onclick="closeDrawer()" aria-label="Close">Close</button></header>
+      <div class="body"><section><h3>Check</h3>${esc(test.testId)}</section>
+        ${detail.command ? `<section><h3>Command</h3><pre class="test-command">${esc(detail.command)}</pre></section>` : ""}
+        ${detail.exitCode!=null ? `<section>Exit code ${esc(String(detail.exitCode))}</section>` : ""}
+        <section><h3>Workstream</h3><button class="btn quiet sm" data-item="${esc(test.owner)}" onclick="openItem(this.dataset.item)">${esc(test.owner)}</button></section>
+      </div>`);
+    return;
+  }
+  const original = VIEW?.board?.items?.find(x=>x.id===DRAWER_ITEM);
+  const it = original ? boardStages(VIEW.board).find(x=>x.id===DRAWER_ITEM) : {id:DRAWER_ITEM};
   const d = $("#drawer");
   if(d.dataset.item === DRAWER_ITEM){
     const set = (sel, html) => { const el = d.querySelector(sel); if(el && el.innerHTML !== html) el.innerHTML = html; };
@@ -2400,7 +2767,7 @@ function renderDrawerState(){
       <section id="drawerLatest">${drawerLatestHtml(it)}</section>
       <section id="drawerFiles">${drawerFilesHtml()}</section>
       ${(it.acceptanceCriteria||[]).length ? `<section><h3>Done when</h3><ul style="margin:0;padding-left:18px">${it.acceptanceCriteria.map(c=>`<li>${esc(c)}</li>`).join("")}</ul></section>`:""}
-      ${(it.dependsOn||[]).length ? `<section><h3>Depends on</h3><div>${it.dependsOn.map(d=>`<button class="btn quiet sm" data-item="${esc(d)}" onclick="openItem(this.dataset.item)">${esc(d)}</button>`).join(", ")}: it starts the moment the last of these is accepted by its review.</div></section>`:""}
+      ${(it.dependsOn||[]).length ? `<section><h3>Depends on</h3><div>${it.dependsOn.map(d=>`<button class="btn quiet sm" data-item="${esc(d)}" onclick="openItem(this.dataset.item)">${esc(testNode(d)?.title||flowNode(d)?.title||d)}</button>`).join(", ")}</div></section>`:""}
       ${(it.files||[]).length ? `<section><h3>Files</h3><div class="files">${it.files.map(esc).join("<br>")}</div></section>`:""}
       ${(it.acceptanceTests||[]).length ? `<section><h3>Acceptance tests</h3><div class="files">${it.acceptanceTests.map(esc).join("<br>")}</div></section>`:""}
       ${readOnlyRun() ? "" : `<section class="steer"><h3>Steer this item</h3>
@@ -2432,6 +2799,7 @@ const QA_SUITES = [["functional","Functional","against the stated behaviour"],["
 // a five-round Deep run was still in round four after an hour and a half (QA run R249).
 const QA_DEPTH = {quick:{rounds:1, usd:40, text:"one round of about six charters (one per suite), about 20 minutes"}, standard:{rounds:1, usd:75, text:"one wide round of about twelve charters, about 25 minutes"}, deep:{rounds:2, usd:150, text:"two wide rounds, about 50 minutes"}};
 function setArea(area, navigate){
+  if(!repoList.hidden) closeRepositories();
   AREA = !ui.aggregate && AREAS.includes(area) ? area : "build"; try{ if(!ui.aggregate) localStorage.setItem("swarmArea", AREA); }catch(e){}
   document.querySelectorAll(".seg.area button").forEach(x=>x.setAttribute("aria-pressed", x.dataset.area===AREA));
   const noun = {chore:"chore", build: "run", qa: "QA run", product: "product run", review: "review"}[AREA];
@@ -2439,7 +2807,7 @@ function setArea(area, navigate){
   $("#search").placeholder = (/^[aeiou]/i.test(noun) ? "Find an " : "Find a ") + noun; $("#search").setAttribute("aria-label", $("#search").placeholder);
   $("#filterAll").textContent = "All " + noun + "s";
   ui.reset?.();
-  RUNS = []; runListMessage = "Loading runs…"; renderRuns(runListMessage);
+  repoOptions=[]; RUNS = []; runListMessage = "Loading runs…"; renderRuns(runListMessage);
   if(navigate){ setRail(false); CURRENT=null; VIEW=null; QA_NEW=null; closeDrawer(); const to = "#" + (AREA_PREFIX[AREA] || "/");
     if(location.hash===to) route(); else location.hash = to; }
   return loadRuns().catch(()=>{});
@@ -2643,11 +3011,11 @@ async function fixFindings(){
   const r = await api("/api/qa/fix-request?run=" + encodeURIComponent(CURRENT));
   if(!r.ok || !r.body.description){ toast("This QA run has no finding to fix."); return; }
   CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: (VIEW.result && VIEW.result.branch) || "", fix: r.body};
-  openLaunch("swarm", {repoPath: (VIEW.result && VIEW.result.repo) || VIEW.run.repo || "", description: r.body.description});
+  openLaunch(BUILD_WORKFLOW, {repoPath: (VIEW.result && VIEW.result.repo) || VIEW.run.repo || "", description: r.body.description});
 }
 // product → build → QA → fix → ...: the runs this one came from and every run started from it, each a link to its page
 // in its own area, and what each is still waiting on (a hand-over nobody has built, a build nobody has tested).
-const CHAIN_HREF = {chore:"#/chore/run/", product:"#/product/run/", qa:"#/qa/run/", swarm:"#/run/"};
+const CHAIN_HREF = {chore:"#/chore/run/", product:"#/product/run/", qa:"#/qa/run/", swarm:"#/run/", swarm_coder:"#/run/", [BUILD_WORKFLOW]:"#/run/"};
 function chainPanel(c){
   if(!c) return "";
   // The runs of this work in the order they started, not as a tree: product, build, QA and fix runs can come in
@@ -2677,8 +3045,8 @@ async function openOnMachine(path){
         : (r.body.error || "Could not open it")); }
 function buildNextStep(){ const s = VIEW?.nextStep; if(!s || !VIEW.result) return;
   CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, step: s};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo, description: s.request}); }
-const QA_STATUS = {confirmed:"Confirmed", intermittent:"Intermittent", disputed:"Disputed"};
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo, description: s.request}); }
+const QA_STATUS = {confirmed:"Confirmed", intermittent:"Intermittent", partial:"Partial evidence", disputed:"Disputed"};
 function qaReportHtml(v){
   const qa = v.qa || {}, plan = qa.plan || {}, rep = qa.report || {};
   if(!qa.planned) return `<div class="empty">The QA lead is reading the code and mapping where it can break. The report appears after the first round.</div>`;
@@ -2695,7 +3063,7 @@ function qaReportHtml(v){
   const suites = `<div class="qasuites">${QA_SUITES.map(([id,name])=> ran.includes(id) && !why[id] ? `<div><b>${name}</b>${tally(per[id])}</div>` : `<div class="off"><b>${name}</b>not run: ${esc(why[id] || "not planned")}</div>`).join("")}
     ${notRun.filter(n=>!QA_SUITES.some(s=>s[0]===n.suite)).map(n=>`<div class="off"><b>${esc(capital(n.suite))}</b>${esc(n.why)}</div>`).join("")}</div>`;
   const head = `<div class="qasum"><span class="badge ${cls}">${label}</span>
-    <span>${rep.verdict ? `${(rep.defects||[]).length ? (rep.defects.length+" defect"+(rep.defects.length===1?"":"s")+": ") : ""}${counts.confirmed||0} confirmed, ${counts.intermittent||0} intermittent, ${counts.disputed||0} disputed failing test${((counts.confirmed||0)+(counts.intermittent||0)+(counts.disputed||0))===1?"":"s"}; ${counts.passed||0} passed` : "The first round is still running."}</span>
+    <span>${rep.verdict ? `${(rep.defects||[]).length ? (rep.defects.length+" defect"+(rep.defects.length===1?"":"s")+": ") : ""}${counts.confirmed||0} confirmed, ${counts.intermittent||0} intermittent, ${counts.partial||0} partial, ${counts.disputed||0} disputed failing test${((counts.confirmed||0)+(counts.intermittent||0)+(counts.partial||0)+(counts.disputed||0))===1?"":"s"}; ${counts.passed||0} passed` : "The first round is still running."}</span>
     ${rep.round ? `<span class="faint">after round ${esc(rep.round)}${rep.stopped ? ", stopped: "+esc(rep.stopped) : ""}</span>` : ""}
     ${rep.target || plan.target ? `<span class="faint">against ${esc(rep.target || plan.target)}</span>` : ""}</div>
     ${rep.assessment ? `<p>${esc(qaPlain(rep.assessment))}</p>` : plan.summary ? `<p class="dim">${esc(qaPlain(plan.summary))}</p>` : ""}`;
@@ -2721,7 +3089,8 @@ function qaReportHtml(v){
     <ol class="defects">${defects.map(d=>`<li><b>${esc(qaPlain(d.title))}</b> <span class="badge ${d.severity==="high"?"failed":d.severity==="medium"?"needs":""}">${esc(d.severity)}</span>
       ${d.cause ? `<code>${esc(d.cause)}</code>` : ""}<div class="faint">${(d.tests||[]).length} failing test${(d.tests||[]).length===1?"":"s"}: ${(d.tests||[]).map(t=>`<a href="javascript:void(0)" onclick="document.getElementById(${esc(JSON.stringify("f-"+t))})?.scrollIntoView({behavior:'smooth'})" class="mono">${esc(t)}</a>`).join(", ")}</div></li>`).join("")}</ol>` : "";
   const keptShots = (rep.keptEvidence||[]).map(path=>`<li><a href="#" onclick="event.preventDefault();qaEvidence(this, ${esc(JSON.stringify(path))})">${esc(path.split('/').at(-2))}</a></li>`).join('');
-  return head + suites + (keptShots ? `<h3>Previously saved tests · failure screenshots</h3><ul>${keptShots}</ul>` : '') + (defects.length ? defectList : exports) + (findings.length ? `<h3>Failing tests <span class="faint" style="font-weight:400">${findings.length}</span></h3>${cards}` : rep.verdict ? `<p class="dim">No finding stands.</p>` : "")
+  const coverage = rep.required?.length ? `<details><summary>Required checks (${rep.required.length}) · ${(rep.gaps||[]).length} unresolved</summary><ul>${rep.required.map(id=>`<li><code>${esc(id)}</code> · ${esc(rep.decisions?.[id]?.status||"missing")}</li>`).join("")}</ul></details>` : "";
+  return head + suites + coverage + (keptShots ? `<h3>Previously saved tests · failure screenshots</h3><ul>${keptShots}</ul>` : '') + (defects.length ? defectList : exports) + (findings.length ? `<h3>Failing tests <span class="faint" style="font-weight:400">${findings.length}</span></h3>${cards}` : rep.verdict ? `<p class="dim">No finding stands.</p>` : "")
     + perf + list("Signals on tests that passed", rep.signals) + list("Notes", rep.notes || plan.notes);
 }
 function qaRisksHtml(v){
@@ -2845,7 +3214,7 @@ async function reviewDecide(action){
 function reviewPullRequest(url){ openLaunch("pr_review", {link: url}); }
 
 /* ── launch ──────────────────────────────── */
-let LAUNCH_PICK = "swarm", PREFILL = null, launchSkillDefaults = {};
+let LAUNCH_PICK = BUILD_WORKFLOW, PREFILL = null, launchSkillDefaults = {};
 async function loadLaunchers(){
   if(LAUNCHERS) return;
   const r = await api("/api/launchers");
@@ -2857,17 +3226,19 @@ async function openLaunch(workflow, values){
   await loadLaunchers();
   PREFILL = (typeof workflow === "string" && values) ? values : null;
   if(!PREFILL) CONTINUE_FROM = null;
-  if(PREFILL) LAUNCH_PICK = workflow;
+  if(typeof workflow === "string") LAUNCH_PICK = /^swarm/.test(workflow) ? BUILD_WORKFLOW : workflow;
+  if(!LAUNCHERS.some(item=>item.workflow===LAUNCH_PICK)){ toast("This workflow is unavailable."); return; }
   try{const prefs=await skillSettings(LAUNCH_PICK); launchSkillDefaults={...prefs.inherited,...prefs.defaults};}
   catch(error){toast(error.message);return;}
   renderLaunch(); $("#launchDlg").showModal(); const first=$("#f_repoPath"); if(first){ first.focus(); if(first.value) $("#f_description, #f_request")?.focus(); }
 }
-const startArea = () => AREA==="qa" ? (location.hash = "#/qa/new") : (LAUNCH_PICK = AREA==="chore" ? "chore" : AREA==="product" ? "product" : AREA==="review" ? "pr_review" : "swarm", openLaunch());
+const startArea = () => AREA==="qa" ? (location.hash = "#/qa/new") : (LAUNCH_PICK = AREA==="chore" ? "chore" : AREA==="product" ? "product" : AREA==="review" ? "pr_review" : BUILD_WORKFLOW, openLaunch());
 $("#newRun").onclick = startArea;
 function fieldHtml(f){
   let saved=null; try{ if(f.name==="repoPath") saved=localStorage.getItem("swarmRepo"); }catch(e){}
   const pre = PREFILL && f.name in PREFILL && PREFILL[f.name]!=null && PREFILL[f.name]!=="" ? PREFILL[f.name] : undefined;
-  let val = pre ?? saved ?? f.default; const id="f_"+f.name;
+  // QA's tests show whether a fix is in, and many run in the browser.
+  let val = pre ?? saved ?? (f.name==="browserTests" && CONTINUE_FROM?.fix ? true : f.default); const id="f_"+f.name;
   const help = f.help ? `<div class="help">${esc(capital(f.help))}</div>` : "";
   if(f.kind==="bool") return `<div class="field check"><input type="checkbox" id="${id}" name="${f.name}" ${val?"checked":""}><div><label for="${id}">${esc(f.label)}</label>${help}</div></div>`;
   const ph = CONTINUE_FROM && (f.name==="description"||f.name==="request") ? "What to add on top of what was delivered. For example: write user docs for the wire protocol, add EXPLAIN support, and cover both with tests." : {reviewGuidance:"Optional. For example: check that a retry cannot charge twice; look hard at the migration; the error handling in the client.", link:"https://github.com/owner/name/pull/12", description:"What should exist when the run is done: the language and libraries, the scope, and how to tell it works. For example: a Redis-compatible cache server in Go, standard library only, RESP2 protocol, with integration tests over TCP.", request:"Describe the change: what to build or fix, and how to tell it is done."}[f.name]||"";
@@ -2881,7 +3252,7 @@ function fieldHtml(f){
   return `<div class="field"><label for="${id}">${esc(f.label)}</label><input type="${num?"number":"text"}" ${f.kind==="float"?'step="any"':""} id="${id}" name="${f.name}" value="${esc(val??"")}" ${f.name==="repoPath"?'class="mono" spellcheck="false" placeholder="/path/to/your/repo"':""} ${f.required?"required":""}>${help}</div>`;
 }
 const SKILL_ROLES = ["design","plan","code","review","judge","scribe"];
-const SKILL_SCOPES = {"*":"All run types",swarm:"Build",qa:"QA",product:"Product",pr_review:"Pull request review",chore:"Chores"};
+const SKILL_SCOPES = {"*":"All run types",[BUILD_WORKFLOW]:"Build",qa:"QA",product:"Product",pr_review:"Pull request review",chore:"Chores"};
 async function skillSettings(scope){
   const r = await api("/api/me/skills?workflow="+encodeURIComponent(scope));
   if(!r.ok) throw Error(r.body.error || "Could not load your skill defaults.");
@@ -2991,7 +3362,7 @@ customElements.define("skill-editor",SkillEditor);
 // dark side by side, from GET /api/theme-preview; a click opens the full screenshot.
 function themePreview(){
   const form = $("#launchForm"), box = $("#themePreview"); if(!form || !box) return;
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   const field = spec.fields.find(f=>f.name==="theme"); if(!field) return;
   const chosen = form.elements.theme?.value || "", tpl = form.elements.template?.value || "";
   const id = chosen || (field.themeDefaults||{})[tpl] || (field.themeDefaults||{})[""] || "";
@@ -3061,22 +3432,22 @@ function renderChoreLaunch(spec){
   setupLaunchSkills(form);
 }
 function renderLaunch(){
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   if(spec.workflow==="chore"){ renderChoreLaunch(spec); return; }
   // A template is chosen only when a project starts: a run that continues another keeps the one it was built on.
   const fields = spec.fields.filter(f=>!((f.name==="template" || f.name==="theme") && CONTINUE_FROM));
-  const gitNames = spec.workflow === 'swarm' ? ['publish','base','ready','requireCi','requiredCi','requiredChecks','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
+  const gitNames = spec.workflow === BUILD_WORKFLOW ? ['publish','base','ready','requireCi','requiredCi','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
   const git = gitNames.map(name=>fields.find(f=>f.name===name)).filter(Boolean);
   const main = fields.filter(f=>!f.advanced), adv = fields.filter(f=>f.advanced && !git.includes(f));
   const review = spec.workflow==="pr_review";
-  const order = review ? ["link","reviewMode","reviewGuidance"] : spec.workflow === 'swarm' ? ["repoPath","link","authentication","specs","design","description","template","theme"] : ["repoPath","description","request","template","theme"];
+  const order = review ? ["link","reviewMode","reviewGuidance"] : spec.workflow === BUILD_WORKFLOW ? ["repoPath","link","authentication","specs","description","template","theme"] : ["repoPath","description","request","template","theme"];
   main.sort((a,b)=>(order.indexOf(a.name)+1||99)-(order.indexOf(b.name)+1||99));
   const text = main.filter(f=>order.includes(f.name));
-  const specification = spec.workflow === 'swarm' ? text.filter(f=>['specs','design'].includes(f.name)) : [];
+  const specification = spec.workflow === BUILD_WORKFLOW ? text.filter(f=>f.name==='specs') : [];
   const rest = main.filter(f=>!text.includes(f)), nums = rest.filter(f=>f.kind!=="bool"), bools = rest.filter(f=>f.kind==="bool");
   const section = (label, group) => group.length ? `<details class="adv"><summary>${label}</summary><div class="pair">${group.filter(f=>f.kind!=="bool").map(fieldHtml).join("")}</div>${group.filter(f=>f.kind==="bool").map(fieldHtml).join("")}</details>` : '';
   $("#launchForm").innerHTML = `
-    ${review ? `<header><h2>${PREFILL ? "Review again" : "Review a pull request"}</h2><p>${esc(spec.blurb)}</p></header>` : `<header><h2>${CONTINUE_FROM?.reviewFix ? "Fix what the product review found" : CONTINUE_FROM && CONTINUE_FROM.fix ? "Fix what QA found" : CONTINUE_FROM && CONTINUE_FROM.step ? `Build step ${CONTINUE_FROM.step.step} of the roadmap` : CONTINUE_FROM && CONTINUE_FROM.build ? "Build what the product team decided" : CONTINUE_FROM && CONTINUE_FROM.product ? "Take the product further" : CONTINUE_FROM ? "Continue this work" : PREFILL ? "Run again" : "Start a run"}</h2><p>${CONTINUE_FROM?.reviewFix ? "Fix the findings from the product review. Leave the request blank to use the review findings." : CONTINUE_FROM && CONTINUE_FROM.step ? `A build run builds the next step of the product team's roadmap, “${esc(CONTINUE_FROM.step.title)}”, on top of what this run built, to the same bar and mocks. The request below is that step; change it if you want something else built.` : CONTINUE_FROM && CONTINUE_FROM.build ? "A build run builds what the product team handed over in product/: the first step of its roadmap, to its bar and its mocks. Leave the request empty to take the roadmap as it is, or write what to build instead." : CONTINUE_FROM && CONTINUE_FROM.product ? "Another product run starts from this one's product/ folder and decides for itself what most needs improving. Leave the request empty, or name what to focus on." : CONTINUE_FROM && CONTINUE_FROM.fix ? `A build run fixes the ${CONTINUE_FROM.fix.defects} defect${CONTINUE_FROM.fix.defects===1?"":"s"} this QA run reported. The request below is the report: each defect, its cause, and the tests that prove the fix. Change it if you want fewer fixed.` : CONTINUE_FROM ? "A follow-up run starts from everything the last one delivered and builds on it: more features, documentation, fixes." : PREFILL ? "The request and settings of the run you were looking at. Change what you need and start a new run." : "Point the swarm at a repository and say what to build."}</p></header>`}
+    ${review ? `<header><h2>${PREFILL ? "Review again" : "Review a pull request"}</h2><p>${esc(spec.blurb)}</p></header>` : `<header><h2>${CONTINUE_FROM?.reviewFix ? "Fix what the product review found" : CONTINUE_FROM && CONTINUE_FROM.fix ? "Fix what QA found" : CONTINUE_FROM && CONTINUE_FROM.step ? `Build step ${CONTINUE_FROM.step.step} of the roadmap` : CONTINUE_FROM && CONTINUE_FROM.build ? "Build what the product team decided" : CONTINUE_FROM && CONTINUE_FROM.product ? "Take the product further" : CONTINUE_FROM ? "Continue this work" : PREFILL ? "Run again" : spec.workflow==="product" ? "New product" : "Start a run"}</h2><p>${CONTINUE_FROM?.reviewFix ? "Fix the findings from the product review. Leave the request blank to use the review findings." : CONTINUE_FROM && CONTINUE_FROM.step ? `A build run builds the next step of the product team's roadmap, “${esc(CONTINUE_FROM.step.title)}”, on top of what this run built, to the same bar and mocks. The request below is that step; change it if you want something else built.` : CONTINUE_FROM && CONTINUE_FROM.build ? "A build run builds what the product team handed over in product/: the first step of its roadmap, to its bar and its mocks. Leave the request empty to take the roadmap as it is, or write what to build instead." : CONTINUE_FROM && CONTINUE_FROM.product ? "Another product run starts from this one's product/ folder and decides for itself what most needs improving. Leave the request empty, or name what to focus on." : CONTINUE_FROM && CONTINUE_FROM.fix ? `A build run fixes the ${CONTINUE_FROM.fix.defects} defect${CONTINUE_FROM.fix.defects===1?"":"s"} this QA run reported. The request below is the report: each defect, its cause, and the tests that prove the fix. Change it if you want fewer fixed.` : CONTINUE_FROM ? "A follow-up run starts from everything the last one delivered and builds on it: more features, documentation, fixes." : PREFILL ? "The request and settings of the run you were looking at. Change what you need and start a new run." : spec.workflow==="product" ? esc(spec.blurb) : "Point the swarm at a repository and say what to build."}</p></header>`}
     <div class="body">
       ${CONTINUE_FROM && CONTINUE_FROM.fix ? `<div class="launch-note">Works on the code <b>${esc(CONTINUE_FROM.title)}</b> tested, with QA's tests, from branch <code>${esc(CONTINUE_FROM.branch)}</code>. The fixes land on a branch of their own; run QA on it afterwards to see them confirmed.</div>` : CONTINUE_FROM ? `<div class="launch-note">${CONTINUE_FROM.build ? "Builds what" : CONTINUE_FROM.product ? "Takes further what" : "Builds on"} <b>${esc(CONTINUE_FROM.title)}</b>${CONTINUE_FROM.build || CONTINUE_FROM.product ? " decided" : ""}, starting from branch <code>${esc(CONTINUE_FROM.branch)}</code>. The new work lands on a branch of its own.</div>` : ""}
       ${text.map(f=>f===specification[0] ? `<fieldset class="launch-spec"><legend>Specification</legend><div class="pair">${specification.map(fieldHtml).join('')}</div></fieldset>` : specification.includes(f) ? '' : fieldHtml(f)).join("")}
@@ -3124,7 +3495,7 @@ function roadmapMode(){ return $("#launchForm").querySelector('input[name="roadm
 $("#launchForm").addEventListener("submit", async e => {
   if(e.submitter?.value!=="go") return;
   e.preventDefault();
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   const values = {};
   for(const f of spec.fields){ const el = $("#launchForm").elements[f.name]; if(!el || el.disabled) continue;
     if((f.name==="template" || f.name==="theme") && $("#launchForm").dataset.existing==="1") continue;  // existing code
@@ -3170,6 +3541,7 @@ let SETTINGS_TAB = null, SETTINGS = null, DRAFT = null, DIRTY = false, SAVE_ERR 
 // What each model-policy role's agents do (workers/common/model_policy.py ROLES): the model profiles and the launch form's
 // skills by role both describe the roles from here.
 const ROLE_HELP = {design:"The lead architect: plans a build, reviews each round; and its designers",
+  coding_loop:"Workstream coding attempts. A new failed assertion advances the next attempt by one tier.",
   plan:"The leads of QA and product runs, and retrospectives", code:"The implementers who build each item",
   review:"Each item's reviewer, and a pull request's reviewer", judge:"The verifiers who try to break a green build, and the supervisor",
   scribe:"Summaries and reports"};
@@ -3831,15 +4203,19 @@ function route(){
   const qaNew = location.hash.match(/^#\/qa\/new(?:\?from=([^&]+))?$/);
   if(qaNew){ CURRENT=null; VIEW=null; closeDrawer(); SETTINGS_TAB=null; renderRuns(); openQaNew(qaNew[1] ? decodeURIComponent(qaNew[1]) : ""); return; }
   QA_NEW = null;
-  if(!ui.readOnly && location.hash==="#/product/new?version=2"){
+  if(!ui.readOnly && location.hash==="#/new?version=2"){
+    CURRENT=null; VIEW=null; CONTINUE_FROM=null; closeDrawer(); setArea("build", false);
+    history.replaceState(null,"","#/"); renderRuns(); renderHome(); openLaunch(BUILD_WORKFLOW); return;
+  }
+  if(!ui.readOnly && ["#/product/new","#/product/new?version=2"].includes(location.hash)){
     CURRENT=null; VIEW=null; CONTINUE_FROM=null; closeDrawer();
-    history.replaceState(null,"","#/product"); renderRuns(); renderHome(); openLaunch("product",{productV2:true}); return;
+    history.replaceState(null,"","#/product"); renderRuns(); renderHome(); openLaunch("product"); return;
   }
   if(location.hash==="#/new"){ history.replaceState(null,"",CURRENT?`#/run/${encodeURIComponent(CURRENT)}`:"#/"); openLaunch(); return; }
   const m = location.hash.match(/^#(?:\/chore|\/qa|\/product|\/review)?\/run\/([^/]+)(?:\/([a-z]+))?(?:\/(.+))?$/);
   const next = m ? decodeURIComponent(m[1]) : null;
   if(next!==CURRENT){ CURRENT=next; VIEW=null; closeDrawer(); TAB = inQa ? "report" : inProduct ? "product" : inReview ? "review" : "activity"; }
-  if(m && m[2] && ["product","report","risks","review","activity","timeline","board","escalations","constraints","learnings","files","ask"].includes(m[2])) TAB=m[2];
+  if(m && m[2] && ["product","report","risks","review","activity","timeline","board","graph","escalations","constraints","learnings","files","ask"].includes(m[2])) TAB=m[2];
   if(ui.readOnly && !visibleReadTab(TAB)) TAB="activity";
   renderRuns();
   if(CURRENT){ if(!VIEW) $("#page").innerHTML = `<div class="empty">Loading the run…</div>`; loadRun().then(()=>{ if(m && m[3] && (!ui.readOnly || VIEW?.board?.items.some(item=>item.id===decodeURIComponent(m[3])))) openItem(decodeURIComponent(m[3])); }); }

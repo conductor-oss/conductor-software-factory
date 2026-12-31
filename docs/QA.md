@@ -1,6 +1,6 @@
 # QA: a test team for code that already exists
 
-`qa` is its own workflow, beside `swarm`. Point it at code and it tests it and reports. It never changes the
+`qa` is its own workflow, beside `swarm_coder`. Point it at code and it tests it and reports. It never changes the
 code under test and starts no fix run; a build run never starts it, and it never starts a build run.
 
 It runs six suites: functional tests against the stated behaviour, browser, visual, accessibility, failure
@@ -30,6 +30,9 @@ What you choose:
 
 ## How it works
 
+The [QA evidence contract](QA_EVIDENCE.md) defines the execution and reporting
+rules, with executable TLA+ models and a read-only audit of past passes.
+
 A QA run is a swarm run with different jobs. It uses the swarm's intake, clone, board, item workflow, model
 ladder, spend caps, steering and permission requests unchanged.
 
@@ -38,24 +41,26 @@ ladder, spend caps, steering and permission requests unchanged.
    hide in this code (state shared by requests, operations that are only right in one order, error paths,
    two writes with a failure between them, sizes at a limit, things remembered that go stale, resources not
    released).
-2. **Charters go on the board.** A charter is a hypothesis of how the code breaks, for one tester. The lead
-   writes one for every high risk; the harness adds one if the lead did not, and one routine charter for
-   every suite that runs, so the six suites are covered whatever the lead planned.
-3. **Testers and challengers work them in parallel.** A tester writes tests and runs them. A challenger then
-   attacks the result: it tries to refute every failing test, and for a charter that found nothing it names
-   the bug that would survive the tests written.
-4. **A test's runs are its tester's.** Every run a tester or challenger makes through `qa-run`, on a fresh copy of
-   the code, is written down with the test's hash and kept output. A test so run is decided by those runs: the
-   harness neither checks a finding again the moment it is listed nor runs the test again at the round's end. It
-   runs only a test nobody ran in its current version, and measures performance alone after the testers are done.
-   No QA on QA (the person, 2026-12-04): the harness re-ran every test, and testers ran `qa-run` in the background
-   and polled it with `sleep`; agents may do neither now (the command guard refuses a sleep over 10 s and `qa-run`
-   started in the background).
-5. **The lead reviews the round** and the next round digs: neighbours of each finding, every intermittent
-   test, every survivor a challenger named, every high risk not yet tried, code no test has run.
-6. The run stops when a round confirms nothing new and nothing that matters is untried, at `maxRounds`, or
-   at the spend ceiling. The report is committed every round, so a stopped run still has one.
-7. **A retrospective** records what was learned (below).
+2. **Charters name their checks.** Each planned charter lists the local IDs of its required tests in
+   `requiredChecks`. The harness assigns uncovered suites and high risks. The prepared application,
+   executable paths and test runner are available before work starts. When the Claude client rejects
+   a QA plan or evaluation with fields encoded inside another field, the worker decodes that submission
+   and checks it against the full task schema. Missing or invalid data still requires a correction.
+3. **Testers work in parallel.** Each submits an executable check of a real behavior. The worker
+   records the outcome, script version and artifacts with an attempt ID. A second caller requesting
+   that same attempt gets the first result. An interrupted attempt with uncertain execution stays
+   unresolved. Performance samples and confirmations have separate identities.
+4. **The harness collects results.** It schedules missing tests through Conductor. Listing a test in
+   `tests.json` cannot trigger a competing check. The registry supplies previous tests. A restored
+   manifest cannot silently add its old entries to a new charter.
+5. **The lead reviews the evidence together.** One decision covers the round's measurements, including
+   missing results. Required specialist reviews still run separately. Each confirmed defect requires
+   independent supporting text and a ruling on the exact measured ID. Suspected defects without that
+   support remain disputed. A settled finding creates no new investigation. If the lead is still
+   investigating, tests grouped under one confirmed defect can generate at most one related charter.
+   Missing required checks go back to their owner when a round remains.
+6. **The report records both findings and gaps.** The lead can plan follow-up work within the run
+   policy. Each round commits its report. Only complete, consistent reports can supply learning candidates.
 
 ## What is tested: a commit
 
@@ -69,17 +74,11 @@ All charters, testers and challengers draw on the same run total. Every planned 
 enters the graph. When the total is spent, the factory asks for funds before continuing
 paid work. An increase applies immediately to every session.
 
-Measured on a small service: one round of sixteen charters cost about $45. The console's depths are sized
-from that: Quick is one round at $40 (about six charters: one per routine suite; at $30 a web app's fifth suite was never tested), Standard ONE wide round at $75 (about twelve
-charters at once), Deep two wide rounds at $150. Rounds run one after another and charters side by side: a
-round takes 20 to 25 minutes whatever its size, so a run's time is its number of rounds and its reach is how
-many charters it pays for. A second run on the same code picks up the kept tests and digs further.
+The report lists the run's total spend. Compare the same workload, model and resources when
+checking speed or cost. The [acceptance criteria](QA_EVIDENCE.md#performance-release-gate)
+describe the evidence required for a release comparison.
 
 ## Time
-
-Measured on a small service with all six suites and fourteen charters: 116 minutes. Testers and challengers
-took 61 (six charters at a time), the harness's own runs of the 92 tests they wrote took 46, the lead's
-review 6, the plan 3.
 
 - The harness now runs tests several at a time (half the cores, at most six), each in its own copy; load
   and soak tests still run alone, one after another, so that they measure the code and not each other.
@@ -92,31 +91,27 @@ review 6, the plan 3.
   after every other run), and `measure`, which folds the results into what the lead reviews. The kept tests are
   the same before round one: `prepare` plans them, their fork runs, `kept_again` runs once more alone, as one
   chain, each kept test that passed before and fails now, and `kept` folds them. A run's result is kept in
-  `.cc-cache/qa-measurement/` the moment it finishes, so a retried task answers from it and runs nothing again; a
+  the worker’s QA state directory as soon as it finishes. A retried task returns the recorded answer. A
   run whose task never finished is reported not run. These runs used to happen in thread pools inside
   `qa_measure` and `qa_prepare`, where nobody could see which test ran or retry one.
 - An app that can only run one instance at a time is tested one test at a time, by everyone. Containers and
   databases are not a reason for that: they are the run's shared services (below).
-- **A finding its tester ran is decided by those runs** (rule 4). A finding listed WITHOUT a run through the
-  runner is checked the moment it is listed: the harness runs it at once, while the tester works on, on fresh
-  copies outside any agent's sandbox. Confirmed (it failed every run): recorded and kept. Denied (it passed
-  every run): thrown away, and its tester is told at its next step. Fails sometimes: its tester is asked to
-  make it reliable. Those verdicts are in `.cc/qa/tests/<charter>/checks.json`, on the board, and in the run's
-  status line. The challenger starts from a finding's runs (the ledger, or that verdict) and judges only what
-  a re-run cannot: whether a confirmed failure is the code's fault.
-- **A run is made once.** Every run of a test through the runner is written down (`.cc-cache/qa-ledger.jsonl`),
-  the tester's and the challenger's included. At the end of a round a test whose scripts have not changed
-  since such a run is decided by its runs; the harness runs, once, only a test that has no run on this code.
+- **Recorded attempts survive retries.** The worker keeps receipts and measurement plans in
+  the factory state directory under `qa-evidence/`. The script, its shared helpers, arguments,
+  mode and snapshot identify the observation. A local reproduction and the trial ledger inside
+  the checkout never certify coverage. Use `qa.main` and `qa.assert` in Node scripts. The worker
+  loads the kit before the script and checks its result against the process outcome. A missing
+  receipt, empty test or generic exception leaves a gap. Report the test file as `file` and
+  its invocation as `command`. The worker can derive the Node invocation from a validated
+  script in the assigned charter when the submission contains only the application command.
+  Conflicting test selectors remain unresolved.
 - **One shared instance of the app for tests that only read.** The run keeps one instance up; a test run with
   `qa-run --shared` (its entry says `"shared": true`) reads it with no start-up and no turn to wait for, and
   such tests run several at a time, whatever the app. A test that kills,
   restarts, faults, measures load or needs a clean state gets an instance of its own.
-- **The harness starts the app before any tester does**, both ways, and tells testers what it measured. A
-  start recipe that does not work ends the run in a minute with the reason, instead of costing every tester
-  a session.
-- **A charter is never sent back to a tester.** Its tests are judged one by one by their runs
-  and its challenger's verdicts; what the challenger asked for goes to the lead, who charters it for the
-  next round.
+- **The harness probes both launch modes before dispatch.** It records which modes work. A setup
+  failure contributes no assertion result. When neither mode works, QA reports the startup problem
+  and can still exercise code in-process.
 - **Chaos is optional.** It runs only when asked for (`auto,chaos`, or ticked in the form): it kills and
   restarts the app and breaks what it depends on, which is the slowest work per test. In that run chaos was
   two of the fourteen charters and 11 of the 46 measuring minutes; performance was 22.
@@ -139,7 +134,7 @@ runs against that tree.
   A missing or empty source tree still blocks testing.
 - A test is one script under `.cc/qa/tests/<charter>/` and one command. It exits 0 when the requirement
   holds.
-- Every test is run by **one runner**, `.cc-cache/bin/qa-run`, by testers and by the harness alike. It makes
+- The worker uses its installed runner. The checkout includes `.cc-cache/bin/qa-run` for reproduction. Each makes
   a fresh copy of the snapshot, puts `.cc/qa` in it and runs the command there. The app starts from that copy
   with its own state and ports; a restart inside a test keeps the copy, which is what a durability test needs.
 - Before each commit the harness puts back any product file a tester changed, undoes a commit a tester
@@ -155,10 +150,35 @@ runs against that tree.
 
 ### An app that starts services (a compose file, a database)
 
+List the foreground app once in `app.start`. For example, set `ports` to `["PORT"]`, use
+`python3 server.py ./test.db --port {PORT}` and check `http://127.0.0.1:{PORT}/health`.
+Leave `services.start` empty unless the app needs a separate process. A duplicate of the
+foreground command in a saved plan is folded into a single launch. A readiness URL that identifies
+a different dependency cannot establish app health.
+
+A dependency may stay in the foreground or launch a background server. Supply the strongest
+available check in `services.health`. The harness checks it at startup and before every reuse.
+
+| Check | When the runner proceeds |
+| --- | --- |
+| `http://127.0.0.1:{API_PORT}/health` | A direct GET on the owned service port returns 2xx. Redirects do not count. |
+| `tcp` or omitted with named ports | Every declared port accepts a connection and belongs to the launch or its container. Docker health checks must also pass. |
+| `log:ready to accept work` | The current foreground process printed the literal marker and remains alive. |
+| `pid` | The same foreground process is still alive across observations. Use only when liveness suffices. |
+
+All declared service ports are checked even with an additional probe. A portless process requires
+a log or PID probe. Put finite installation and build commands in `prepare`. A successful command
+exit, an old log and a recent cache entry cannot establish readiness.
+
+The runner uses the same allocator as `csf-port` for each copy. For an additional test fixture,
+run `csf-port` to get one port or `csf-port WEB_PORT API_PORT` to get a JSON object with both.
+Use the returned addresses for both listeners and clients. Keep writable data in the test
+directory. The runner stops the processes it started.
+
 - **Services start once for the run and every test shares them.** The plan names them (`services.start`,
   `services.stop` in `.cc/qa/app.json`), and the app's own `start` then starts only the app's processes
-  against them. The runner asks for them before every test (the command is safe to repeat, so a service
-  that died comes back), from a copy of the code of their own, as compose project `qa-svc-<run>`. They
+  against them. The runner checks health before each test and restarts a dead dependency from its own
+  copy of the code under the Compose project `qa-svc-<run>`. They
   stop, and their volumes go, when the run ends, however it ends. Starting a database and a workflow
   server for every test cost 80 seconds a test, one test at a time; shared, four tests against one
   database ran side by side in six seconds. Tests share the services' data: a test names what it creates
@@ -181,9 +201,10 @@ runs against that tree.
 
 | Status | Meaning |
 |---|---|
-| confirmed | it failed every time it ran |
+| confirmed | A typed assertion failed and the lead upheld the requirement against an independent contract. |
 | intermittent | it failed at least once and passed at least once. Never treated as noise: a requirement that must always hold and sometimes does not is usually a race. It is chartered to be made reliable and explained |
-| disputed | it fails, and its challenger says it is not a defect. Both arguments are in the report; the lead's ruling settles it |
+| disputed | The check failed but its expectation or interpretation remains unsettled. |
+| partial | A supported assertion failed and another required observation is missing. |
 | not reproduced | its tester says it fails and it passed every time |
 | unrunnable | it never ran: its script stalled, its command cannot be run, or its app did not start |
 
@@ -191,9 +212,11 @@ Every finding names the requirement it breaks and where that is stated (the requ
 standard such as WCAG, a baseline, or `inferred` when the lead inferred it because the code states nothing),
 the smallest case that still fails, and the cause in the code by file and line.
 
-Verdicts: `QA_PASSED`, `QA_FINDINGS`, `QA_INCOMPLETE` (a suite that should have run could not). The run
-completes in all three. A suite that did not run is always named with its reason, in every round's report:
-a suite with no result yet is never counted as run.
+`QA_PASSED` requires a pass for every required test. `QA_FINDINGS` identifies failing checks,
+including disputed observations. Read `complete` separately to see whether coverage is settled.
+Gaps without findings give `QA_INCOMPLETE`. A verified empty change range gives `NO_CHANGES`.
+The console shows the required IDs and decision for each. Disputed and partial observations
+remain visible in exports and are excluded from automatic repair requests.
 
 ## The kit
 
@@ -279,7 +302,7 @@ requirement it breaks and the tests that show it. The build run works on the QA 
 and QA's tests) and proves each fix with QA's own test, run against its working tree as it is now
 (`.cc-cache/bin/qa-run --tree -- <command>`). Its fixes land on a branch of their own; "Run QA" on that
 run runs every kept test again. From the API: `GET /api/qa/fix-request?run=<id>` gives the request, and
-`POST /api/launch` with workflow `swarm` and `continueFrom: <QA run>` starts the fix.
+`POST /api/launch` with workflow `swarm_coder` and `continueFrom: <QA run>` starts the fix.
 
 A fix run designs nothing unless asked: it has no spec, no design documents and no design team (the
 build form's Spec, Design documents and Architects fields override that), and its acceptance checks are
@@ -292,14 +315,16 @@ filed under the language or the process list so that later build runs read it.
 
 ## Learnings
 
-Every QA run ends with the same retrospective a build run gets, and records two kinds of learning:
+A complete QA report can contribute two kinds of learning. The retrospective skips incomplete or inconsistent reports.
 
 - **About testing** this repository and stack: how to start it, what was flaky, which technique found bugs
   here. The next QA run reads them.
 - **About building:** one rule per class of defect found. These are filed under the language or the process
   list, so later build runs read what QA learned.
 
-QA agents read the learnings on file as every agent does.
+Prior lessons can help choose a testing technique within the requested scope. They cannot add
+inputs or requirements beyond an explicit assignment. Each tester receives the IDs and folder
+for its charter. The runner validates the submitted script against that folder.
 
 ## Limits
 
@@ -318,16 +343,13 @@ QA agents read the learnings on file as every agent does.
 ## What a QA run reuses (no repeated work)
 
 - **The plan.** A QA run reuses the plan an earlier run on this host made for exactly its inputs: the code tree without
-  `.cc`, the request, the suites, the target and the width (`common/memo.py`, kind `qa-plan`). No planning session, the
+  `.cc`, the request, the suites, the target, the width, the planning template and the recorded scope and registry (`common/memo.py`, kind `qa-plan`). No planning session, the
   same `app.json`, risk map and charters. A new focus, other suites or changed code plans again. The plan was once a
   file in the tree keyed by the code alone: a run on a branch without the earlier run's plan never found it, and a new
   focus would have been handed the old plan.
-- **The round's passes.** Every test the round's measurement passed is recorded for the code, like a kept test's pass,
-  so the next QA run on the same code does not run it again. Only the kept stage recorded, and a QA run re-ran
-  22 kept tests that an earlier measurement had passed on the same code ten minutes before.
-- **Kept tests.** A kept test that passed on the same code, with the same script, in any earlier QA run or build
-  measurement, is not run again. QA's own passes are keyed by the code tree and the test script's hash, so QA's
-  committed tests and reports no longer hide them.
+- **Kept tests.** Reuse requires matching typed evidence for the same prepared inputs, test,
+  helpers, mode and command. A previously passing test that now fails can receive a separate
+  confirmation. The first failure remains visible. A deployed target gets a fresh generation per run.
 - **Screens.** When the build left screen contracts (`.cc/screens.json`, `product/ux/screens/*.contract.json`), QA runs
   the build's `screens-render` check once and compares each page with its product screen by code
   (`common/screen_match.py`). Each page that differs becomes a high-risk visual charter carrying the exact differences.

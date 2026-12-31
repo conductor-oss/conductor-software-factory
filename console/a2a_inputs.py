@@ -4,12 +4,12 @@ import os
 import re
 
 import catalog
-from common import chores
+from common import chores, worker_domain
 
 EXTENSION = "urn:conductor-software-factory:a2a:launch-input:v1"
 EXAMPLES = {
     "chore": "In /work/shop, run `git ls-files`",
-    "swarm": "In /work/shop, build a cart with a quantity selector.",
+    worker_domain.BUILD: "In /work/shop, build a cart with a quantity selector.",
     "qa": "Test checkout on https://github.com/example/shop and focus on refunds.",
     "product": "In /work/shop, write a product brief for guest checkout.",
     "pr_review": "Review https://github.com/example/shop/pull/12 and focus on refund rounding.",

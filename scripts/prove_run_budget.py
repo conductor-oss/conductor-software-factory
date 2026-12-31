@@ -26,8 +26,8 @@ def exercise():
     from common import budget_gate, permissions, run_budget, model_policy
     run, child = str(uuid.uuid4()), str(uuid.uuid4())
     workflows = {run: dict(workflowName="chore", input=dict(ceilingUsd=1)),
-                 child: dict(workflowName="swarm", parentWorkflowId=run, input=dict(ceilingUsd=0.01))}
-    for name in ("qa", "product", "swarm", "pr_review", "deploy", "supervisor", "run_retrospective"):
+                 child: dict(workflowName="swarm_coder", parentWorkflowId=run, input=dict(ceilingUsd=0.01))}
+    for name in ("qa", "product", "swarm_coder", "swarm", "pr_review", "deploy", "supervisor", "run_retrospective"):
         data = json.loads((root / "workers/workflows" / (name + ".json")).read_text())
         assert "maxBudgetUsd" not in json.dumps(data["tasks"])
         workflows[name] = dict(workflowName=name, input=data.get("inputTemplate", {}))

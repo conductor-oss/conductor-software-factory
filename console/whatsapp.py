@@ -40,7 +40,7 @@ _WORKERS = Path(__file__).resolve().parents[1] / "workers"
 if str(_WORKERS) not in sys.path:
     sys.path.insert(0, str(_WORKERS))
 
-from common import actors, permissions, team_board  # noqa: E402
+from common import actors, permissions, team_board, worker_domain  # noqa: E402
 from common import blackboard as bb  # noqa: E402
 
 RUN = "_whatsapp"  # the channel's own board; an id starting with "_" is never listed as a run
@@ -662,7 +662,7 @@ class Channel:
             values = catalog.normalize_local_paths({k: v for k, v in values.items() if v})
             if values.get("repoPath") and not os.path.isdir(str(values["repoPath"])):
                 return {"did": "none", "reply": f"{values['repoPath']} is not a folder on the factory's machine."}
-        default = next(f.form_default for f in catalog.CATALOG["swarm"].fields if f.name == "ceilingUsd")
+        default = next(f.form_default for f in catalog.CATALOG[worker_domain.BUILD].fields if f.name == "ceilingUsd")
         try:
             ceiling = float(re.sub(r"[^0-9.]", "", str(asked.get("ceilingUsd") or "")) or default)
         except ValueError:
@@ -676,7 +676,7 @@ class Channel:
     def _launch(self, actor: dict, pending: dict) -> dict:
         if pending.get('continueFrom') and not actors.can_change(actor['author'], pending['continueFrom']):
             return {'did': 'none', 'reply': 'That run is read-only.'}
-        res = _console().launch({"workflow": "swarm", "values": dict(pending.get("values") or {}),
+        res = _console().launch({"workflow": worker_domain.BUILD, "values": dict(pending.get("values") or {}),
                                  **({"continueFrom": pending["continueFrom"]} if pending.get("continueFrom") else {})},
                                 author=actor["author"], opener=self.opener, server_url=self.server_url)
         if not res.get("ok"):

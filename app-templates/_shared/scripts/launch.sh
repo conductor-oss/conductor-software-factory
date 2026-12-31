@@ -121,11 +121,23 @@ _launch_owned() {
   return "$found"
 }
 
+launch_reuse() {
+  local part="$1" url pid
+  launch_running "$part" || return 1
+  url=$(cat "$RUN_DIR/$part.url" 2>/dev/null || :)
+  pid=$(cat "$RUN_DIR/$part.pid")
+  if [ -n "$url" ] && _launch_owned "$url" "$pid" && _launch_answers "$url" && _launch_owned "$url" "$pid"; then
+    echo "READY $part $url (already running)"
+    return 0
+  fi
+  # A surviving wrapper can have lost its listener. Only stop the recorded generation.
+  launch_stop "$part"
+  return 1
+}
+
 launch_part() {
   local part="$1" url="$2"; shift 2
-  if launch_running "$part"; then
-    echo "READY $part $(cat "$RUN_DIR/$part.url" 2>/dev/null || echo "$url") (already running)"; return 0
-  fi
+  launch_reuse "$part" && return 0
   : > "$RUN_DIR/$part.log"
   # A process group of its own (set -m), so stop.sh stops the part and everything it started.
   set -m

@@ -7,10 +7,17 @@ waited, three of them held (2026-12-03); this is how the next rounds are compare
 """
 from __future__ import annotations
 
+# New graphs use a single name. Conductor preserves the inline definition
+# on running and historical executions, including their original child name.
+WORK_GRAPH = "swarm_coder_work_graph"
+CODING_LOOP = "swarm_coder_coding_loop"
+PLAN_GRAPH = "swarm_coder_plan_graph"
+WORK_GRAPH_NAMES = frozenset({WORK_GRAPH, "swarm_coder_revision"})
+
 ROUND_KIND, REPORT_KIND, DISPATCH_KIND, STATE_KIND = "swarm_round", "swarm_report", "dispatch", "state"
 
 
-def _levels(ids: list[str], deps: dict[str, list[str]]) -> dict[str, int]:
+def levels(ids: list[str], deps: dict[str, list[str]]) -> dict[str, int]:
     memo: dict[str, int] = {}
 
     def lv(x: str, path: frozenset = frozenset()) -> int:
@@ -56,7 +63,7 @@ def rounds(facts: list[dict], board: dict, *, now: float) -> list[dict]:
         items = [x for x in g.get("items") or [] if isinstance(x, dict) and x.get("id")]
         ids = [str(x["id"]) for x in items]
         deps = {i: [str(d) for d in (g.get("deps") or {}).get(i, []) if str(d) in ids] for i in ids}
-        lv = _levels(ids, deps)
+        lv = levels(ids, deps)
         budget = {str(x) for x in g.get("waitingForBudget") or []}
         waves = [[i for i in ids if lv[i] == w] for w in range(1, max(lv.values(), default=0) + 1)]
         # Sessions of the round: each dispatch to its report (or now, while it runs).

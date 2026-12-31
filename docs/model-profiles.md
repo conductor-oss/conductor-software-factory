@@ -63,6 +63,19 @@ estimates when a backend cannot report actual cost. If bundled Codex review/judg
 the resolver can fall back to Opus and records a prominent diversity warning; explicit user
 overrides fail closed unless they provide their own fallback tier.
 
+### Workstream coding ladder
+
+Each build workstream starts at tier zero, including when a sibling is already using a stronger model.
+The default Anthropic coding ladder is Sonnet low → Opus medium → Opus high → Opus xhigh → Fable high.
+Under **Settings → Models**, edit the ordered tiers of the `coding_loop` role to change this sequence.
+Profiles without this role use their existing `code` tiers, including single-model and local profiles.
+
+The factory records the workstream, test command, source tree and result. A fresh assertion failure
+promotes the next coding attempt by one tier. Several failures on one attempt earn one promotion.
+A replay of the same failed inputs, a blocked test and a passing check earn none. Other workstreams
+keep their own tiers. The parent controls which work needs another pass and retains its five-pass
+limit and shared run budget.
+
 ## Current provider catalog
 
 The policy files are the executable source of truth. This table is an operator-facing catalog

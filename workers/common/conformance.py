@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import threading
@@ -74,16 +75,23 @@ class Adapter:
         self.marker = check_execution.new_launch_marker()
         launch = check_execution.inherited_environment(env)
         launch[check_execution.LAUNCH_MARKER] = self.marker
-        self.proc = subprocess.Popen(shlex.split(command), cwd=cwd, env=launch,
-                                     stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                     start_new_session=True)
-        self.seen = 0
-        self.finished, self.stalled = threading.Event(), threading.Event()
-        self.reason = check_execution.watch_process(self.proc, self.marker, [self], should_stop, 300,
-                                                    self.stalled, self.finished)
-        self.stderr: list[str] = []
-        threading.Thread(target=self._drain, daemon=True).start()
+        from common import launch_guard
+        self.guard = launch_guard.Guard(self.marker)
+        try:
+            self.guard.configure(launch)
+            self.proc = subprocess.Popen(shlex.split(command), cwd=cwd, env=launch,
+                                         stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                         start_new_session=True)
+            self.seen = 0
+            self.finished, self.stalled = threading.Event(), threading.Event()
+            self.reason = check_execution.watch_process(self.proc, self.marker, [self], should_stop, 300,
+                                                        self.stalled, self.finished)
+            self.stderr: list[str] = []
+            threading.Thread(target=self._drain, daemon=True).start()
+        except BaseException:
+            self.guard.close()
+            raise
 
     def _drain(self):
         for line in self.proc.stderr:
@@ -101,7 +109,10 @@ class Adapter:
         if not line:
             raise RuntimeError(f"the adapter closed its output: {''.join(self.stderr)[-1500:]}")
         try:
-            return json.loads(line)
+            reply = json.loads(line)
+            if not isinstance(reply, dict) or type(reply.get("ok")) is not bool:
+                raise RuntimeError("adapter response missing boolean ok: " + line[:300])
+            return reply
         except ValueError:
             raise RuntimeError(f"the adapter answered something that is not JSON: {line[:300]!r}")
 
@@ -118,10 +129,34 @@ class Adapter:
             self.proc.wait(10)
         except Exception:  # noqa: BLE001 - it is going away either way
             pass
-        if self.proc.poll() is None:
-            check_execution._stop_group(self.proc, self.marker)
-        else:
-            check_execution.reap_marked(self.marker)
+        try:
+            if self.proc.poll() is None:
+                check_execution._stop_group(self.proc, self.marker)
+            else:
+                check_execution.reap_marked(self.marker)
+        finally:
+            self.guard.close()
+
+
+def obstruction(failure):
+    """Classify failures to execute, separately from observable model mismatches."""
+    if not failure:
+        return ""
+    if failure.get("fatal"):
+        return "INFRA_FAILURE"
+    if failure.get("expected") != "ok" or failure["what"] not in ("step", "state"):
+        return ""
+    from common import check_outcomes
+    detail = str(failure.get("actual", ""))
+    if re.search(r"\bspawnSync\b[^\n]*\bETIMEDOUT\b|\bsubprocess\.TimeoutExpired:", detail):
+        return "timeout"
+    outcome = check_outcomes.classify({"exitCode": 1, "output": detail})
+    if outcome in ("DEPENDENCY_BLOCKED", "PERMISSION_BLOCKED", "INVALID_CHECK"):
+        return outcome
+    # The protocol uses ok=false when an operation could not be executed.
+    # Only an observed result or state can establish a model divergence.
+    # cf186a0a reran an entire package build after a failed command on each trace.
+    return "UNRESOLVED"
 
 
 def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str = "", progress=None,
@@ -156,6 +191,7 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
         except (OSError, ValueError, TypeError):
             pass
     resumed = len(done)
+    blocked = None
     total = len(suite.get("traces") or [])
     next_update = started
 
@@ -202,6 +238,13 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
                 if len(done) % 50 == 0:
                     save()
                 continue
+            # A failed command cannot establish a model divergence. Replaying its
+            # shortest path would repeat the command before other lanes can stop.
+            if obstruction(failure):
+                blocked = dict(failure, trace=n)
+                if checkpoint:
+                    checkpoint(n, failure)
+                break
             failure = explain(adapter, suite, trace, failure, state_vars, result_var)
             if adapter.interruption():
                 stopped = adapter.interruption()
@@ -231,11 +274,13 @@ def run(workdir: str, *, env: dict | None = None, should_stop=None, resume: str 
                f"{diverged} of {total} traces diverge from the spec; first: " + _describe(mismatches[0]) if mismatches
                else f"{passed} of {total} traces conform, {unplayed} not replayed" if unplayed
                else f"{failed} of {total} traces diverge")
+    if blocked:
+        summary += f"; adapter blocked at trace {blocked['trace'] + 1}: " + _describe(blocked)
     if stopped:
         summary += f" (stopped: {stopped})"
     if resumed:
         summary += f" ({resumed} passed in an earlier replay of the same tree and spec, not replayed)"
-    return {"interrupted": bool(stopped and diverged < MAX_DIVERGING), "stalled": adapter.stalled.is_set(),
+    return {"obstruction": obstruction(blocked), "interrupted": bool(stopped and diverged < MAX_DIVERGING), "stalled": adapter.stalled.is_set(),
             "ok": failed == 0 and total > 0 and not stopped, "traces": total, "passed": passed, "failed": failed, "stopped": stopped,
             "mismatches": mismatches, "summary": summary, "seconds": round(time.monotonic() - started, 1)}
 
@@ -257,6 +302,8 @@ def _replay(adapter: Adapter, trace: dict, state_vars: list, result_var: str, re
                 return {"step": i + 1, "action": step["action"], "what": "step", "expected": "ok",
                         "actual": got.get("error") or got, "path": path}
             if result_var:
+                if "result" not in got or result_var not in step["state"]:
+                    raise RuntimeError("missing required result for " + step["action"])
                 exp, act = normalize(step["state"].get(result_var), got.get("result"))
                 if exp != act:
                     return {"step": i + 1, "action": step["action"], "what": "result", "expected": exp, "actual": act, "path": path}
@@ -265,8 +312,12 @@ def _replay(adapter: Adapter, trace: dict, state_vars: list, result_var: str, re
                 if reply.get("ok") is False:
                     return {"step": i + 1, "action": step["action"], "what": "state", "expected": "ok",
                             "actual": reply.get("error") or reply, "path": path}
-                st = reply.get("state") or {}
+                st = reply.get("state")
+                if not isinstance(st, dict):
+                    raise RuntimeError("missing adapter state")
                 for var in state_vars:
+                    if var not in st or var not in step["state"]:
+                        raise RuntimeError("missing required state field " + var)
                     exp, act = normalize(step["state"].get(var), st.get(var))
                     if exp != act:
                         return {"step": i + 1, "action": step["action"], "what": f"state {var}",
@@ -297,7 +348,8 @@ def explain(adapter: "Adapter", suite: dict, trace: dict, failure: dict, state_v
     if len(short["steps"]) >= step_no:
         return failure
     again = _replay(adapter, short, state_vars, result_var)
-    return again if again is not None and not again.get("fatal") else failure
+    return again if (again and not obstruction(again) and
+                     all(again[k] == failure[k] for k in ("action", "what", "expected", "actual"))) else failure
 
 
 def _describe(m: dict) -> str:

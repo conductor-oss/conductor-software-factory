@@ -1,6 +1,6 @@
 {
   "name": "measure",
-  "description": "A round's measurement (docs/MEASUREMENT.md): commit the shared tree and decide every check with the planner, build the app once, run each check as a task of its own side by side, run what must run alone, run the checks held back if everything in doubt passed, and report every result. Started by swarm as a sub-workflow (baseline, measure, remeasure).",
+  "description": "Integration measurement (docs/MEASUREMENT.md): commit the shared tree and decide every check with the planner, build the app once, run each check as a task of its own side by side, run what must run alone, run the checks held back if everything in doubt passed, and report every result. Started by swarm as a sub-workflow (baseline and assembled build).",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",

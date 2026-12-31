@@ -16,10 +16,20 @@ function call(op, data) {
   }));
 }
 
+function liveLeader(child) {
+  return child?.pid > 1 && child.exitCode === null && child.signalCode === null && !child.killed;
+}
+
 export function dispose(state, child) {
   if (!state) return;
   const { token, ports } = state;
   try {
+    // Browser scenarios also run where ps is unavailable. Stop our own
+    // detached child while we still hold it, before cleaning up stragglers.
+    if (liveLeader(child)) {
+      try { process.kill(-child.pid, 'SIGTERM'); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
     if (child?.pid) call('terminate', { token, group: child.pid, ports: Object.values(ports) });
   } finally {
     call('release', { token });
@@ -29,12 +39,21 @@ export function dispose(state, child) {
   }
 }
 
+// Consume the entire placeholder. Leaving a dollar before a port makes Bash
+// read a positional parameter under set -u. Unknown variables belong to the app.
+export function fillPorts(text, ports) {
+  return String(text ?? '').replace(/\$?\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+    (match, name) => Object.hasOwn(ports, name) ? ports[name] : match);
+}
+
 export async function launch(cfg, root, services, isolated, spawn, stop) {
+  const managed = Array.isArray(cfg.start) ? cfg.start.length : cfg.start?.trim();
+  if (managed && !cfg.url?.trim()) throw new Error('managed startup requires a readiness URL');
   const avoid = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
     const state = call('prepare', { cfg, root, services, isolated, avoid });
     const { ports, token } = state;
-    const fill = text => String(text || '').replace(/\{(\w+)\}/g, (m, name) => ports[name] ?? m);
+    const fill = text => fillPorts(text, ports);
     const env = Object.fromEntries(Object.entries(cfg.env || {}).map(([k, v]) => [k, fill(v)]));
     state.env = { ...env, ...state.extra, ...ports, CSF_LAUNCH_ID: token };
     state.fill = fill;
@@ -60,7 +79,9 @@ export async function waitForApp(url, child, log, probe, state) {
   }
   const owned = () => {
     if (!child) return 'owned';
-    const status = call('owner', { port, token: state.token, group: child.pid, claim: true });
+    // The detached child is the leader of its own session. Only its live
+    // handle can attest that group when the sandbox blocks process metadata.
+    const status = call('owner', { port, token: state.token, group: child.pid, claim: true, live_child: liveLeader(child) });
     return status === 'foreign' && state.gateway &&
       call('service', { port, token: state.token, project: state.gateway }) ? 'owned' : status;
   };
@@ -79,7 +100,11 @@ export async function waitForApp(url, child, log, probe, state) {
       } catch (e) { last = e.cause?.code || e.code || e.message; }
     }
     const healthy = response?.status < 500 && owned() === 'owned';
-    const result = call('decision', { status, healthy, crashed: readiness(child, false, false) === 'failed',
+    const crashed = readiness(child, false, false) === 'failed';
+    // Node can report exit before the final pipe data. Let pending stream
+    // callbacks run before classifying a bind error from a short-lived child.
+    if (crashed) await new Promise(resolve => setImmediate(resolve));
+    const result = call('decision', { status, healthy, crashed,
       collision: /EADDRINUSE|address already in use|port (?:is already allocated|\d+ .*already in use)|failed to bind host port/i.test(log()),
       expired: performance.now() >= end });
     if (result === 'failed') {

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
-launch_running web && { echo "READY web http://127.0.0.1:${WEB_PORT:-18150}/ (already running)"; exit 0; }
+if launch_reuse web; then exit 0; fi
 launch_port WEB_PORT 18150
 [ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error
 # The SvelteKit dev server (vite.config.ts reads WEB_PORT): it shows the code as it is now, no build to go stale.

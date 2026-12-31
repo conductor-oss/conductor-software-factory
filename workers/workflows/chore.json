@@ -101,11 +101,11 @@
       "decisionCases": {
         "swarm": [
           {
-            "name": "swarm",
+            "name": "swarm_coder",
             "taskReferenceName": "team",
             "type": "SUB_WORKFLOW",
             "subWorkflowParam": {
-              "name": "swarm"
+              "name": "swarm_coder"
             },
             "inputParameters": {
               "descriptionImages": "${workflow.input.descriptionImages}",

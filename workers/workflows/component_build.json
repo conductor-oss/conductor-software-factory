@@ -1,0 +1,243 @@
+{
+  "name": "component_build",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "description": "Build one component: plan and build it, then test it, again only when a test fails and at most three times. The final component also proves the statements of the spec. It is blocked when a component it depends on was not delivered.",
+  "inputTemplate": {
+    "template": "component_plan_and_build"
+  },
+  "inputParameters": [
+    "template",
+    "component",
+    "dependencies",
+    "overview",
+    "request",
+    "project",
+    "productSpecs",
+    "workdir",
+    "runId",
+    "modelResolution",
+    "skills",
+    "disallowedTools",
+    "last_round",
+    "prove",
+    "feedbackSince",
+    "learnings",
+    "learningsGiven",
+    "browserTests"
+  ],
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "tasks": [
+    {
+      "name": "ready",
+      "taskReferenceName": "ready",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "description": "Were all components it depends on delivered?",
+      "inputParameters": {
+        "dependencies": "${workflow.input.dependencies}"
+      },
+      "expression": "(function(){for(var n in $.dependencies){if($.dependencies[n].delivered!==true)return 'blocked';}return 'ready';})()",
+      "decisionCases": {
+        "ready": [
+          {
+            "name": "passes",
+            "taskReferenceName": "passes",
+            "type": "DO_WHILE",
+            "evaluatorType": "graaljs",
+            "description": "Usually one pass. A component whose tests fail gets at most two more.",
+            "inputParameters": {
+              "passes": "${passes.output}"
+            },
+            "loopCondition": "(function(){var p=$.passes;var c=p[String(p.iteration)]||{};return p.iteration<3 && (c.test||{}).passed!==true;})()",
+            "loopOver": [
+              {
+                "name": "effort",
+                "taskReferenceName": "effort",
+                "type": "INLINE",
+                "description": "The first attempt thinks less. A component whose tests failed, or that has to be corrected in a later round, gets more.",
+                "inputParameters": {
+                  "evaluatorType": "graaljs",
+                  "pass": "${passes.output.iteration}",
+                  "last_round": "${workflow.input.last_round}",
+                  "expression": "(function(){return ['medium','medium','high'][Math.min($.pass-1+($.last_round?1:0),2)];})()"
+                }
+              },
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "plan_and_build",
+                "type": "SIMPLE",
+                "description": "Decide the details, build the component, write its tests and fix it until they pass. A later pass continues the same session.",
+                "inputParameters": {
+                  "worktreePath": "${workflow.input.workdir}",
+                  "templateKey": "${workflow.input.template}",
+                  "modelRole": "code",
+                  "modelResolution": "${workflow.input.modelResolution}",
+                  "effort": "${effort.output.result}",
+                  "sharedTree": true,
+                  "web": false,
+                  "skills": "${workflow.input.skills}",
+                  "disallowedTools": "${workflow.input.disallowedTools}",
+                  "resumeSessionId": "${plan_and_build.output.sessionId}",
+                  "promptContext": {
+                    "request": "${workflow.input.request}",
+                    "project": "${workflow.input.project}",
+                    "product_specs": "${workflow.input.productSpecs}",
+                    "overview": "${workflow.input.overview}",
+                    "component": "${workflow.input.component}",
+                    "dependencies": "${workflow.input.dependencies}",
+                    "last_round": "${workflow.input.last_round}",
+                    "test_results": "${test.output.results}",
+                    "prove": "${workflow.input.prove}",
+                    "learnings": "${workflow.input.learnings}"
+                  },
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "summary",
+                      "files",
+                      "tests",
+                      "test_commands",
+                      "proof",
+                      "problems"
+                    ],
+                    "properties": {
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "tests": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      },
+                      "test_commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "command",
+                            "passed"
+                          ],
+                          "properties": {
+                            "command": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "passed": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "minItems": 1
+                      },
+                      "proof": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "statement",
+                            "file",
+                            "test",
+                            "command"
+                          ],
+                          "properties": {
+                            "statement": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "file": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "test": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "command": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      },
+                      "problems": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "feedbackRunId": "${workflow.input.runId}",
+                  "feedbackCorrelationId": "${workflow.input.runId}",
+                  "feedbackItem": "${workflow.input.component.name}",
+                  "spendRunId": "${workflow.input.runId}",
+                  "spendAuthor": "agent:${workflow.input.component.name}",
+                  "learningsGiven": "${workflow.input.learningsGiven}",
+                  "feedbackSince": "${workflow.input.feedbackSince}",
+                  "browserTests": "${workflow.input.browserTests}"
+                }
+              },
+              {
+                "name": "component_test",
+                "taskReferenceName": "test",
+                "type": "SIMPLE",
+                "description": "Run the tests that the agent did not run to a pass itself, and those that prove the statements.",
+                "inputParameters": {
+                  "workdir": "${workflow.input.workdir}",
+                  "commands": "${plan_and_build.output.structured.test_commands}",
+                  "prove": "${workflow.input.prove}",
+                  "proof": "${plan_and_build.output.structured.proof}",
+                  "earlier": "${test.output.claims}",
+                  "browserTests": "${workflow.input.browserTests}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "result",
+      "taskReferenceName": "result",
+      "type": "INLINE",
+      "description": "The output of this workflow.",
+      "inputParameters": {
+        "evaluatorType": "graaljs",
+        "dependencies": "${workflow.input.dependencies}",
+        "passed": "${test.output.passed}",
+        "results": "${test.output.results}",
+        "problems": "${plan_and_build.output.structured.problems}",
+        "files": [
+          "${passes.output.1.plan_and_build.structured.files}",
+          "${passes.output.2.plan_and_build.structured.files}",
+          "${passes.output.3.plan_and_build.structured.files}"
+        ],
+        "expression": "(function(){var blocked=[];for(var n in $.dependencies){if($.dependencies[n].delivered!==true)blocked.push(n);}var files=[];for(var p of $.files){for(var f of p||[]){if(files.indexOf(f)<0)files.push(f);}}var done=!blocked.length && $.passed===true;var why=$.problems?[$.problems]:[];for(var t of $.results||[]){if(t.passed!==true)why.push((t.statement?'Not proven: '+t.statement:'This test command fails: '+t.command)+'\\n'+t.output);}return {delivered:done,artifacts:done?files:[],blocked_by:blocked,reason:done||blocked.length?'':why.join('\\n\\n')};})()"
+      }
+    }
+  ],
+  "outputParameters": {
+    "delivered": "${result.output.result.delivered}",
+    "artifacts": "${result.output.result.artifacts}",
+    "blocked_by": "${result.output.result.blocked_by}",
+    "reason": "${result.output.result.reason}",
+    "proof": "${test.output.proof}",
+    "claims": "${test.output.claims}"
+  }
+}

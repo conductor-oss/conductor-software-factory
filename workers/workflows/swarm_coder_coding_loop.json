@@ -1,0 +1,17 @@
+{
+  "name": "swarm_coder_coding_loop",
+  "description": "The work graph supplies one owner's implementation, tests and independent review.",
+  "version": 1,
+  "schemaVersion": 2,
+  "tasks": [
+    {
+      "name": "missing_definition",
+      "taskReferenceName": "missing_definition",
+      "type": "TERMINATE",
+      "inputParameters": {
+        "terminationStatus": "FAILED",
+        "terminationReason": "Start swarm_coder to run a planned coding assignment."
+      }
+    }
+  ]
+}

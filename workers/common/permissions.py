@@ -479,7 +479,7 @@ def host_check(run, repo, command, requirement, installer, ready, reporter):
                by=author, why=why, repo=repo, ts=time.time(), round=0)
     bb.post_fact(run, author, REQUEST_KIND, req)
     # Only an explicit installation rule can authorize an install. Never
-    # consume an old acknowledgment of manual setup (run bad6aaa3).
+    # consume an old acknowledgment of manual setup (one run).
     if installer and attempt == 1:
         rule = factory_rules().get(("tool", command))
         if rule and rule["decision"] in ("grant", "deny"):

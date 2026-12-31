@@ -5,10 +5,14 @@ remove its scripts and container files. Build acceptance checks cover the reques
 
 ## Readiness
 
-Build scenarios, QA and shared QA keep probing the configured URL after a launcher exits successfully.
-A signal, a nonzero exit or a spawn failure fails startup. An HTTP response below 500 lets the scenario
-begin. Keep application assertions in the scenario. Use the project stop script for services in separate
-process groups. See the [runtime safety model](RUNTIME_SAFETY.md).
+Build scenarios, QA and shared QA probe the configured URL while the process runs and after a
+background launcher returns. A clean exit alone cannot make a service ready. Spawn failures,
+signals and crashes abort startup. The application URL checks reachability (HTTP below 500).
+A dedicated [QA dependency health URL](QA.md) requires a 2xx response. Each check runs against
+the assigned port. Generated scripts recheck ownership and the saved URL before reporting a
+part as already running. The scaffold smoke check verifies the announced URLs and output files.
+Use the project stop script for services in separate process groups. See the
+[runtime safety model](RUNTIME_SAFETY.md).
 
 ## The contract
 

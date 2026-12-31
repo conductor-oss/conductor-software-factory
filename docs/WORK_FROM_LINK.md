@@ -38,9 +38,9 @@ For example, to repair an existing GitLab merge request and verify its build, us
 }
 ```
 
-Use `requiredCi` for provider check names and `requiredChecks` for local check IDs. Each accepts a
-list or comma-separated text. Prefer a list for names containing commas. Declare checks that must
-always appear. No observation window can discover an arbitrary job scheduled later.
+Use `requiredCi` for provider check names. It accepts a list or comma-separated text. Prefer a
+list for names containing commas. Declare checks that must always appear. No observation
+window can discover an arbitrary job scheduled later.
 
 ## How a build runs
 

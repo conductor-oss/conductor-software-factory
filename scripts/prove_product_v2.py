@@ -1,6 +1,7 @@
 """Inspect a real Product run, its child executions and the committed handoff on its worker."""
 import argparse
 import json
+from hashlib import sha256
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ def tasks(workflow):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run")
-    parser.add_argument("--expect", choices=["research", "checklist", "review", "classic", "api", "disclosure"], required=True)
+    parser.add_argument("--expect", choices=["research", "checklist", "review", "api", "disclosure"], required=True)
     args = parser.parse_args()
     wf = api("GET", "/workflow/" + args.run)
     out = wf["output"]
@@ -45,9 +46,11 @@ def main():
     routes = [(t["outputData"].get("execution") or {}).get("productRoute") for t in agents]
     print(args.run, head, out["verdict"], (wf["endTime"] - wf["startTime"]) / 1000, "seconds", routes)
     require(read(product.REPORT_MD), "Empty handoff")
-    if args.expect == "classic":
-        require(not out.get("productV2") and not any(routes), "Classic used a v2 route")
-        return
+    definition = api("GET", "/metadata/workflow/product?version=1")
+    require("productV2" not in definition["inputParameters"] and "productV2" not in definition["inputTemplate"],
+            "Product still exposes a legacy switch")
+    require(all(routes) and "product_plan" in routes and "product_evaluate" in routes,
+            "A Product task bypassed the evidence workflow")
     require(out["productV2"] and out["mode"] in product_v2.MODES, "Missing v2 classification")
     evidence = json.loads(read(product_v2.EVIDENCE))
     latest = {a["item"]: a for a in evidence["assignments"]}
@@ -57,7 +60,13 @@ def main():
         require(read(f"product/research/{a['item']}/round-{a['round']}.md"), "Missing report")
     if args.expect == "review":
         require(read(product.REVIEW_MD) and "repository" in routes, "Missing repository review")
-        require(any(a["commands"] for a in latest.values() if a["execution"] == "benchmark"), "No benchmark receipt")
+        benchmarks = [a for a in latest.values() if a["execution"] == "benchmark"]
+        require(benchmarks, "No benchmark assignment")
+        for a in benchmarks:
+            script = product_v2.benchmark_script(a["item"], a["round"])
+            require(read(script).strip(), "No reproducible benchmark script")
+            fingerprint = sha256(("python3 " + script).encode()).hexdigest()
+            require(a["commands"] == [fingerprint], "Receipt does not match the assigned benchmark")
         return
     from console import app
     for path in (product.BRIEF, product.BAR, product.DECISIONS, product_v2.TODO):

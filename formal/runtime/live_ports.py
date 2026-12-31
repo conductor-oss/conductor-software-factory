@@ -25,6 +25,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import os,sys,time
 from pathlib import Path
 port=int(os.environ['PORT'])
+if 'race' in sys.argv:
+    assert os.environ['CALLBACK'] == f'http://localhost:{port}/callback'
 with open('attempts','a') as f: print(port,file=f)
 if 'race' in sys.argv and not Path('bound').exists():
     Path('chosen').write_text(str(port))
@@ -81,11 +83,30 @@ class Foreign(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"unrelated")
 
 
+def project_sandbox(work):
+    if sys.platform != "darwin":
+        return []
+    policy = ('(version 1)(allow default)(deny file-write* '
+              f'(require-not (subpath "{work.resolve()}")))(allow file-write* (literal "/dev/null"))')
+    return ["/usr/bin/sandbox-exec", "-p", policy]
+
+
 def race(work, javascript):
     home = work / qa_run.SERVICES_REL
     home.mkdir(parents=True)
     (home / "app.py").write_text(server)
-    cfg = dict(start="python3 app.py race", ports=["3000"], url="http://127.0.0.1:3000")
+    endpoint = "{PORT}" if javascript else "3000"
+    cfg = dict(start=f"python3 app.py race /tmp/qa-app.db --port {endpoint}",
+               ports=["PORT" if javascript else endpoint], url=f"http://127.0.0.1:{endpoint}",
+               env={"CALLBACK": "http://localhost:${PORT}/callback"})
+    # The booking QA plan duplicated the foreground launch
+    # as its own dependency. Exercise both copies under an actual bind race.
+    cfg["services"] = dict(start=cfg["start"], ports=cfg["ports"], stop="pkill -f qa-port-fixture")
+    cfg["stop"] = cfg["services"]["stop"]
+    recipe = ports.normalize(cfg, home)
+    assert not recipe["services"] and not recipe["stop"] and recipe["ports"] == ["PORT"]
+    assert "./qa-app.db --port {PORT}" in recipe["start"]
+    assert ports.normalize(recipe, home) == recipe
     with contextlib.ExitStack() as stack:
 
         def steal():
@@ -116,12 +137,13 @@ await assert.rejects(withApp(async app => {
 assert.equal(calls, 1);
 """)
                 subprocess.run(
-                    ["node", "check.mjs"],
+                    project_sandbox(work) + ["node", "check.mjs"],
                     cwd=home,
                     check=True,
                     timeout=30,
                     env={
                         **os.environ,
+                        "QA_ROOT": str(work),
                         "QA_RUN_DIR": str(home),
                         "QA_KIT": str(root / "workers/common/qa_kit.mjs"),
                         "QA_SERVICE_PORTS": "{}",
@@ -147,6 +169,66 @@ assert.equal(calls, 1);
             assert other.requests == 0
             assert read(f"http://127.0.0.1:{other.server_port}") == b"unrelated"
             print("race", "private" if javascript else "shared", attempts, "foreign listener survived", flush=True)
+
+
+def sandbox_runner(work):
+    """Reproduce the booking QA sandbox failure with the installed runner and an actual HTTP request."""
+    from common import qa_live
+    from swarm import qa
+
+    work = work.resolve()
+    base = work / qa_run.BASE_REL
+    base.mkdir(parents=True)
+    (base / "app.py").write_text(server)
+    tests = work / qa_run.QA_REL / "tests" / "probe"
+    tests.mkdir(parents=True)
+    (tests / "visit.mjs").write_text("""
+const {main, withApp} = await import(process.env.QA_KIT);
+await main(() => withApp(async app => {
+  if (await (await fetch(app.url)).text() !== 'intended') throw Error('unexpected server');
+  console.log('private HTTP', app.url);
+  const first = app.pid;
+  await app.restart();
+  if (first === app.pid || await (await fetch(app.url)).text() !== 'intended') throw Error('restart failed');
+}));
+""")
+    start = "python3 app.py --port 8080"
+    cfg = dict(start=start, ports=["8080"], url="http://127.0.0.1:8080",
+               services=dict(start=start, ports=["8080"]))
+    (work / qa_run.QA_REL / "app.json").write_text(json.dumps(cfg))
+    runner = qa.install_runner(str(work))
+    env = dict(os.environ, QA_ROOT=str(work), QA_KIT=str(root / "workers/common/qa_kit.mjs"),
+               QA_TARGET_URL="", TMPDIR=str(base.parent))
+    env["PATH"] = str(Path(runner).parent) + os.pathsep + env["PATH"]
+    args = ["node", ".cc/qa/tests/probe/visit.mjs"]
+    sandbox = project_sandbox(work)
+
+    def invoke(command, code=0):
+        proc = subprocess.run(sandbox + command, cwd=work, env=env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        assert proc.returncode == code, proc.stdout
+        return proc.stdout
+    assert 49152 <= int(invoke(["csf-port"])) <= 65535
+    argv = [runner, "--", *args]
+    output = invoke(argv)
+    print(output.strip(), flush=True)
+    url = output.split('private HTTP ', 1)[1].splitlines()[0]
+    assert not ports.connected(ports.urlsplit(url).port), "test server survived teardown"
+    # The launch recipe participates in the attempt ID. Only the original
+    # recipe may reuse its pass. Failed setup contributes no assertion result.
+    original = json.dumps(cfg)
+    cfg["ports"] = ["BAD-PORT"]
+    cfg["url"] = "http://127.0.0.1:{BAD-PORT}"
+    cfg["services"] = {}
+    (work / qa_run.QA_REL / "app.json").write_text(json.dumps(cfg))
+    assert "test did not run" in invoke(argv, qa_run.NOT_RUN)
+    ledger = qa_live.read_ledger(str(work))
+    assert [r["exitCode"] for r in ledger] == [0, qa_run.NOT_RUN], ledger
+    # A run made by hand is diagnostic: only a worker receipt can spare the scheduled run (docs/QA_EVIDENCE.md).
+    assert qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False) == []
+    (work / qa_run.QA_REL / "app.json").write_text(original)
+    assert qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False) == []
+    print("Installed port CLI and private QA runner passed. Runs made by hand spare no scheduled run.", flush=True)
 
 
 def negative(work):
@@ -235,7 +317,7 @@ def scaffold(work):
 set -eu
 . scripts/launch.sh
 launch_env
-launch_port WEB_PORT 8080
+launch_running web || launch_port WEB_PORT 8080
 export PORT=$WEB_PORT
 launch_part web "http://127.0.0.1:$WEB_PORT/" python3 app.py
 """)
@@ -249,10 +331,105 @@ launch_part web "http://127.0.0.1:$WEB_PORT/" python3 app.py
         assert int(ports.urlsplit(url).port) >= 49152 and read(url) == b"intended"
         subprocess.run([start], cwd=work, check=True, timeout=15)
         assert len((work / "attempts").read_text().split()) == 1
+        # Keep the original PID alive but lose the advertised endpoint.
+        unused = ports.allocate(["UNUSED"], uuid.uuid4().hex)["UNUSED"]
+        (work / ".run/web.url").write_text(f"http://127.0.0.1:{unused}/")
+        subprocess.run([start], cwd=work, check=True, timeout=15)
+        assert len((work / "attempts").read_text().split()) == 2
+        assert read((work / ".run/web.url").read_text().strip()) == b"intended"
     finally:
         subprocess.run([stop], cwd=work, check=True, timeout=15)
     assert not ports.connected(ports.urlsplit(url).port)
-    print("shell scaffold gave 8080 a dynamic endpoint, reused it and released it")
+    smoke = [sys.executable, root / "workers/defaults/checks/app_starts.py"]
+    subprocess.run(smoke, cwd=work, check=True, timeout=15)
+    start.write_text('#!/bin/bash\nexport PORT=$WEB_PORT\necho "READY web http://127.0.0.1:$PORT/"\nexec python3 app.py slow\n')
+    subprocess.run(smoke, cwd=work, check=True, timeout=15)
+    assert not ports.connected((work / "attempts").read_text().split()[-1])
+    start.write_text("#!/bin/bash\nexit 0\n")
+    rejected = subprocess.run(smoke, cwd=work, capture_output=True, text=True, timeout=15)
+    assert rejected.returncode and "printed no" in rejected.stdout
+    print("scaffold rechecked cached URLs, exercised both launch modes and rejected exit-only success")
+
+
+def dependencies(work):
+    home = work / qa_run.SERVICES_REL
+    home.mkdir(parents=True)
+    stamp = work / ".cc-cache/qa-services.stamp"
+    (home / "api.py").write_text("""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import os
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        status = 404 if self.path != '/health' or not Path('checked').exists() else (
+            503 if Path('cold').exists() else 200)
+        Path('checked').touch()
+        if status == 503:
+            Path('cold').unlink()
+        with open('responses','a') as f: print(status,file=f)
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(b'intended')
+Path('cold').touch()
+HTTPServer(('127.0.0.1',int(os.environ['API_PORT'])),Handler).serve_forever()
+""")
+    recipe = dict(start="python3 api.py", ports=["API_PORT"], health="http://127.0.0.1:{API_PORT}/health")
+
+    def ensure(**changes):
+        problem = qa_run.start_services(str(work), {"services": {**recipe, **changes}})
+        assert not problem, problem
+        return json.loads(stamp.read_text())
+
+    try:
+        # A saved plan has remapped the command and ports, but the new health
+        # field still describes the original port. It must reach the same service.
+        assert not qa_run.start_services(str(work), {
+            "_mapped": {"4000": "API_PORT"},
+            "services": {**recipe, "health": "http://127.0.0.1:4000/health"},
+        })
+        first = json.loads(stamp.read_text())
+        assert (home / "responses").read_text().split() == ["404", "503", "200"]
+        assert ports.birth(first["group"]) == first["birth"]
+        # Legacy plans gave numeric ports for both roles. The frontend and
+        # its proxy must use the values actually assigned to their listeners.
+        web = home / "web"
+        web.mkdir()
+        (web / "dev.config.js").write_text("const port = process.env.WEB_PORT ?? '5173';\n"
+                                           "const backend = process.env.API_PORT || '4000';\n")
+        (home / "front.py").write_text(
+            "import os, urllib.request\n"
+            "assert os.environ['WEB_PORT'] == os.environ['PORT']\n"
+            "assert urllib.request.urlopen('http://127.0.0.1:'+os.environ['API_PORT']+'/health', timeout=2).read() == b'intended'\n"
+            + server
+        )
+        cfg = dict(start="python3 front.py --workspace web", ports=["5173", "4000"],
+                   url="http://127.0.0.1:5173/", services=dict(start="python3 api.py", ports=["4000"]))
+        local = ports.normalize(cfg, str(home))
+        state = work / qa_run.SHARED_FILE
+        origin, issue = ports.shared(str(home), str(state), local,
+                                    {"SERVICE_4000_PORT": first["ports"]["API_PORT"]}, "fixture", qa_run._answers)
+        assert not issue and read(origin) == b"intended", issue
+        assert ensure() == first and (home / "responses").read_text().split()[-2:] == ["200", "200"]
+        (home / "cold").touch()
+        assert ensure()["token"] != first["token"]
+        detached = ensure(start="sh -c 'sleep .5 && python3 api.py &'")
+        assert read(detached["health"]) == b"intended"
+        worker = "python3 -c 'import time; time.sleep(.3); print(\"online\", flush=True); time.sleep(60)'"
+        for spec in ("pid", "log:online"):
+            running = ensure(start=worker, ports=[], health=spec)
+            assert ensure(start=worker, ports=[], health=spec) == running
+            ports.cleanup(running)
+            assert ensure(start=worker, ports=[], health=spec)["token"] != running["token"]
+        for spec in ("pid", "log:unseen"):
+            problem = qa_run.start_services(str(work), {"services": dict(start="true", ports=[], health=spec)})
+            assert "before readiness" in problem and not stamp.exists(), problem
+        for spec in ("", "http://example.invalid:{API_PORT}/", "http://localhost:{OTHER_PORT}/health"):
+            problem = qa_run.start_services(str(work), {"services": dict(start="true", ports=[], health=spec)})
+            assert "services need" in problem, problem
+    finally:
+        qa_run.stop_services(str(work))
+    assert not ports.connected(first["ports"]["API_PORT"])
+    print("dependency health verified foreground, detached, HTTP status, PID, log, stale reuse and no-probe rejection")
 
 
 def docker_collision():
@@ -341,6 +518,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         race(Path(tmp) / "shared", False)
         race(Path(tmp) / "private", True)
+        sandbox_runner(Path(tmp) / "sandbox")
         negative(Path(tmp) / "negative")
         recovery(Path(tmp) / "recovery")
+        dependencies(Path(tmp) / "dependencies")
         scaffold(Path(tmp) / "scaffold")

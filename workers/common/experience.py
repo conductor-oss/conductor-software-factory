@@ -223,6 +223,7 @@ in feeds and documents. Do not crop, shrink text to illegibility or hide overflo
 
 
 def guidance(work, key, reuse):
+    key = {"swarm_coder_plan": "swarm_plan", "swarm_coder_work": "swarm_work"}.get(key, key)
     return requirements(work, key) + _evidence(work, key, reuse)
 
 

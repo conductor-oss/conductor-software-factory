@@ -18,13 +18,19 @@ REFUSED = re.compile(r"(operation not permitted|permission denied|EPERM|EACCES|r
                      r"Access is denied|could not create|cannot create|failed to create)", re.I)
 PATH = re.compile(r"(/[^\s'\"`:,()]+)")
 
+# In 182286dc npm refused to print a protected cache value inside a run
+# worktree. Use the path supplied by the session and exercise npm's real
+# resolver without installing over a workstream's dependencies or lock.
+NPM_PROBE = ("npm", "package.json",
+             'printf "%s\\n" "$npm_config_cache"; npm install --dry-run --no-audit --no-fund --ignore-scripts >/dev/null')
+
 # Per pack: the tool that must exist, and the commands that make it read and write its caches in this project. Each
 # runs in the project's own folder (the run's tree); a command whose project file is missing is skipped.
 PROBES: dict[str, list[tuple[str, str, str]]] = {
     # (tool on PATH, project file it needs ("" for none), shell command)
     "go": [("go", "go.mod", "go env GOMODCACHE GOCACHE; go list -m all >/dev/null; go build ./... >/dev/null")],
-    "node": [("npm", "package.json", "npm config get cache; npm install --no-audit --no-fund --ignore-scripts >/dev/null")],
-    "web": [("npm", "package.json", "npm config get cache; npm install --no-audit --no-fund --ignore-scripts >/dev/null")],
+    "node": [NPM_PROBE],
+    "web": [NPM_PROBE],
     "python": [("python3", "", "python3 -m pip cache dir; python3 -m pip download --no-deps --quiet "
                            "--dest .cc-cache/tmp/doctor-pip six"),
                ("uv", "", "uv cache dir; uv venv --clear --quiet .cc-cache/tmp/doctor-venv")],
@@ -89,8 +95,12 @@ def examine(tree: str, packs: list[str], env: dict, *, runner=None, sandbox: str
         runner = ex.run
     sandbox = sandbox or codex_bin()
     problems, checked, skipped = [], [], []
+    seen = set()
     for pack in packs:
         for tool, needs, command in PROBES.get(pack, []):
+            if (tool, needs, command) in seen:
+                continue
+            seen.add((tool, needs, command))
             where = project_dir(tree, needs) if needs else tree
             if not sandbox or not where or not shutil.which(tool, path=env.get("PATH")):
                 why = "no sandbox" if not sandbox else "no matching project" if not where else "tool unavailable"

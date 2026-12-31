@@ -1,6 +1,6 @@
 {
   "name": "swarm_formal",
-  "description": "Prove a swarm's formal spec with TLC and write its trace suite.",
+  "description": "Validate the plan and requested design. Check preserved specifications for changes and prove new or revised specifications.",
   "retryCount": 40,
   "retryLogic": "EXPONENTIAL_BACKOFF",
   "retryDelaySeconds": 5,

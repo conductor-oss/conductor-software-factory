@@ -103,7 +103,7 @@ def test_no_session_command_runs_in_the_background_or_past_its_limit(tmp_path, m
         asyncio.run(coding_agent.run_coding_agent("hi", worktree=work))
     env = seen["env"]
     assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
-    assert int(env["BASH_DEFAULT_TIMEOUT_MS"]) == 300000 and int(env["BASH_MAX_TIMEOUT_MS"]) == 600000
+    assert int(env["BASH_DEFAULT_TIMEOUT_MS"]) == 120000 and int(env["BASH_MAX_TIMEOUT_MS"]) == 120000
 
 
 def test_build_agents_never_run_the_acceptance_checks_and_nothing_runs_as_an_item_lands():

@@ -54,7 +54,7 @@ def replay(home):
     assert {t["taskReferenceName"] for t in scheduled if t["type"]=="SUB_WORKFLOW"} == {
         "check_maven_lane_chain", "check_gradle_lane_chain"}
     for mode in ("whole","chain","review"):
-        payload = dict(workflow="swarm", continueFrom=source, buildAgain=True, values=dict(repoPath=str(repo)))
+        payload = dict(workflow="swarm_coder", continueFrom=source, buildAgain=True, values=dict(repoPath=str(repo)))
         if mode=="whole":
             payload["wholeRoadmap"] = dict(product=source,step=1)
         if mode=="chain":

@@ -19,6 +19,8 @@ import time
 import urllib.request
 from functools import cache
 
+from common import worker_domain
+
 ACTIVE_WINDOW_S = 120.0     # an agent whose last tool call is older than this is not shown as active
 MODEL = os.environ.get("SWARM_ASK_MODEL") or "claude-opus-5-5"
 _TERMINAL = {"COMPLETED", "FAILED", "TERMINATED", "TIMED_OUT"}
@@ -97,9 +99,16 @@ def measuring(wf: dict) -> dict:
     "checks": [{id, command, status, seconds, exitCode, alone, tail}]}``, or {} before the first. While it runs, its
     checks come from the step's progress; once it ends, from its results."""
     import re
-    for t in reversed(wf.get("tasks") or []):
+    tasks = wf.get("tasks") or []
+    for index in reversed(range(len(tasks))):
+        t = tasks[index]
         ref = str(t.get("referenceTaskName") or "")
-        if not ref.startswith(("measure", "remeasure", "baseline")):
+        if ref.startswith(("repair_plan__", "edit_plan__")):
+            patch = tasks[index:]
+            if any(x.get("status") in ("IN_PROGRESS", "SCHEDULED") for x in patch):
+                return {"round": int(ref.split("__")[-1]), "running": True, "reused": False,
+                        **sub_measure(t, child={"tasks": patch})}
+        if not ref.startswith(("measure", "remeasure", "baseline", "repair_result", "edit_result")):
             continue
         if (t.get("outputData") or {}).get("skipped"):  # nothing measured on that tree: the measurement before it
             continue
@@ -109,7 +118,7 @@ def measuring(wf: dict) -> dict:
         if running and t.get("taskType") == "SUB_WORKFLOW":
             # The ``measure`` workflow (workers/swarm/measure.py): each check is a task of its own in it.
             m = re.search(r"__(\d+)$", ref)
-            return {"round": int(m.group(1)) if m else 0, "running": True, **sub_measure(t), "reused": False}
+            return {"round": int(m.group(1)) if m else int(ref == "measure"), "running": True, **sub_measure(t), "reused": False}
         if running:
             checks = out.get("checks") if isinstance(out.get("checks"), list) else []
         else:
@@ -119,7 +128,7 @@ def measuring(wf: dict) -> dict:
                                  "not measured" if r.get("unmeasured") else "failed",
                        **({"tail": str(r.get("output") or "")[-400:]} if r.get("exitCode") != 0 or r.get("stalled") else {})}
                       for r in (out.get("results") or []) if isinstance(r, dict)]
-        return {"round": int(m.group(1)) if m else 0, "running": running, "pass": out.get("pass") or "",
+        return {"round": int(m.group(1)) if m else int(ref == "measure"), "running": running, "pass": out.get("pass") or "",
                 "checks": checks, "progress": str(out.get("progress") or "") if running else "",
                 "reused": bool(out.get("reused"))}
     return {}
@@ -131,16 +140,17 @@ _STEP_WORDS = {"prepare": "committing the tree and deciding which checks run", "
                "finish": "putting the results together"}
 
 
-def sub_measure(t: dict, fetch=None) -> dict:
+def sub_measure(t: dict, fetch=None, *, child=None) -> dict:
     """A running ``measure`` sub-workflow, from its tasks: every check task's state, and the step it is at."""
     import time as _time
-    child = (fetch or _workflow)(str(t.get("subWorkflowId") or (t.get("outputData") or {}).get("subWorkflowId") or ""))
+    child = child or (fetch or _workflow)(str(t.get("subWorkflowId") or (t.get("outputData") or {}).get("subWorkflowId") or ""))
     checks, step = [], ""
     tasks = [c for c in child.get("tasks") or [] if not c.get("retried")]
     # The checks that run alone, one after another, are tasks of a chain of their own (swarm/measure.py alone_chain,
     # and a build tool's lane): shown with the rest, and named as the step while one runs.
     for c in list(tasks):
-        if c.get("taskType") == "SUB_WORKFLOW" and c.get("subWorkflowId") and "chain" in str(c.get("referenceTaskName") or ""):
+        if c.get("taskType") == "SUB_WORKFLOW" and c.get("subWorkflowId") and any(
+                key in str(c.get("referenceTaskName") or "") for key in ("chain", "measurement_graph")):
             inner = (fetch or _workflow)(str(c["subWorkflowId"])) or {}
             tasks.extend(c for c in inner.get("tasks") or [] if not c.get("retried"))
             if c.get("status") in ("IN_PROGRESS", "SCHEDULED") and str(c.get("referenceTaskName")).startswith("alone_"):
@@ -151,11 +161,17 @@ def sub_measure(t: dict, fetch=None) -> dict:
             ids = (c.get("inputData") or {}).get("checks") or [ref]
             done = c.get("status") == "COMPLETED"
             results = {str(r.get("id")): r for r in (c.get("outputData") or {}).get("results") or [] if isinstance(r, dict)}
+            if not (c.get("inputData") or {}).get("checks") and results:
+                ids = list(results)
+            output = c.get("outputData") or {}
+            if ref.startswith("prepare_") and "ok" in output:
+                results[ref] = {**output, "exitCode": 0 if output["ok"] else None}
             if ids == ["spec"] and results:
                 ids = list(results)
             for cid in ids:
                 r = results.get(str(cid)) or {}
-                status = ("running" if c.get("status") in ("IN_PROGRESS", "SCHEDULED") and not r else
+                status = ("pruned" if r.get("pruned") else "blocked" if r.get("dependencyBlocked") else
+                          "running" if c.get("status") in ("IN_PROGRESS", "SCHEDULED") and not r else
                           "stalled" if r.get("stalled") else "passed" if r.get("exitCode") == 0 else
                           "failed" if r else "waiting" if not done else "failed")
                 started = (c.get("startTime") or 0) / 1000
@@ -257,7 +273,7 @@ def _phase_text(wf: dict, view: dict) -> str:
             done = (f": {at['done']} of {at['total']} run tasks done, {at['failing']} failing so far"
                     if at.get("total") else "")
             return f"measuring {label}: the harness is running every test itself on fresh copies of the code{done}"
-        if any(r.startswith("evaluate") for r in running):
+        if any(r.startswith(("evaluate", "architect_review")) for r in running):
             return f"reviewing {label}: the QA lead is ruling on the findings and deciding where to dig next"
         if any(r.startswith(("decide", "report_only")) for r in running):
             return f"settling {label}: writing the report and committing the tests"
@@ -295,7 +311,9 @@ def _phase_text(wf: dict, view: dict) -> str:
                 if said.startswith("waiting for"):
                     return said
                 return f"{words}: {said}" if said and ref not in ("verify", "package") else words
-    if (wf.get("workflowName") or wf.get("workflowType")) == "swarm":
+    if not view["items"] and any(r.startswith(("expectations", "host_check", "statements", "listing", "component_")) for r in running):
+        return "planning"
+    if (wf.get("workflowName") or wf.get("workflowType")) in worker_domain.BUILD_TYPES:
         # The swarm's round, said as what it is doing: its items sit in "review" while the architect
         # judges them, and a done-count alone read "building (0/3 done)" through the whole review.
         rnd = next((r.rsplit("__", 1)[1] for r in running if "__" in r), "")
@@ -317,9 +335,11 @@ def _phase_text(wf: dict, view: dict) -> str:
             return f"verifying {label}: the harness is reproducing the verifiers' findings"
         if any(r.startswith("rule") for r in running):
             return f"verifying {label}: the architect is ruling on reproduced findings"
-        if any(r.startswith("evaluate") for r in running):
+        if any(r.startswith(("evaluate", "architect_review")) for r in running):
             return f"reviewing {label} ({waiting} item{'s' if waiting != 1 else ''} awaiting the architect)"
-        if any(r.startswith(("measure", "remeasure", "baseline")) for r in running):
+        if any(r.startswith(("repair_", "edit_")) and not r.startswith("repair_work") for r in running):
+            return f"checking changes in {label}: " + measure_words(wf)
+        if any(r.startswith(("measure", "remeasure", "baseline", "repair_result", "edit_result")) for r in running):
             return f"measuring {label}: " + measure_words(wf)
         if any(r.startswith("finish") for r in running):
             return "handing the branch back"
@@ -441,8 +461,12 @@ def snapshot(run: str, *, blackboard_dir: str | None = None, server_url: str | N
     ``live`` (``live.collect``) adds the sessions the orchestrator says are running, so an agent that
     posts no per-tool activity (a Codex session) still shows as working, with what it is doing."""
     console = _console()
-    view = view if view is not None else console.board_json(run, blackboard_dir=blackboard_dir)
     wf = wf if wf is not None else _workflow(run, server_url, opener)
+    if view is None:
+        # Standalone state reads need the same child execution and session projection as the run page.
+        if wf.get("workflowName") == "swarm_coder_v3" and live is None:
+            return console._run_progress(run, wf, blackboard_dir, opener=opener, server_url=server_url)[2]
+        view = console.board_json(run, blackboard_dir=blackboard_dir)
     runs = [run] + [str(c["run"]) for c in view.get("children") or [] if c.get("run")]
     from common import permissions  # the ceiling with every dollar added since it started (Add budget, a grant)
     ceiling = permissions.ceiling(run, (wf.get("input") or {}).get("ceilingUsd")) or (wf.get("input") or {}).get("ceilingUsd")

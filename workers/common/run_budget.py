@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from urllib.parse import quote
 
-from common import blackboard as bb, budget_gate, csf_home, permissions
+from common import blackboard as bb, budget_gate, csf_home, permissions, round_graph
 
 _locks = [threading.Lock() for _ in range(64)]
 
@@ -52,7 +52,10 @@ def account(workflow):
             run, base = workflow, float(inputs[key] or 0)
             if not math.isfinite(base) or base < 0:
                 raise ValueError("Invalid run budget")
-        workflow = wf.get("parentWorkflowId")
+        parent = wf.get("parentWorkflowId")
+        if name in round_graph.WORK_GRAPH_NAMES and not parent:
+            raise ValueError("A work graph requires a Conductor parent budget")
+        workflow = parent
     return run, base
 
 

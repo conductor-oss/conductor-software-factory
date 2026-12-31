@@ -19,10 +19,6 @@ EVIDENCE = "product/evidence.json"
 TODO = "product/TODO.md"
 
 
-def enabled(i):
-    return str(i.get("productV2")).lower() == "true"
-
-
 def schema(base, phase):
     out = copy.deepcopy(base)
     fields = out["properties"]
@@ -215,14 +211,16 @@ def render(work, reports, ev, review):
     return {"assignments": len(reports), "sources": len(data["sources"]), "evidence": EVIDENCE}
 
 
+def benchmark_script(item_id, round_no):
+    return f"{product.RESEARCH}/{product._slug(item_id)}/benchmark-{int(round_no)}.py"
+
+
 def packet(i, work, ctx, base):
     phase = i.get("templateKey")
     if phase not in ("product_plan", "product_work", "product_challenge", "product_evaluate"):
         return None
     ctx = product._mapping(ctx)
     item = product._mapping(ctx.get("item"))
-    if not (enabled(i) if phase in ("product_plan", "product_evaluate") else enabled(item)):
-        return None
     run = i.get("spendRunId") or i["feedbackRunId"]
     mode = item.get("execution", "reason")
     capture = None
@@ -255,7 +253,7 @@ def packet(i, work, ctx, base):
         info["assignment"] = item
         if mode in ("benchmark", "repository", "browser"):
             info["instructions"] = {
-                "benchmark": "Run a focused repeatable measurement. Report command, sample, units, baseline, observations and limitations. Put scripts and raw measurements in your assignment folder. No code edits elsewhere.",
+                "benchmark": "Measure the assigned behavior in the supplied benchmark script. Report sample, units, baseline, observations and limitations. Save raw measurements in your assignment folder.",
                 "repository": "Inspect the actual checkout. Cite file paths with line numbers and concrete observations. Never change application code.",
                 "browser": "Use the browser to exercise the relevant states. Inspect real screenshots, keyboard access, labels, focus and viewport overflow. Report evidence paths. Preserve the prototype.",
             }[mode]
@@ -303,13 +301,15 @@ def packet(i, work, ctx, base):
         output["properties"]["designDefects"] = {"type": "array", "items": {"type": "string"}}
         output["required"].append("designDefects")
     if phase == "product_work" and mode == "benchmark":
-        output["properties"]["measuredCommand"] = {"type": "string", "description": "Exact completed measurement command"}
-        output["required"].append("measuredCommand")
+        # Run 8bfed472 reported the inner program of a timing pipeline three times.
+        # Give each round one reproducible entry point that the SDK can attest directly.
+        script = benchmark_script(item["id"], ctx["round"])
+        info["benchmark"] = {"script": script, "command": "python3 " + script}
     if phase == "product_evaluate":
         if info["review"]:
             output["required"].append("review")
         info["screenJourneys"] = product.screen_journeys(work)
-    template = Path(__file__).resolve().parents[1] / "defaults" / "prompts" / (phase + "_v2.md")
+    template = Path(__file__).resolve().parents[1] / "defaults" / "prompts" / (phase + ".md")
     guidance = template.read_text()
     if phase == "product_work" and mode in ("reason", "prototype"):
         guidance += "\n" + experience.decision_guide()
@@ -325,7 +325,8 @@ def packet(i, work, ctx, base):
         prompt += (
             "\nUse only the assigned execution method. Save artifacts under product/research/" + item["id"] +
             "/ except for prototype screens and assets in product/ux/. Leave the application code unchanged.")
-    return {"prompt": prompt, "item": item, "direct": direct, "capture": capture, "work": work, "route": mode if phase == "product_work" else phase,
+    return {"prompt": prompt, "item": item, "direct": direct, "capture": capture, "work": work,
+            "benchmark": info.get("benchmark"), "route": mode if phase == "product_work" else phase,
             "schema": output}
 
 

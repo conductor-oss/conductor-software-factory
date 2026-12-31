@@ -56,6 +56,7 @@ import asyncio
 import collections
 import fcntl
 import hashlib
+from pathlib import Path
 import json as _json
 import logging
 import os
@@ -152,6 +153,44 @@ def _as_list(val):
         return val or None
     items = [x.strip() for x in str(val).split(",") if x.strip()]
     return items or None
+
+
+_BROWSER_TEXT = re.compile(r"<!-- browser tests: (yes|no|chosen) -->(.*?)<!-- /browser tests -->", re.S)
+
+
+def _browser_text(prompt, chosen):
+    """A prompt has passages for builds with and without browser tests. A caller that does not have the choice has them,
+    and reads the prompt without what was added for those who chose them."""
+    without = chosen is not None and not _bool(chosen)
+    keep = {"no": without, "yes": not without, "chosen": chosen is not None and not without}
+    # The one for `chosen` is inside the one for `yes`.
+    prompt = re.sub(r"<!-- browser tests: chosen -->(.*?)<!-- /browser tests -->", lambda m: m[1] if keep["chosen"] else "",
+                    prompt, flags=re.S)
+    return _BROWSER_TEXT.sub(lambda m: m[2] if keep[m[1]] else "", prompt)
+
+
+_BROWSER_WORDS = re.compile(r"browser|playwright|puppeteer|selenium|cypress|chromium|jsdom|viewport|screenshot|\be2e\b", re.I)
+
+
+def _without_browser_tests(i, context):
+    """The task's inputs and prompt context for a build without browser tests: no lesson and no entry of the stack guide
+    is about them. A lesson left out is not counted as given either."""
+    if i.get("browserTests") is None or _bool(i["browserTests"]) or not isinstance(context, dict):
+        return i, context
+    context, dropped = dict(context), set()
+    for key in ("memory", "learnings"):
+        if isinstance(context.get(key), str):
+            lines = context[key].splitlines()
+            about = {line for line in lines if line.startswith("- ") and _BROWSER_WORDS.search(line)}
+            dropped |= {line.split()[1] for line in about}
+            context[key] = "\n".join(line for line in lines if line not in about)
+    if isinstance(context.get("stacks_guide"), str):
+        context["stacks_guide"] = re.sub(r" UI checks: .*", lambda m: "" if _BROWSER_WORDS.search(m[0]) else m[0],
+                                         context["stacks_guide"])
+    given = i.get("learningsGiven")
+    if dropped and isinstance(given, dict):
+        i = {**i, "learningsGiven": {**given, "ids": [n for n in given.get("ids") or [] if n not in dropped]}}
+    return i, context
 
 
 def _bool(val, default=False):
@@ -490,7 +529,7 @@ def _completion_project(i: dict, tier: dict, required_skills, worktree: str, pro
 
 # The lead architect's own sessions: they find their way round the whole project, and get its outline when it is too
 # large to give whole (common/context_pack.py outline_part).
-LEAD_TEMPLATES = ("swarm_kickoff", "swarm_plan", "swarm_evaluate", "swarm_review_design")
+LEAD_TEMPLATES = ("swarm_kickoff", "swarm_coder_plan", "swarm_plan", "swarm_evaluate", "swarm_review_design")
 REVIEW_TEMPLATES = ("swarm_review_item", "swarm_review_design", "qa_challenge", "product_challenge")
 
 
@@ -505,6 +544,16 @@ def _starting_pack(worktree: str, context, template_key: str, project: str | Non
             return plan_effort.brief(worktree) + "\nTracked paths\n" + plan_effort.inventory(files)
         if template_key == "qa_plan" and (scoped := context_pack.qa_plan_part(worktree)):
             return scoped
+        if template_key == "qa_evaluate":
+            return ""
+        if template_key in ("component_plan_and_build", "component_chore", "swarm_coder_expectations"):
+            return context_pack.given_part(worktree)  # only the files the person gave for this run
+        if template_key == "qa_work" and (context or {}).get("itemGuide"):
+            # The charter already has the scoped file list, launch manifest and lead's expectations.
+            # Give the tester the independent text for its assertions without a second repository tour.
+            paths = ("README.md", ".cc/design.md", ".cc/spec.md")
+            return "\n\n".join(f"{path}\n{source}" for path in paths
+                                if (source := context_pack._source_text(worktree, path, 8000)[0]))
         if template_key == "swarm_verify":
             return str((context or {}).get("verificationContext") or "")
         if template_key == "swarm_rule":
@@ -515,6 +564,10 @@ def _starting_pack(worktree: str, context, template_key: str, project: str | Non
                 raw = _json.loads(raw)
             except ValueError:
                 raw = {}
+        if template_key in ("swarm_coder_work", "swarm_coder_implement") and isinstance(raw, dict):
+            # The graph already knows the contract and check selectors. Don't
+            # spend a session rediscovering them, or send the whole repository.
+            return context_pack.workstream_part(worktree, raw)
         request = str(context.get("request") or "") if isinstance(context, dict) else None
         if template_key == "swarm_author_check" and isinstance(context, dict):
             check = context.get("check")
@@ -551,7 +604,10 @@ def _other_models(resolution: dict, role: str, current: dict) -> list[dict]:
     roles = (resolution or {}).get("roles") or {}
     seen = {str(current.get("model") or "")}
     out = []
-    for name in [role] + [r for r in roles if r != role]:
+    names = [role] + [r for r in roles if r not in (role, "coding_loop")]
+    if role == "coding_loop":
+        names = ["coding_loop" if roles.get("coding_loop") else "code"]
+    for name in names:
         for tier in ((roles.get(name) or {}).get("tiers") or []):
             model = str((tier or {}).get("model") or "")
             if isinstance(tier, dict) and model and model not in seen:
@@ -593,7 +649,10 @@ def claude_tier(resolution: dict, role: str, current: dict) -> dict:
         # drives it, so the session stays on the model, and the machine, its profile chose.
         return {**current, "agent": "claude"}
     roles = (resolution or {}).get("roles") or {}
-    for name in [role] + [r for r in roles if r != role]:
+    names = [role] + [r for r in roles if r not in (role, "coding_loop")]
+    if role == "coding_loop":
+        names = ["coding_loop" if roles.get("coding_loop") else "code"]
+    for name in names:
         for tier in ((roles.get(name) or {}).get("tiers") or []):
             if isinstance(tier, dict) and str(tier.get("agent") or "") == "claude":
                 return _on_tier(current, tier)
@@ -835,6 +894,46 @@ def _learnings_asked(declared, schema, resolution) -> tuple[str, list[str], dict
 
 @worker_task(task_definition_name="coding_agent", thread_count=_polling.host_sessions())  # sessions at once per fleet: per GB of memory
 def coding_agent(task):
+    i = task.input_data or {}
+    from common import execution, round_graph
+    from swarm import coder_recovery
+    role = i.get("templateKey")
+    if role == "swarm_evaluate" and i.get("readOnlyVerdict") and "workGraph" in i:
+        # A dynamic JOIN uses the current loop suffix. Never review another
+        # round or start a provider session without its execution evidence.
+        joined = i["workGraph"] or {}
+        rnd = i["promptContext"]["round"]
+        graph = joined.get(f"graph__{rnd}") or joined.get("graph")
+        if not graph or not graph.get("tree") or not graph.get("workstreamIds"):
+            return execution.held(task, "Missing work graph evidence for this round")
+        i.update(completion=graph["allGreen"], workstreamIds=graph["workstreamIds"],
+                 reuse={"kind": "lead-review", "tree": graph["tree"],
+                        "checks": graph["results"], "reports": graph["reports"]})
+        i["promptContext"].update(reviewReason=graph["reviewReason"], reports=graph["reports"])
+    work_graph = task.workflow_type in round_graph.WORK_GRAPH_NAMES
+    review = (task.reference_task_name == "architect_review" and role == "swarm_evaluate"
+              and i.get("readOnlyVerdict") is True)
+    if role == "swarm_coder_item_review":
+        from swarm.coder_pass import review_assignment
+        bypass = review_assignment(task)
+        if bypass:
+            return bypass
+    # A task of the execution graph (swarm/coder_rounds.py) is a plain session: the agent builds and tests it.
+    if role != "swarm_coder_task" and (role in ("swarm_coder_work", "swarm_coder_recovery") or i.get("claim")
+            or (work_graph and not review and role != "swarm_coder_item_review")):
+        return coder_recovery.invoke(task, _run_task)
+    dispatch = execution.agent_dispatch(task)
+    # These bounded build tasks return data. The parent owns acceptance and pass
+    # limits. A repeated completed answer must reach it even on the next pass.
+    readonly = role in {"swarm_coder_replan", "swarm_coder_decision", "swarm_coder_section",
+                        "swarm_coder_item_review"} and not i.get("allowedWriteRoots") and not i.get("writableRoots")
+    prior = dispatch.begin(reuse_completed=readonly)
+    if prior is not None:
+        return prior
+    return dispatch.finish(_run_task(task))
+
+
+def _run_task(task):
     """Run the async agent implementation under the ordinary task runner.
 
     The SDK's AsyncTaskRunner can re-poll an unacknowledged task on this local
@@ -897,6 +996,8 @@ def coding_agent(task):
         if review_key and _completed(result):
             # Compare against what passed, including untracked edits and work done during measurement.
             from common import git
+            from swarm.measure import assigned_repairs
+            result.output_data["pendingBuild"] = assigned_repairs(result.output_data.get("structured"))
             measured = (task.input_data.get("reuse") or {}).get("tree")
             work = task.input_data["worktreePath"]
             result.output_data["reviewTree"] = "unchanged" if measured and git.working_tree(work) == measured else "changed"
@@ -904,7 +1005,10 @@ def coding_agent(task):
         result = fail(task, "coding_agent", exc)
     waiting = None
     try:
-        waiting = _wait_out_usage_limit(task, result)
+        # A schema rejection is a correction of this same draft. As with a usage
+        # wait, a redelivery must not be answered from the completed flight cache.
+        waiting = (result if (getattr(result, "output_data", None) or {}).get("planCorrection")
+                   else _wait_out_usage_limit(task, result))
     finally:
         try:
             # Before the lock goes, so a waiting duplicate reads it: what this delivery answers with, its wait for a
@@ -988,6 +1092,7 @@ def _review_reuse(task) -> tuple[str, bool]:
     from common import experience
     key = memo.key("lead-review", experience.requirements(work, "swarm_evaluate"),
                    experience.load(work), experience.history_text(work), tree, checks,
+                   str(ctx.get("reviewReason") or ""), i.get("completion") is True,
                    str(ctx.get("request") or ""), str(ctx.get("spec") or ""),
                    str(ctx.get("permissions") or ""), str(i.get("modelTier") or ""), str(i.get("templateKey") or ""),
                    _json.dumps(i.get("schema"), sort_keys=True, default=str), people)
@@ -1089,10 +1194,6 @@ async def _coding_agent(task):
             return fail(task, "coding_agent", f"worktreePath {wt} is not a directory on this machine")
         # A planner or classifier may be the first step to touch a fresh project directory.
         initialized_repo = await asyncio.to_thread(git.ensure_repo, wt)
-        # Each toolchain of the tree checked once inside the agents' sandbox, in the background (common/sandbox_doctor.py):
-        # a write it refuses is named on the run's board before sessions spend money finding it.
-        from common import sandbox_doctor
-        await asyncio.to_thread(sandbox_doctor.ensure, wt, str(i.get("spendRunId") or i.get("runId") or ""))
         role = str(i.get("modelRole") or "code").strip().lower()
         try:
             model_tier, model_resolution = select_role_tier(i, role=role, worktree=wt)
@@ -1128,11 +1229,23 @@ async def _coding_agent(task):
         # A dynamically forked task's prompt arrives as a file (common/prompt_files): the inline copy
         # went through Conductor's ${...} substitution and lost every template literal it quoted.
         prompt_in, context_in = (i.get("prompt") or ""), i.get("promptContext")
+        if (i.get("templateKey") in ("swarm_coder_work","swarm_coder_implement") and i.get("allowedWriteRoots")
+                and isinstance(context_in, dict) and isinstance(context_in.get("item"), str)):
+            # The compiled task controls writes, including check scripts added
+            # to the original assignment. Durable drafts may predate that binding.
+            item = _json.loads(context_in["item"])
+            from swarm import coder
+            granted = coder.granted_files(wt, i["spendRunId"], i["feedbackItem"])
+            if granted:
+                i = {**i, "allowedWriteRoots": sorted(set(i["allowedWriteRoots"]) | granted)}
+            if item.get("owns") != i["allowedWriteRoots"]:
+                context_in = {**context_in, "item": _json.dumps({**item, "owns": i["allowedWriteRoots"]})}
         if str(i.get("promptPath") or "").strip():
             from common import prompt_files
             stashed_prompt, stashed_context = prompt_files.load(str(i.get("promptPath")))
             if stashed_prompt.strip():
                 prompt_in, context_in = stashed_prompt, (stashed_context or context_in)
+        i, context_in = _without_browser_tests(i, context_in)
         # Effective prompt: explicit promptTemplate > repo .conductor/<key>.md > built-in prompt.
         prompt_resolution = resolve_prompt_details(
             str(prompt_in).strip(),
@@ -1141,7 +1254,7 @@ async def _coding_agent(task):
             context=context_in,
             worktree=wt,
         )
-        prompt = prompt_resolution.prompt
+        prompt = _browser_text(prompt_resolution.prompt, i.get("browserTests"))
         from common import experience
         prompt += experience.guidance(wt, i.get("templateKey"), i.get("reuse") or {})
         if i.get("templateKey") == "pr_review" and i.get("readerCount"):
@@ -1164,8 +1277,67 @@ async def _coding_agent(task):
             if raw and not partial:
                 previous = _json.loads(raw)
             from_reads = bool(previous)
-        project = None if from_reads else await asyncio.to_thread(
+        bulk_review = i.get("templateKey") == "swarm_evaluate"
+        section = i.get("templateKey") in ("swarm_coder_assess", "swarm_coder_section",
+                                            "swarm_coder_decision", "swarm_coder_item_review")
+        coder_plan = section or i.get("templateKey") in ("swarm_coder_plan", "swarm_coder_components", "swarm_coder_component_list")
+        project = None if from_reads or bulk_review or coder_plan else await asyncio.to_thread(
             _completion_project, i, model_tier, required_skills, wt, prompt)
+        covered = False
+        if coder_plan and not section:
+            from common import context_pack
+            project, covered = await asyncio.to_thread(context_pack.planning_part, wt)
+        review_files = {}
+        if bulk_review:
+            from common import round_review
+            evidence, review_files = await asyncio.to_thread(round_review.packet, wt, i)
+            # Keep the configured architect instructions intact. The structured result rows
+            # below replace the duplicate prose rendering of the same measurement.
+            summary = (context_in or {}).get("measurement")
+            if isinstance(summary, str) and summary and (i.get("reuse") or {}).get("checks"):
+                prompt = prompt.replace(summary, "See the complete measurement rows in the round evidence.")
+            if i.get("readOnlyVerdict"):
+                from swarm import coder
+                assignments = coder.revision_owners(wt, i["spendRunId"])
+                owners = i.get("workstreamIds") or [r["item"] for r in (i.get("reuse") or {}).get("reports") or []
+                                                      if r.get("item") and r["item"] != "harness"]
+                retired = await asyncio.to_thread(round_review.retired_script_targets, wt, i["spendRunId"])
+                incomplete = i.get("completion") is not True or bool(retired)
+                missing = [(r.get("item"), r.get("id")) for r in (i.get("reuse") or {}).get("checks") or []
+                           if r.get("exitCode") != 0]
+                verdict = (f"Return delivered=false with corrections for incomplete evidence. Owner/check pairs: {_json.dumps(missing)}. "
+                           if incomplete else "If complete, return delivered=true with items=[]. Otherwise return delivered=false. ")
+                if retired:
+                    verdict += ("These package scripts still invoke deleted files. Ask their owner to remove or "
+                                "update the stale scripts and related references: " + _json.dumps(retired) + ". ")
+                prompt = ("Review the requested build against the supplied workstream reports and checks. "
+                          f"{(context_in or {}).get('reviewReason') or ''} "
+                          f"Always include the items array. {verdict}For outstanding work return only "
+                          "corrections with the original workstream id and a precise brief. Keep dependencies and "
+                          "checks intact. Assign each correction to the owner of the affected files. "
+                          "Omit additionalFiles for existing assignments. Never claim another owner's inputs. If a required "
+                          "source, package.json or documentation file is unassigned, explicitly give its exact relative path to "
+                          "one existing owner in additionalFiles. Mentioning it in the brief alone cannot assign it. "
+                          "Reject checks that hide a failure by weakening assertions, reducing concurrency or "
+                          "adding retries to an operation that should succeed on its first attempt. "
+                          "No folders or patterns. This is a read-only verdict. "
+                          f"Existing assignments: {_json.dumps(assignments)}. "
+                          f"Workstream IDs: {_json.dumps(owners)}. Evidence complete: {not incomplete}. "
+                          "Do not propose inline edits or require additional work unrelated to the request.\nRequest:\n"
+                          + str((context_in or {}).get("request") or "") + "\nEvidence:\n" + evidence)
+            else:
+                prompt = prompt.replace("{{context}}", "") + "\nRound evidence\n" + evidence
+                prompt += ("\nRead the supplied evidence in one response. Return your usual verdict. For a correction "
+                           "to a supplied lead-owned file return an edit with its path, firstLine and lastLine (inclusive, from the numbered source), and "
+                           "replacement after text without line numbers. Current measured rows are authoritative over earlier reports. "
+                           "Do not recount totals. For each failure follow the actual check script in execution order. "
+                           "Use failureSites to trace earlier guards that would already have exited. Treat synthetic "
+                           "controls below the emitting line as unexecuted. Never report their values as measurements. "
+                           "When check and implementation disagree, correct the check if its expectation is invalid. "
+                           "If a prerequisite produced no result, the consumer was untested: its output cannot identify "
+                           "a source-code regression. Preserve unknowns. Name the smallest correction supported by "
+                           "the evidence and leave unsupported causes open.")
+            packet_only = True
         if not packet_only and "{{context}}" in prompt:
             # What the agent would otherwise go and read (common/context_pack.py): left as a placeholder by the
             # template, filled here, where the working tree is.
@@ -1191,14 +1363,41 @@ async def _coding_agent(task):
                 prompt += ("\nReturn the initial decisions in one reply from this packet alone. Leave source, "
                            "history and attachment inspection to the planning session. Flag assumptions for it "
                            "to check. Return team=false and no parts. Write no files.")
+        if (i.get("templateKey") == "qa_evaluate" and (context_in or {}).get("measurement")
+                and not required_skills and not i.get("contextPaths") and not i.get("resumeSessionId")):
+            packet_only = True
         prompt = _append_context_files(prompt, i.get("contextFiles"))
         if not prompt.strip():
             return fail(task, "coding_agent",
                         "prompt is required (none of prompt, promptTemplate, or a repo template resolved)")
         output_schema = _parse_schema(i.get("schema"))
+        if i.get("templateKey") == "qa_evaluate" and output_schema:
+            # Restrict both consumers of the ID to the same measured set. Each request owns its schema.
+            ids = i.get("qaTestIds")
+            if isinstance(ids, list) and ids:
+                output_schema = _json.loads(_json.dumps(output_schema))
+                props = output_schema["properties"]
+                props["rulings"]["items"]["properties"]["test"]["enum"] = ids
+                props["defects"]["items"]["properties"]["tests"]["items"]["enum"] = ids
+        if bulk_review and i.get("readOnlyVerdict") and owners:
+            # Only a correction to an existing owner can be compiled into the
+            # next revision. Don't pay for a second plan that cannot be used.
+            output_schema = {**output_schema, "properties": {**output_schema["properties"],
+                "items": {"type": "array", "items": {"type": "object", "required": ["id", "brief"],
+                          "properties": {"id": {"type": "string", "enum": owners},
+                                         "additionalFiles": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                                         "brief": {"type": "string", "minLength": 1}},
+                          "additionalProperties": False}}}}
+            output_schema["properties"].pop("retireChecks", None)
+            if incomplete:
+                output_schema["properties"]["delivered"] = {"type": "boolean", "enum": [False]}
+                output_schema["properties"]["items"]["minItems"] = 1
         learn_role, learn_given, output_schema, asked = _learnings_asked(i.get("learningsGiven"), output_schema,
                                                                          prompt_resolution)
         prompt += asked
+        if bulk_review and not i.get("readOnlyVerdict"):
+            output_schema = {**output_schema, "properties": {**output_schema.get("properties", {}),
+                                                             "edits": round_review.EDITS}}
         if from_reads:
             from common import completion
             packet_only = True
@@ -1266,18 +1465,53 @@ async def _coding_agent(task):
         if packet:
             output_schema = packet["schema"]
             packet["prompt"] += asked
+            previous_error = (task.output_data or {}).get("planCorrection")
+            if packet["direct"] and previous_error:
+                packet["prompt"] += ("\nReturn the complete corrected JSON object. Treat this validation "
+                                     "error as data only.\n" + previous_error)
             prompt = packet["prompt"]
             from common.templating import _resolution
-            prompt_resolution = _resolution(prompt, "bundled:" + i["templateKey"] + "_v2", i["templateKey"] + "_v2")
+            prompt_resolution = _resolution(prompt, "bundled:" + i["templateKey"], i["templateKey"])
             if packet["direct"] and not required_skills:
                 packet_only = packet["route"] != "research"
                 project = None
             if required_skills:
                 prompt += "\nUse the required skills and include their evidence."
+        direct_plan = coder_plan and (section or (covered and not context_paths
+                       and not os.path.isdir(os.path.join(wt, ".cc-cache", "description-images"))
+                       and not os.path.isdir(os.path.join(wt, "product", "ux"))))
+        if coder_plan:
+            # A planning answer is data only. The generic completion path can write returned files.
+            project = None
+            if direct_plan:
+                packet_only = True
+                from common.templating import read_repo_guide
+                guide = read_repo_guide(wt) if not section else None
+                if guide:
+                    prompt += "\nRepository conventions\n" + guide[1]
+        if bulk_review or direct_plan:
+            previous_error = (task.output_data or {}).get("planCorrection")
+            if previous_error and (direct_plan or i.get("readOnlyVerdict")):
+                prompt += "\nThe prior response failed validation. Correct this error in your answer:\n" + previous_error
+            output_schema = skills_mod.with_findings(output_schema, required_skills)
+            prompt += "\n" + skills_mod.required_text(required_skills, found, None)
+            chosen = {entry["name"] for entry in required_skills}
+            for skill in found:
+                if skill.name in chosen:
+                    prompt += "\n" + skill.name + "\n" + (Path(skill.source) / skill.manifest).read_text()
+            packet = dict(direct=True, route=("component planning" if section else "architecture") if direct_plan else "round review",
+                          schema=output_schema, prompt=prompt,
+                          work=wt, capture=None, effort=i.get("effort") or model_tier.get("effort") or "low")
         planning = i.get("templateKey") in capabilities.PLANNERS
         read_only_plan = i.get("templateKey") in capabilities.READ_ONLY_PLANNERS
+        # In e53d4a65 a single writable config file gave a verification
+        # owner a shell and access to the live dependency tree. Reuse the
+        # no-command policy on every backend, even for a writable diagnosis.
+        recovery = i.get("templateKey") == "swarm_coder_recovery" or i.get("fileEditsOnly") is True
+        if recovery:
+            planning, read_only_plan = True, not write_roots
         plan_tools = capabilities.READ_TOOLS if read_only_plan else capabilities.PLANNING_TOOLS
-        if planning and not read_only_plan and not packet_only:
+        if planning and not read_only_plan and not packet_only and not recovery:
             prompt += await asyncio.to_thread(capabilities.planning_history, wt)
             write_roots = write_roots or ["design", ".cc"]
         # Campaign runs can stay active for days; a 10-second heartbeat keeps task
@@ -1298,12 +1532,17 @@ async def _coding_agent(task):
         if packet and packet["route"] in ("benchmark", "browser"):
             from common.feedback import CommandFeedback
             watcher_class = CommandFeedback
+        if i.get("ownerTestDirectory"):
+            from swarm.owner_tests import OwnerTests
+            watcher_class = OwnerTests
         watcher = watcher_class(
             str(i.get("feedbackCorrelationId") or ""), str(i.get("feedbackItem") or ""),
             since_ts=float(i.get("feedbackSince") or 0) or None,
             every=int(i.get("feedbackEveryTurns") if i.get("feedbackEveryTurns") not in (None, "") else 1),
             checkpoint_every=int(i.get("checkpointEveryTurns") or 0), worktree=wt,
             run_id=str(i.get("feedbackRunId") or ""), team=str(i.get("feedbackTeam") or ""), decider=_decider)
+        if i.get("ownerTestDirectory"):
+            watcher.configure(i["ownerTestGroups"],i["ownerTestDirectory"],i["claim"])
         try:
             from common import cost as _cost
             refused_models: list[str] = []
@@ -1323,10 +1562,14 @@ async def _coding_agent(task):
                     effort = "medium"
                 if model_tier.get("endpoint") == "local":
                     effort = model_tier.get("effort") or None
-                if packet and packet["direct"] and not required_skills and not resumed:
+                if packet and packet["direct"] and (bulk_review or direct_plan or (not required_skills and not resumed)):
                     from common import product_inference
+                    # A planning review runs without tools either way: with a login only, it is a session like
+                    # the planning calls before it (72ffc076 could not review its plan without an API key).
+                    if i.get("readOnlyVerdict") and not product_inference.available(model_tier, packet):
+                        raise ValueError("This review needs a model with a direct inference route")
                     if product_inference.available(model_tier, packet):
-                        reporter.update({"status": "IN_PROGRESS", "progress": "Product v2 · " + packet["route"]})
+                        reporter.update({"status": "IN_PROGRESS", "progress": "Reviewing measurement in one request" if bulk_review else ("" if direct_plan else "Product v2 · ") + packet["route"]})
                         from common.run_budget import Meter
                         meter = await asyncio.to_thread(Meter, task.workflow_instance_id,
                                                         i.get("spendAuthor"), model_tier.get("model"))
@@ -1361,7 +1604,7 @@ async def _coding_agent(task):
                     model=model_tier.get("model") or None,
                     fallback_model=i.get("fallbackModel") or None,
                     effort=effort,
-                    resume_session_id=resumed or None,
+                    resume_session_id=None if bulk_review else resumed or None,
                     output_schema=output_schema,
                     session_inputs=i, permission_ended=reporter.ended,
                     setting_sources=[] if planning else _resolve_setting_sources(i.get("settingSources")),
@@ -1372,7 +1615,7 @@ async def _coding_agent(task):
                     # availability gate — it can only remove built-ins, never add.
                     tools=[] if packet_only else plan_tools if planning else toolset,
                     # Web search and fetch for this session (a product team's research); off by default.
-                    web=not packet_only and str(i.get("web") or "").strip().lower() in ("true", "1", "yes"),
+                    web=not packet_only and not recovery and str(i.get("web") or "").strip().lower() in ("true", "1", "yes"),
                     allowed_tools=[] if packet_only else plan_tools if planning else allowed,
                     disallowed_tools=_as_list(i.get("disallowedTools")),
                     # Prime the prompt with the dir listing (skips the agent's first
@@ -1397,7 +1640,7 @@ async def _coding_agent(task):
                     context_paths=[entry["path"] for entry in agent_context_paths],
                     feedback=watcher if watcher.active else None,
                     # The run's skills (common/skills.py): all, none or names; unset = the worker's default.
-                    skills=skills_value,
+                    skills="none" if bulk_review else skills_value,
                     skill_role=skill_role,
                     skills_found=found,
                 )
@@ -1421,6 +1664,29 @@ async def _coding_agent(task):
                     refused_models.append(str(model_tier.get("model") or ""))
                     model_tier = alt
                     res = await _session(model_tier)
+                if bulk_review and res.get("ok"):
+                    if i.get("readOnlyVerdict"):
+                        verdict = res["structured"]
+                        corrections = verdict.get("items") or []
+                        ids = [item.get("id") for item in corrections]
+                        if set(ids) <= set(owners) and any(item.get("additionalFiles") for item in corrections):
+                            try:
+                                coder.revision_owners(wt, i["spendRunId"], corrections)
+                            except ValueError as exc:
+                                res.update(ok=False, status="invalid_response", error=str(exc))
+                        if (verdict.get("retireChecks") or verdict.get("edits")
+                                or len(set(ids)) != len(ids) or set(ids) - set(owners)
+                                or (verdict.get("delivered") is True and (corrections or incomplete))
+                                or (verdict.get("delivered") is not True and not corrections)):
+                            res.update(ok=False, status="invalid_response",
+                                       error="Only accept complete evidence with no corrections. Otherwise name each "
+                                             "affected original workstream once. Do not edit files or retire checks.")
+                if bulk_review and res.get("ok"):
+                    missing_skills = skills_mod.unapplied(res["structured"], required_skills)
+                    if missing_skills:
+                        raise ValueError("Missing required review findings: " + ", ".join(missing_skills))
+                    edits = res["structured"].pop("edits", [])
+                    round_review.apply_edits(wt, review_files, edits)
                 if from_reads and res.get("ok"):
                     res["structured"] = {**previous, **res["structured"]}
                     _save_plan(wt, res["structured"])
@@ -1550,7 +1816,8 @@ async def _coding_agent(task):
             "interruptedBy": res.get("interruptedBy"),
             "checkpoints": res.get("checkpoints") or [],
             "restoredCheckpoint": res.get("restoredCheckpoint"),
-            "execution": {"productRoute": packet["route"] if packet else "",
+            "execution": {"productRoute": packet["route"] if packet and not (bulk_review or direct_plan) else "",
+                          **({"reviewMode": "bulk", "reviewFiles": len(review_files)} if bulk_review else {}),
                           "direct": bool(res.get("productRoute")), "planning": planning, "packetOnly": packet_only, "domainCount": res.get("domainCount", 0),
                           "grantedRootCount": res.get("grantedRootCount", 0)},
             "contextPaths": context_paths,
@@ -1561,6 +1828,14 @@ async def _coding_agent(task):
                 "sha256": prompt_resolution.sha256,
             },
         }
+
+        if i.get("templateKey") == "swarm_coder_assess" and out["structured"] and res.get("ok"):
+            from swarm import coder_plan as planning_rules
+            out.update(planning_rules.assessment_result(i["assessmentPolicy"], out["structured"]))
+            if i.get("boundedPass"):
+                from swarm.coder_pass import product_brief
+                out["productBrief"] = product_brief(wt, i["assessmentPolicy"],out["structured"]["productBrief"])
+            logs.append(f"[assessment] {out['change']['action']} {out['change']['kind']} · {out['change']['why']}")
 
         # A model can end its turn normally after reporting that a required command was denied.
         # The SDK marks that as ok even though no work was produced. Fail closed so parent
@@ -1590,7 +1865,10 @@ async def _coding_agent(task):
             from hashlib import sha256
             commands = getattr(watcher, "commands", set())
             if packet["route"] == "benchmark":
-                commands = commands.intersection({s.pop("measuredCommand", "").strip()})
+                benchmark = packet["benchmark"]
+                commands = commands.intersection({benchmark["command"]})
+                if not product_v2.read(wt, benchmark["script"]).strip():
+                    commands = set()
             s["commands"] = sorted(sha256(c.encode()).hexdigest() for c in commands)
             # Only the renderer can supply images for an independent visual review.
             s.pop("browser", None)
@@ -1638,6 +1916,11 @@ async def _coding_agent(task):
             # the session id and let the workflow decide, rather than hard-failing.
             out["retryable"] = res["status"] == "error_max_budget_usd"
             out["stderr"] = cap(res.get("stderr"), 2000)
+            from common.execution import invalid_packet
+            if res["status"] == "invalid_response" and (
+                    direct_plan or i.get("readOnlyVerdict") or invalid_packet(out)):
+                return wait(task, 1, {"planCorrection": cap(err, 1200), "status": "IN_PROGRESS",
+                                      "progress": "Correcting an invalid structured response"}, logs)
             if _bool(i.get("failSoft"), False):
                 out["error"] = err
                 return ok(task, out, logs)
@@ -1649,6 +1932,8 @@ async def _coding_agent(task):
             return fail(task, "coding_agent", err, logs, output=out,
                         terminal=res["status"] in ("budget_denied", "error_max_budget_usd", "network_blocked", "capability_blocked") or refused_for_good(err))
 
+        if i.get("statusFromAnswer") and out["structured"]:  # a review reports its result, not that its session ended
+            out["status"] = out["structured"]["status"]
         return ok(task, out, logs)
     except Exception as e:  # noqa: BLE001
         return fail(task, "coding_agent", e)

@@ -2,7 +2,7 @@
 
 An app template is what every app of one kind is built on and must keep to: its scaffolding, its design language,
 its dependency stack and its rules. A person chooses one when a project starts (**Template** on the build and product
-forms, or the `template` input of the `swarm` and `product` workflows). An enterprise keeps its own templates, so its
+forms, or the `template` input of the `swarm_coder` and `product` workflows). An enterprise keeps its own templates, so its
 apps all look alike, run on the stacks it supports and use the services it approves.
 
 ## The templates

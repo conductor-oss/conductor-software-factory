@@ -25,6 +25,13 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
+const challenge = process.env.QA_CHALLENGE;
+const resultPath = process.env.QA_RESULT;
+const attempt = process.env.QA_ATTEMPT;
+delete process.env.QA_CHALLENGE;
+delete process.env.QA_RESULT;
+const writeResult = fs.writeFileSync.bind(fs);
+let comparisons = 0;
 const RUN_DIR = process.env.QA_RUN_DIR || process.cwd();
 export const TARGET = process.env.QA_TARGET_URL || '';
 export const SECONDS = Number(process.env.QA_SECONDS || 30);
@@ -53,21 +60,30 @@ async function mod(name) {
 // ── running a test ────────────────────────────────────────────────────────────────────────────
 // `main` gives a test its verdict: exit 0, or one line saying what broke and exit 1. It always lets the
 // process end (an open handle kept a passing scenario alive for hours, run R144).
+class QAAssertion extends Error {}
 export async function main(body) {
   let code = 0;
+  let kind = 'pass';
   try { await body(); } catch (error) {
     // A test whose app never came up has tested nothing: it says so with its own exit code (NOT_RUN), and the
     // harness reports it as not run, never as a finding. Every "failure" of QA run R007 was a database
     // that would not start, reported by its testers as a failed requirement.
     console.error(`${error?.notRun ? 'NOT RUN' : 'FAILED'}: ${error?.message ?? error}`);
     code = error?.notRun ? NOT_RUN : 1;
+    kind = error?.notRun ? 'blocked'
+      : error instanceof QAAssertion || error?.code === 'ERR_ASSERTION' ? 'assertion' : 'unknown';
   }
   process.exitCode = process.exitCode || code;
+  if (resultPath) {
+    if (kind === 'pass' && !comparisons) kind = 'unknown';
+    writeResult(resultPath, JSON.stringify({attempt, challenge, kind}), {flag:'wx'});
+  }
   setImmediate(() => process.exit(process.exitCode));
 }
 
 export function assert(condition, message) {
-  if (!condition) throw new Error(message || 'assertion failed');
+  comparisons++;
+  if (!condition) throw new QAAssertion(message || 'assertion failed');
 }
 
 // A counted wait that prints each attempt: never an unbounded loop, never silent.
@@ -76,7 +92,7 @@ export async function eventually(check, { attempts = 40, delayMs = 250, what = '
   for (let i = 1; i <= attempts; i += 1) {
     try {
       const value = await check();
-      if (value) return value;
+      if (value) { comparisons++; return value; }
       last = 'not yet';
     } catch (e) { last = e?.message ?? String(e); }
     console.log(`waiting for ${what}: attempt ${i} of ${attempts} (${last})`);
@@ -101,6 +117,7 @@ function signal(record) {
 
 
 function argv(command) {
+  if (Array.isArray(command)) return command;
   const out = [];
   String(command || '').replace(/"([^"]*)"|'([^']*)'|(\S+)/g, (_m, a, b, c) => { out.push(a ?? b ?? c); return ''; });
   return out;
@@ -112,7 +129,13 @@ function groupPids(pgid) {
     .filter((p) => p.length === 3 && p[1] === pgid).map(([pid, , rss]) => ({ pid, rss }));
 }
 
-function alive(pgid) { return groupPids(pgid).length > 0; }
+// A sandbox may deny ps. Probe our detached process group directly so
+// restart and teardown never mistake unavailable resource stats for exit.
+function alive(pgid) {
+  if (!Number.isSafeInteger(pgid) || pgid <= 1) return false;
+  try { process.kill(-pgid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
 
 const ERROR_LINE = /(uncaught|unhandled|traceback \(most recent|panic:|fatal|segmentation fault|\bError: |exception in thread)/i;
 
@@ -129,7 +152,7 @@ class App {
   // `{PORT}` in a command is the port the kit chose for that variable, as in the ready URL. A lead wrote
   // `vite --port {PORT}`: the URL was filled and the command was not, so Vite listened on a port of its own and the
   // probe waited on another; every suite of QA run R117 was reported "the app did not start".
-  _fill(text) { return String(text || '').replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => this.ports[name] ?? m); }
+  _fill(text) { return this.state.fill(text); }
 
   async _spawn() {
     const cfg = this.cfg;
@@ -379,7 +402,7 @@ export function ledger() {
         else if (JSON.stringify(got) !== JSON.stringify(value)) problems.push(`${key}: wrote ${JSON.stringify(value)} and read back ${JSON.stringify(got)}`);
       }
       console.log(`ledger: ${written.size} acknowledged write(s) read back, ${problems.length} wrong`);
-      if (problems.length) throw new Error(`${problems.length} of ${written.size} acknowledged writes are lost or changed: ${problems.slice(0, 5).join('; ')}`);
+      if (problems.length) throw new QAAssertion(`${problems.length} of ${written.size} acknowledged writes are lost or changed: ${problems.slice(0, 5).join('; ')}`);
     },
   };
 }
@@ -404,6 +427,7 @@ export const fc = await mod('fast-check').catch(() => null);
 // Generated inputs; a failure is shrunk to the smallest case and printed with its seed.
 export async function property(arbitrary, check, { runs = 200, seed } = {}) {
   if (!fc) throw new Error('fast-check is not installed in the harness cache');
+  comparisons++;
   await fc.assert(fc.asyncProperty(arbitrary, async (value) => { await check(value); }), { numRuns: runs, seed, verbose: 1 });
   console.log(`property: held for ${runs} generated case(s)`);
 }
@@ -412,6 +436,7 @@ export async function property(arbitrary, check, { runs = 200, seed } = {}) {
 // `{ model, real }` for each sequence.
 export async function stateful(commands, setup, { runs = 100, maxCommands = 30, seed } = {}) {
   if (!fc) throw new Error('fast-check is not installed in the harness cache');
+  comparisons++;
   await fc.assert(fc.asyncProperty(fc.commands(commands, { maxCommands }), async (sequence) => {
     await fc.asyncModelRun(setup, sequence);
   }), { numRuns: runs, seed, verbose: 1 });
@@ -445,7 +470,7 @@ export async function sweep(values, check) {
   console.log(`sweep: ${values.length} value(s), ${failed.length} failed`);
   if (failed.length) {
     const show = (v) => { const s = typeof v === 'string' ? JSON.stringify(v) : String(v); return s.length > 60 ? `${s.slice(0, 60)}… (${s.length} chars)` : s; };
-    throw new Error(`${failed.length} of ${values.length} values fail: ` + failed.slice(0, 10).map((f) => `${show(f.value)} (${f.why})`).join('; '));
+    throw new QAAssertion(`${failed.length} of ${values.length} values fail: ` + failed.slice(0, 10).map((f) => `${show(f.value)} (${f.why})`).join('; '));
   }
 }
 
@@ -509,6 +534,7 @@ export async function snapshot(page, name, { mask = [], fullPage = false, maxDif
   await page.addStyleTag({ content: STILL }).catch(() => {});
   await page.evaluate(() => document.fonts?.ready).catch(() => {});
   const shoot = () => page.screenshot({ fullPage, animations: 'disabled', caret: 'hide', mask: mask.map((m) => (typeof m === 'string' ? page.locator(m) : m)) });
+  comparisons++;
   let shot = await shoot();
   for (let i = 1; i <= 5; i += 1) {   // two captures in a row that agree: the page has stopped moving
     const again = await shoot();
@@ -601,6 +627,7 @@ export async function load({ url, method = 'GET', body, headers = {}, connection
     // autocannon reports the 97.5th percentile, not the 95th: it is given as p95, the stricter number.
     numbers = { tool: 'autocannon', rps: r.requests.average, p50: r.latency.p50, p95: r.latency.p97_5, p99: r.latency.p99, errorRate: total ? bad / total : 0 };
   }
+  if (numbers.rps > 0) comparisons++;
   numbers = { ...numbers, seconds, connections };
   console.log(`load: ${JSON.stringify(numbers)}`);
   if (process.env.QA_PERF) fs.writeFileSync(process.env.QA_PERF, JSON.stringify(numbers));

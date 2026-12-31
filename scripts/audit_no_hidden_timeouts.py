@@ -57,13 +57,21 @@ def _worker_name(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     return None
 
 
-# These limits apply exclusively to startup probes, never to a check, build or agent session.
-STARTUP_CALLS = {
+# Only lifecycle probes and post-exit cleanup, never a check, build or agent session.
+LIFECYCLE_CALLS = {
+    # Only the daemon telemetry query is bounded. It cannot cancel a build.
+    ("workers/common/launch_guard.py", "container_cpu", "subprocess.run", "10"),
+    # Docker daemon unavailable during cleanup. The next sweep retries the same record.
+    ("workers/common/launch_guard.py", "_docker", "subprocess.run", "10"),
+    ("workers/common/launch_guard.py", "_docker", "subprocess.run", "15"),
     ("workers/common/csf_port.py", "command", "subprocess.run", "seconds"),
     ("workers/common/csf_port.py", "connected", "socket.create_connection", "2"),
     ("workers/common/qa_run.py", "get", "opener.open", "2"),
     ("workers/common/cloud_run.py", "probe", "urllib.request.urlopen", "2"),
     ("workers/defaults/checks/app_starts.py", "answers", "opener.open", "2"),
+    # The stop script and termination grace period run only during scaffold teardown.
+    ("workers/defaults/checks/app_starts.py", "stop", "stopper.wait", "30"),
+    ("workers/defaults/checks/app_starts.py", "stop", "p.wait", "2"),
 }
 
 
@@ -112,7 +120,7 @@ def audit() -> dict:
                         if name.endswith("batch_poll"):
                             continue
                         if any(lo <= node.lineno <= hi and
-                               (relative, fn, name, ast.unparse(keyword.value)) in STARTUP_CALLS
+                               (relative, fn, name, ast.unparse(keyword.value)) in LIFECYCLE_CALLS
                                for lo, hi, fn in starts):
                             continue
                         if not _is_disabled_deadline(keyword.value):

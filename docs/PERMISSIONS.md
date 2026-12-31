@@ -245,7 +245,7 @@ the same person; "grant P3 40" adds $40 to a run whose work waits for budget. Tw
 
 - `workers/common/permissions.py`: requests, decisions, standing grants, the policy.
 - `workers/swarm/approval.py`: `swarm_permissions`, the step that waits.
-- The `swarm` workflow's round loop: `… decide → permissions → next`.
+- The legacy `swarm` workflow's round loop: `… decide → permissions → next`.
 - `workers/common/codex.py`: `writable_roots` opens granted paths in the Codex sandbox.
 - `console/app.py` and `console/console.html`: the API and the panel.
 - `console/whatsapp.py`: the request as a text, and the reply that decides it.

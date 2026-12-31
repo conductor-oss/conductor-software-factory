@@ -1,8 +1,8 @@
 """The product workflow's own tasks (common/product.py is their logic, docs/PRODUCT.md the design).
 
 A product run works in one tree, its clone (`setup.output.workdir`). Its lenses research, sketch and critique there,
-and its commits hold only the `product/` folder (and the domain marker under `.cc/product/`). It builds nothing and
-tests nothing: build and QA are other teams.
+and its commits hold only the `product/` folder (and the domain marker under `.cc/product/`). It can exercise an existing
+product or prototype while Build and QA own implementation and the test suite.
 """
 from __future__ import annotations
 
@@ -11,55 +11,13 @@ import os
 
 from conductor.client.worker.worker_task import worker_task
 
-from common import git, product, product_v2
+from common import execution, git, product, product_v2
 from common.results import fail, ok
 
 HEAD_FILE = os.path.join(".cc-cache", "product-head")
 ROUND_KIND, PLAN_KIND = "product_round", "product_plan"
 IGNORED = "node_modules/\n*.log\n.DS_Store\n"
 MAX_HANDOVER_BYTES = 2 * 1024 * 1024   # a hand-over is documents and mocks; bigger files are generated data
-
-# What a product team looks at when its lead named nothing: research first, then the bar and the sketch; for a product
-# that exists, people using it.
-FIRST_CHARTERS = [
-    {"id": "research", "title": "Who it is for and what the best one does", "lens": "research", "dependsOn": [],
-     "brief": "Work out the users, their jobs and the thesis of the best product of this kind."},
-    {"id": "bar", "title": "The bar: journeys and sample data", "lens": "analyst", "dependsOn": ["research"],
-     "brief": "Write the journeys that decide whether this product is good, and realistic sample data."},
-    {"id": "sketch", "title": "The experience sketch", "lens": "design", "dependsOn": ["research"],
-     "brief": "Sketch the experience of each journey before anything is built."},
-]
-EXISTING_CHARTERS = [
-    {"id": "use", "title": "Use it as its main persona", "lens": "persona", "dependsOn": [],
-     "brief": "Do the main persona's real jobs with the product as it is, with realistic data; time and screenshot them."},
-    {"id": "usability", "title": "Where it slows users down", "lens": "usability", "dependsOn": [],
-     "brief": "Walk every journey looking for friction, missing states and accessibility problems."},
-    {"id": "health", "title": "What will hurt users soon", "lens": "technical", "dependsOn": [],
-     "brief": "Measure speed at realistic sizes, data safety, setup and security basics."},
-]
-
-
-# A product review with no charter of its lead's: the product as a whole, side by side in one wave (common/product.py
-# REVIEW_GUIDE). Run R130's four sides (journeys, friction, screens, API) judged no screen beside another, nor
-# what the product is to a newcomer, nor how its design is built.
-REVIEW_CHARTERS = [
-    {"id": "journeys", "title": "Every journey on the real product", "lens": "functional", "dependsOn": [],
-     "brief": "Run every journey of the bar on the running product with the sample data; pass or fail against its threshold."},
-    {"id": "first-look", "title": "What it is to a newcomer", "lens": "narrative", "dependsOn": [],
-     "brief": "A blind first look, then its story, its promise and its point of view."},
-    {"id": "experience", "title": "Where it slows users down", "lens": "usability", "dependsOn": [],
-     "brief": "Walk every journey for friction, missing states, accessibility and mobile width."},
-    {"id": "rendering", "title": "How it renders and feels", "lens": "rendering", "dependsOn": [],
-     "brief": "A throttled cold load, interaction feel, stress and failure paths, each measured."},
-    {"id": "screens", "title": "Every screen against its mock and the theme", "lens": "ui-review", "dependsOn": [],
-     "brief": "Compare each screen with its mock and the UX theme, light and dark."},
-    {"id": "coherence", "title": "Does it hold together", "lens": "coherence", "dependsOn": [],
-     "brief": "Inventory every component across the product; its patterns, colour and words."},
-    {"id": "design-code", "title": "The design as the code builds it", "lens": "design-code", "dependsOn": [],
-     "brief": "Tokens, leftover CSS, component reuse, semantics and dark mode, each at its file and line."},
-    {"id": "api", "title": "The API as a developer meets it", "lens": "api-review", "dependsOn": [],
-     "brief": "Review and call the API (or CLI) against its contract: shapes, errors, validation, the first call."},
-]
 
 
 def _review(i: dict) -> bool:
@@ -168,12 +126,9 @@ def product_prepare(task):
         if not os.path.isfile(os.path.join(work, product.BRIEF)):
             product.write_text(work, product.BRIEF, product.brief_skeleton(str(i.get("request") or ""), plan))
         product.write_domain(work, plan.get("domain"))
-        fallback = REVIEW_CHARTERS if _review(i) else EXISTING_CHARTERS if plan.get("existing") else FIRST_CHARTERS
-        items = product.charters(plan, origin="plan") or product.charters({"charters": fallback}, origin="plan")
-        if product_v2.enabled(i):
-            items = product_v2.assignments(plan, "plan", _review(i))
-            if not items:
-                raise ValueError("Product v2 planner returned no assignments")
+        items = product_v2.assignments(plan, "plan", _review(i))
+        if not items:
+            raise ValueError("Product planner returned no assignments")
         if _review(i):
             items = [product.as_review(x) for x in items]
         commit_product(work, "product: the brief's skeleton")
@@ -234,12 +189,9 @@ def product_round(task):
         spent = budget_gate.read_spend(run)["usd"]
         from common import team_board
         owed = [x["id"] for x in team_board.reopened_by_people(team_board.fold_board(run))] if run else []
-        v2 = product_v2.enabled(i)
-        gaps, evidence = [], {}
-        if v2:
-            reports = product_v2.records(run)
-            evidence = product_v2.render(work, reports, ev, reviewing)
-            gaps = product_v2.resolve(ev, reports, _facts(run, PLAN_KIND)[-1])
+        reports = product_v2.records(run)
+        evidence = product_v2.render(work, reports, ev, reviewing)
+        gaps = product_v2.resolve(ev, reports, _facts(run, PLAN_KIND)[-1])
         outcome = product.decide(ev, round_no=rnd, max_rounds=max_rounds, ceiling=ceiling, spent=spent, owed=owed)
         if not reviewing:
             screen_problems += product.contract_problems(work)  # the bar and roadmap as the next stages' contract
@@ -277,9 +229,7 @@ def product_round(task):
             outcome = {**outcome, "stop": True, "why": "an approver said no to more budget: the run hands over what it has"}
         product.record_decisions(work, rnd, ev, outcome)
         _record_skeptics(work, run, rnd, _list(ev.get("decisions")))
-        nxt = [] if outcome["stop"] else product.charters(ev, origin=f"round-{rnd}")
-        if v2 and not outcome["stop"]:
-            nxt = product_v2.assignments(ev, f"round-{rnd}", reviewing)
+        nxt = [] if outcome["stop"] else product_v2.assignments(ev, f"round-{rnd}", reviewing)
         if owed and not outcome["stop"]:
             nxt += product.reopened_charters(team_board.reopened_by_people(team_board.fold_board(run)),
                                              chartered={x["id"] for x in nxt}, origin=f"reopened-{rnd}")
@@ -287,20 +237,42 @@ def product_round(task):
             nxt.append(product.stamp({"id": "screens-contract", "lens": "design", "title": "Make the screens and the bar a contract",
                                       "brief": "Fix these so the build and QA can read the hand-over by code:\n"
                                                + "\n".join(f"- {p}" for p in screen_problems[:40])}, origin=f"screens-{rnd}"))
-        if v2:
-            for item in nxt:
-                if not item.get("productV2"):
-                    item.update(productV2=True, execution="prototype" if item["lens"] == "design" else "repository")
-            if not reviewing:
-                nxt = product_v2.with_browser(nxt, f"round-{rnd}")
+        for item in nxt:
+            if not item.get("execution"):
+                item.update(productV2=True, execution="prototype" if item["lens"] == "design" else "repository")
+        if gaps and nxt:
+            # Synthesis can rephrase the same missing evidence each round.
+            # Reserve each correction once, independently of sibling progress.
+            latest = {r["item"]: r for r in reports}
+            with execution.record(run, "product-corrections") as claims:
+                exhausted = set()
+                for key in gaps:
+                    report = latest.get(key, {})
+                    # Compare the obligations remaining, never the latest prose,
+                    # timestamp, model, or checksum of an unrelated edit.
+                    missing = len(report.get("gaps") or []) or 1
+                    previous = claims.get(key)
+                    if previous and previous["round"] != rnd and previous["missing"] <= missing:
+                        exhausted.add(key)
+                    else:
+                        claims[key] = {"round": rnd, "missing": missing}
+                if exhausted:
+                    nxt = [x for x in nxt if x["id"] not in exhausted and x["id"] not in
+                           {product._slug("repair-" + k) for k in exhausted}]
+                    if not nxt:
+                        # Nothing is left to do but corrections that were tried: nobody will bring that evidence,
+                        # and waiting for it held a run for 14 hours. It hands over with the gaps listed.
+                        outcome = {**outcome, "stop": True, "why": "evidence still missing after a correction for "
+                                   + ", ".join(sorted(exhausted)) + ": the run hands over what it has"}
+        if not reviewing:
+            nxt = product_v2.with_browser(nxt, f"round-{rnd}")
         if reviewing:
             nxt = [product.as_review(x) for x in nxt]
         if outcome["stop"]:
             product.write_text(work, product.REPORT_MD, product.render_readme(
                 work, request=request, why=outcome["why"], spent=spent, ceiling=ceiling))
-            if v2:
-                links = "[Evidence](evidence.json)" + ("" if reviewing else " · [Backlog](TODO.md)")
-                product.write_text(work, product.REPORT_MD, product.read_text(work, product.REPORT_MD) + "\n" + links + "\n")
+            links = "[Evidence](evidence.json)" + ("" if reviewing else " · [Backlog](TODO.md)")
+            product.write_text(work, product.REPORT_MD, product.read_text(work, product.REPORT_MD) + "\n" + links + "\n")
         head = commit_product(work, f"product: round {rnd} ({'hand-over' if outcome['stop'] else 'next round'})")
         # Work the person reopened and the run never did (its budget ran out first) is not delivered.
         delivered = not gaps and not owed and ((outcome["stop"] and bool(review)) if reviewing else (

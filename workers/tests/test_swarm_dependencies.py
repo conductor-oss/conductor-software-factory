@@ -247,20 +247,21 @@ def _deps(plan):
     return _graph([{"id": k, "dependsOn": v} for k, v in plan.items()], {})
 
 
-def test_a_plan_never_runs_one_agent_at_a_time_past_three_waves():
-    """Product run R190 chained research, the bar's data, the mocks and the persona walk: four agents for 5
-    minutes, then one at a time for 30. The mocks now run beside the bar's data; the persona walk still waits for the
-    mocks."""
+def test_every_dependency_survives_a_long_chain_with_a_fan_in_and_a_final_consumer():
     research = ["users-jobs", "best-products", "switch-reasons", "metrics"]
-    deps, loosened = _deps({**{r: [] for r in research}, "bar-data": research, "mocks": ["bar-data"],
-                            "persona-walk": ["mocks"]})
-    assert deps["mocks"] == research and deps["persona-walk"] == ["mocks"]
-    assert "runs beside bar-data" in loosened["mocks"][0]
+    plan = {**{r: [] for r in research}, "bar-data": research, "mocks": ["bar-data"],
+            "persona-walk": ["mocks"], "roadmap": ["bar-data", "persona-walk"]}
+    assert _deps(plan) == (plan, {})
 
 
-def test_a_long_chain_becomes_a_first_wave_a_wide_middle_and_its_last_consumer():
-    deps, _ = _deps({"a": [], "b": ["a"], "c": ["b"], "d": ["c"], "e": ["d"]})
-    assert deps == {"a": [], "b": ["a"], "c": ["a"], "d": ["a"], "e": ["d"]}
+def test_a_long_chain_splits_into_shallow_branches_without_rewriting_the_plan():
+    from swarm.tasks import stages
+    plan = {str(n): [str(n - 1)] if n else [] for n in range(40)}
+    deps, loosened = _deps(plan)
+    assert deps == plan and not loosened
+    groups = stages(deps, list(reversed(plan)))
+    assert len(groups) == 39
+    assert all(not child["then"] for group in groups for tree in group for child in tree["then"])
 
 
 def test_a_plan_within_three_waves_is_left_as_planned():
@@ -269,10 +270,7 @@ def test_a_plan_within_three_waves_is_left_as_planned():
     assert deps == plan and not loosened
 
 
-def test_an_item_runs_right_after_the_deepest_of_its_dependencies_in_one_branch_and_only_one_needing_several_waits_for_a_stage():
-    """In waves, an item waited for every item of the wave before it, not only for what it depends on (2026-12-03). An
-    item whose dependencies all lie on one branch's path runs right after the deepest of them; only one needing several
-    branches goes to the next stage."""
+def test_leaves_run_in_their_last_producers_branch_and_other_producers_get_their_own_branch():
     from swarm.tasks import stages
 
     def t(x, *then):
@@ -281,7 +279,7 @@ def test_an_item_runs_right_after_the_deepest_of_its_dependencies_in_one_branch_
     deps = {"tree": [], "j6": [], "j7": [], "load": [], "j5": ["tree"], "theme": five}
     assert stages(deps, five + ["theme"]) == [[t("tree", t("j5")), t("j6"), t("j7"), t("load")], [t("theme")]]
     deps = {"a": [], "b": ["a"], "c": ["a", "b"], "d": [], "e": ["d"], "f": ["d"], "g": ["c", "e"]}
-    assert stages(deps, list("abcdefg")) == [[t("a", t("b", t("c"))), t("d", t("e"), t("f"))], [t("g")]]
+    assert stages(deps, list("abcdefg")) == [[t("a"), t("d", t("f"))], [t("b"), t("e")], [t("c", t("g"))]]
     assert stages({}, []) == []
 
 

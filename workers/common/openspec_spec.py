@@ -134,6 +134,7 @@ def prove(workdir: str, checks: list[dict]) -> dict:
         return {"ok": False, "missing": True, "summary": "no OpenSpec spec",
                 "feedback": f"No OpenSpec spec: write {SPECS}/<capability>/spec.md (see the format above)."}
     reqs, problems = read(workdir)
+    valid_documents = not problems
     names = {key(s["name"]): s["name"] for r in reqs for s in r["scenarios"]}
     coverage: dict[str, list[str]] = {n: [] for n in names.values()}
     for c in checks or []:
@@ -152,7 +153,8 @@ def prove(workdir: str, checks: list[dict]) -> dict:
                                 "scenarios": [s["name"] for s in r["scenarios"]]} for r in reqs],
               "scenarios": n_scn, "coverage": coverage, "files": files}
     if problems:
-        return {**result, "ok": False, "summary": f"{len(problems)} problem(s) in the OpenSpec spec",
+        return {**result, "ok": False, "coverageOnly": valid_documents,
+                "summary": f"{len(problems)} problem(s) in the OpenSpec spec",
                 "feedback": "The OpenSpec spec is not ready:\n" + "\n".join(f"- {p}" for p in problems[:40])}
     return {**result, "ok": True, "feedback": "",
             "summary": (f"{len(reqs)} requirement(s) in {len(files)} capability spec(s); all {n_scn} scenarios "

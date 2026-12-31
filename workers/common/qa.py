@@ -6,12 +6,12 @@ changes the code under test and starts no fix run.
 
 It works the way the build swarm does. A lead reads the code and writes a RISK MAP (where bugs hide in this
 code), and the work is posted on the team board as CHARTERS: each a hypothesis of how the code breaks, worked
-by a tester and then attacked by a challenger, in rounds the lead reviews. A charter is a swarm item with
+by a tester and reviewed in bulk by the lead, with a specialist on request. A charter is a swarm item with
 ``flow: "qa"``, so the swarm's dispatch, item workflow, board, model ladder and run budget carry it unchanged;
 this module holds only what a QA run decides differently:
 
 * which suites run (``choose_suites``) and which charters a round has (``charters``, ``next_charters``): one
-  routine charter per suite whatever the lead planned, and one per high risk;
+  fallback charter per uncovered suite and per unassigned high risk;
 * what a tester and a challenger are told and must return (``prep``, ``RESULT_SCHEMA``, ``CHALLENGE_SCHEMA``);
 * when a test's result is a finding (``classify``, ``perf_verdict``): a test is decided by its runs through the
   runner, each on a fresh copy of a snapshot of the code, so nothing a tester did to the shared tree can change a
@@ -65,8 +65,7 @@ SOURCES = ("request", "spec", "design", "standard", "baseline", "inferred")
 
 # A new test its tester did not run through the runner is run ONCE by the harness, on a fresh copy: test once, then
 # targeted fixes (the person's rule, 2026-11-30). Every test used to be topped up to five runs on unchanged code,
-# passing ones too. A failure listed without a run of its tester is checked the moment it is listed (common/qa_live.py
-# LIVE_RUNS); one its tester ran is decided by those runs (2026-12-04).
+# passing ones too. Manifest publication does not schedule a second attempt.
 EXCLUSIVE_RUNS = 1
 RUNS_PER_NEW_TEST = 1
 MAX_INTERMITTENT_CHARTERS = 3
@@ -113,8 +112,9 @@ CHARTER = {"type": "object", "properties": {
     "techniques": {"type": "array", "items": {"type": "string", "enum": list(TECHNIQUES)}},
     # The journeys of the product's bar this charter attacks (ids of product/journeys.json), when there is one.
     "journeys": {"type": "array", "items": {"type": "string"}},
+    "requiredChecks": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"}, "minItems": 1, "uniqueItems": True},
     "dependsOn": _STRINGS},
-    "required": ["id", "title", "brief", "risk", "risks", "suites", "techniques", "dependsOn"]}
+    "required": ["id", "title", "brief", "risk", "risks", "suites", "techniques", "requiredChecks", "dependsOn"]}
 
 PLAN_SCHEMA = {"type": "object", "properties": {
     "summary": {"type": "string"},
@@ -135,6 +135,7 @@ PLAN_SCHEMA = {"type": "object", "properties": {
         # database and all 12 tests never ran.
         "services": {"type": "object", "additionalProperties": False,
                      "properties": {"start": {"type": "string"}, "stop": {"type": "string"},
+                                    "health": {"type": "string"},
                                     "ports": {"type": "array", "items": {"type": "string"}}},
                      "required": ["start", "stop", "ports"]},
         "coverage": {"type": "string", "enum": ["node", "python", "none"]}},
@@ -166,16 +167,18 @@ TEST = {"type": "object", "properties": {
     "id": {"type": "string"}, "suite": {"type": "string", "enum": list(SUITES)},
     "technique": {"type": "string", "enum": list(TECHNIQUES)},
     "requirement": {"type": "string"}, "source": {"type": "string", "enum": list(SOURCES)},
+    "contract": {"type": "string"}, "quote": {"type": "string"},
     "file": {"type": "string"}, "command": {"type": "string"},
     # True: it runs against the run's shared instance of the app (`qa-run --shared`), with no start-up and no queue.
     "shared": {"type": "boolean"},
-    "result": {"type": "string", "enum": ["pass", "fail"]},
+    "result": {"type": "string", "enum": ["pending", "pass", "fail"],
+               "description": "Use pending for a submitted check. The harness records the observed verdict."},
     "expected": {"type": "string"}, "observed": {"type": "string"},
     # For a failing test: the smallest input or sequence that still fails, and where in the code the cause is.
     "minimal": {"type": "string"},
     "rootCause": {"type": "object", "properties": {"file": {"type": "string"}, "line": {"type": "integer"},
                                                    "why": {"type": "string"}}, "required": ["file", "line", "why"]}},
-    "required": ["id", "suite", "technique", "requirement", "source", "file", "command", "shared", "result", "expected",
+    "required": ["id", "suite", "technique", "requirement", "source", "contract", "quote", "file", "command", "shared", "result", "expected",
                  "observed", "minimal", "rootCause"]}
 
 # A tester's report: the swarm's work report (summary, done, files, blockers, lessons, permissions) plus the tests.
@@ -315,7 +318,8 @@ def stamp(charter: dict, *, origin: str, target_url: str = "") -> dict:
     suites = [s for s in _list(charter.get("suites")) if s in SUITES] or ["functional"]
     out = {"id": cid, "title": str(charter.get("title") or cid)[:120], "brief": str(charter.get("brief") or "").strip(),
            "risk": risk if risk in ("high", "medium", "low") else "medium", "suites": suites,
-           "techniques": techniques or ["scenario"], "dependsOn": [],
+           "techniques": techniques or ["scenario"], "dependsOn": _list(charter.get("dependsOn")),
+           "requiredChecks": _list(charter.get("requiredChecks")),
            "risks": [str(r) for r in _list(charter.get("risks")) if str(r).strip()],
            "journeys": [str(j) for j in _list(charter.get("journeys")) if str(j).strip()],
            "from": origin, "flow": FLOW, "owns": [f"{TESTS}/{cid}"],
@@ -332,7 +336,7 @@ def suite_charter(suite: str, plan: dict, *, kept: int = 0) -> dict:
                   "visual": ["snapshot"], "a11y": ["axe"], "chaos": ["fault-step"], "performance": ["load"]}[suite]
     # A page is read and navigated: these tests run against the run's shared instance unless one needs its own.
     # Told only in general, testers marked 2 of 19 tests shared and the other 17 started the app each (run face0110).
-    fast = (" Run this suite's tests with `qa-run --shared` and mark them `\"shared\": true`: they read and navigate a "
+    fast = (" Mark read-only tests in this suite `\"shared\": true`: they read and navigate a "
             "page. Give a test an instance of its own only when it needs a clean state.") if suite in PAGE_SUITES else ""
     return {"id": f"suite-{suite}", "title": f"{suite.capitalize()} suite", "risk": "low", "suites": [suite],
             "techniques": techniques, "brief": SUITE_TEXT[suite] + fast + reuse}
@@ -383,12 +387,14 @@ def charters(plan: dict, suites: list[str], *, target_url: str = "", kept: int =
         seen.add(item["id"])
         out.append(item)
 
+    if not target_url:
+        for raw in _list(_mapping(plan).get("items")):
+            add(_mapping(raw), "plan")
     for suite in suites:
-        add(suite_charter(suite, plan, kept=kept), "suite")
+        if not any(suite in c["suites"] for c in out):
+            add(suite_charter(suite, plan, kept=kept), "suite")
     if target_url:
         return out
-    for raw in _list(_mapping(plan).get("items")):
-        add(_mapping(raw), "plan")
     for risk in _list(_mapping(plan).get("risks")):
         risk = _mapping(risk)
         if str(risk.get("risk")) == "high" and not any(covers(c, risk) for c in out):
@@ -401,7 +407,7 @@ def next_charters(review: dict, *, risks: list[dict], tried: list[dict], finding
                   survivors: list[dict], gaps: list[str], suites: list[str], target_url: str = "", restrict=False) -> list[dict]:
     """The next round's charters. The lead's own come first. Then the digging rules, each only where the lead
     left a hole: an intermittent test is chased (a test of something that must always hold and sometimes fails
-    is often the race itself), a high risk nobody tried gets a charter, a finding with no neighbour gets one
+    is often the race itself), a high risk nobody tried gets a charter, an open investigation gets at most one neighbour per confirmed defect
     (bugs cluster), and a bug a challenger says would survive the tests written gets one."""
     if target_url:
         return []
@@ -435,9 +441,15 @@ def next_charters(review: dict, *, risks: list[dict], tried: list[dict], finding
         risk = _mapping(risk)
         if str(risk.get("risk")) == "high" and not any(covers(c, risk) for c in everything):
             add(risk_charter(risk), "untried-risk")
-    for f in findings:
-        fid = str(f.get("id"))
-        if not any(fid in str(c.get("brief")) for c in out):
+    # Five counterexamples to one defect once scheduled five more investigations
+    # even after the lead had closed the round. Preserve the findings in the
+    # report and send only open, independent investigations to the graph.
+    confirmed = {str(f["id"]): f for f in findings
+                 if f.get("status", "confirmed") == "confirmed" and review.get("done") is not True}
+    for defect in group_defects(list(confirmed.values()), _list(review.get("defects"))):
+        fid = defect["tests"][0]
+        f = confirmed[fid]
+        if not any(tid in str(c.get("brief")) for c in out for tid in defect["tests"]):
             cause = _mapping(f.get("rootCause"))
             add({"id": f"near-{_slug(fid, 30)}", "title": f"Neighbours of {fid}", "risk": "high",
                  "suites": [str(f.get("suite") or "functional")], "techniques": [str(f.get("technique") or "scenario")],
@@ -467,7 +479,10 @@ def item_guide(charter: dict, *, kept_results: str = "", gaps: list[str] | None 
     cid = str(charter.get("id"))
     parts = [f"YOUR CHARTER `{cid}` ({charter.get('risk')} risk; suites: {', '.join(_list(charter.get('suites')))}; "
              f"techniques to reach for: {', '.join(_list(charter.get('techniques')))}). Your tests go in "
-             f"`{TESTS}/{cid}/` and nowhere else."]
+             f"`{TESTS}/{cid}/` and nowhere else. Ignore any other suggested output paths. Leave the registry to the harness."]
+    if charter.get("requiredChecks"):
+        parts.append("Required local test IDs (one directly observed assertion per ID, use verbatim): "
+                     + ", ".join(charter["requiredChecks"]))
     if target_url:
         parts.append(f"THE TARGET IS A DEPLOYED ENVIRONMENT: {target_url}. Read and navigate; never load it, never "
                      "inject a fault, never write data you cannot name and remove.")
@@ -492,7 +507,15 @@ def prep(charter: dict, *, review_top: int) -> dict:
     no narrowed write area (a tester builds and installs in the tree; only ``.cc/qa`` is ever committed). The challenger's rung comes from the review ladder's outcomes
     for this kind of charter (common/rung_policy.py), like any reviewer's: pinned to the top review rung, QA
     challengers and product skeptics cost $153 over 149 sessions of 5 to 7 turns (2026-11-26)."""
-    return {"templateKey": "qa_work", "reviewTemplateKey": "qa_challenge", "workSchema": RESULT_SCHEMA,
+    # A reused plan can suggest a previous charter's folder. Bind each submission
+    # to the current assignment, independently of other testers running beside it.
+    schema = json.loads(json.dumps(RESULT_SCHEMA))
+    props = schema["properties"]["tests"]["items"]["properties"]
+    folder = re.escape(TESTS) + "/" + str(charter["id"]) + "/"
+    props["file"]["pattern"] = "^" + folder
+    if charter.get("requiredChecks"):
+        props["id"]["enum"] = list(dict.fromkeys(charter["requiredChecks"]))
+    return {"templateKey": "qa_work", "reviewTemplateKey": "qa_challenge", "workSchema": schema,
             "reviewSchema": CHALLENGE_SCHEMA, "writeRoots": []}
 
 
@@ -510,7 +533,15 @@ def read_manifest(work: str, charter: str) -> list[dict]:
     except (OSError, ValueError):
         return []
     rows = data.get("tests") if isinstance(data, dict) else data
-    return [_mapping(t) for t in _list(rows) if _mapping(t).get("id")]
+    entries = [_mapping(t) for t in _list(rows) if _mapping(t).get("id")]
+    # The restored QA branch can have a tests.json from another run in the same charter folder.
+    # Those obligations already enter through the kept registry, never through the current tester.
+    try:
+        with open(os.path.join(work, ".cc-cache", "qa-inherited.json"), encoding="utf-8") as fh:
+            inherited = json.load(fh).get(charter, [])
+    except FileNotFoundError:
+        inherited = []
+    return [test for test in entries if test not in inherited]
 
 
 def merged_tests(manifest: list[dict], reported: list[dict], *, every: bool = False) -> list[dict]:
@@ -535,7 +566,12 @@ def release_problem(result: dict) -> str:
 def report_extras(result: dict, challenge: dict, manifest: list[dict] | None = None) -> dict:
     """What a charter's report on the board carries beyond a build item's: its tests and the challenger's verdicts."""
     result, challenge = _mapping(result), _mapping(challenge)
-    return {"flow": FLOW, "hypothesis": result.get("hypothesis") or "open", "tried": _list(result.get("tried")),
+    issues = []
+    for rows, key in ((manifest or [], "id"), (_list(result.get("tests")), "id"),
+                      (_list(challenge.get("verdicts")), "test")):
+        ids = [str(_mapping(row).get(key) or "") for row in rows]
+        issues.extend(f"duplicate {key} {name}" for name in set(ids) if ids.count(name) > 1)
+    return {"flow": FLOW, "idIssues": sorted(set(issues)), "hypothesis": result.get("hypothesis") or "open", "tried": _list(result.get("tried")),
             "tests": merged_tests(manifest or [], _list(result.get("tests"))),
             # Tests past the cap are named, never dropped unseen: a charter of 19 tests had 7 never run and nothing
             # said so (QA run R240); the measurement tells the lead (swarm/qa.py qa_measure).
@@ -570,6 +606,30 @@ def is_shared(test: dict, app: dict | None = None) -> bool:
     return test.get("shared") is True or bool(re.match(r"^\s*(?:\S*/)?qa-run\s[^\n]*?--shared\s", str(test.get("command") or "")))
 
 
+def submitted_test(test, charter, work):
+    """A charter binds a test to its script. A sample application command is not a test selector."""
+    from common import check_execution
+    test = {**test, "command": inner_command(test.get("command"))}
+    try:
+        argv = check_execution.check_argv(test["command"])
+    except ValueError:
+        argv = []
+    files = [arg for arg in argv if _SCRIPT.fullmatch(arg) and arg.startswith(f"{TESTS}/{charter}/")]
+    script = str(test.get("file") or "")
+    if len(files) == 1 and not _SCRIPT.fullmatch(script):
+        candidate = {**test, "file": files[0]}
+    elif (_SCRIPT.fullmatch(script) and script.endswith((".js", ".cjs", ".mjs"))
+          and not any("/qa/tests/" in a for a in argv)
+          and "/qa/tests/" not in test["command"]):
+        # A tester sometimes supplies the product invocation it put *inside*
+        # the test. Compile the Node adapter from the submitted script. Never
+        # guess between two different selectors or execute a product-only argv.
+        candidate = {**test, "command": "node " + script}
+    else:
+        return test
+    return test if script_problem(candidate, charter, work) else candidate
+
+
 def script_problem(test: dict, charter: str, work: str) -> str:
     """Why a test cannot be run by the harness ("" when it can): its script is a file in its own charter's
     folder, and its command is one argv line that names that script."""
@@ -580,6 +640,8 @@ def script_problem(test: dict, charter: str, work: str) -> str:
     m = _SCRIPT.fullmatch(script)
     if not m or m.group(1) != charter or ".." in script.split("/"):
         return f"its script `{script}` is not a file under `{TESTS}/{charter}/`"
+    if not os.path.realpath(os.path.join(work, script)).startswith(os.path.realpath(os.path.join(work, TESTS, charter)) + os.sep):
+        return "its script resolves outside the charter"
     if not os.path.isfile(os.path.join(work, script)):
         return f"its script `{script}` is not in the tree"
     from common import check_execution
@@ -587,7 +649,7 @@ def script_problem(test: dict, charter: str, work: str) -> str:
         argv = check_execution.check_argv(str(test.get("command") or ""))
     except ValueError as e:
         return f"its command cannot be run: {e}"
-    if script not in [os.path.normpath(a).replace(os.sep, "/") for a in argv]:
+    if sum("/qa/tests/" in a for a in argv) != 1 or script not in [os.path.normpath(a).replace(os.sep, "/") for a in argv]:
         return f"its command does not run its script `{script}`"
     return ""
 
@@ -599,7 +661,9 @@ NOT_RUN_CODES = (69, 127)
 
 def _ran(runs: list[dict]) -> list[dict]:
     from common import check_outcomes as verification
-    return [r for r in runs if not verification.blocked(r) and not r.get("stalled") and r.get("exitCode") not in NOT_RUN_CODES]
+    return [r for r in runs if r.get("attempt") and not verification.blocked(r) and not r.get("stalled")
+            and (r.get("kind"), r.get("exitCode"), r.get("outcome")) in (
+                ("pass", 0, "PASS"), ("assertion", 1, "ASSERTION_FAILED"))]
 
 
 def classify(test: dict, runs: list[dict], verdict: str = "", ruling: str = "") -> str:
@@ -619,11 +683,17 @@ def classify(test: dict, runs: list[dict], verdict: str = "", ruling: str = "") 
         return "unrunnable"
     failed = sum(1 for r in ran if r.get("exitCode") not in (0, None))
     if failed == 0:
+        if ruling == "rejected":
+            return "withdrawn"
+        if len(ran) != len(runs):
+            return "unrunnable"
         return "not_reproduced" if str(test.get("result")) == "fail" else "passed"
     if ruling == "rejected":
         return "withdrawn"
-    if verdict == "refuted" and ruling != "stands":
+    if verdict in ("refuted", "unsure") and ruling != "stands":
         return "disputed"
+    if len(ran) != len(runs):
+        return "partial"
     return "confirmed" if failed == len(ran) else "intermittent"
 
 
@@ -681,7 +751,7 @@ def verdict(findings: list[dict], not_run: list[dict]) -> str:
     """``QA_FINDINGS`` when anything stands; ``QA_INCOMPLETE`` when a suite that should have run could not
     (``blocked``: its tool is missing, the app could not be prepared, the ceiling was reached); else
     ``QA_PASSED``. A suite nobody asked for, or that does not apply to this code, is not a gap."""
-    if any(f.get("status") in ("confirmed", "intermittent", "disputed") for f in findings):
+    if any(f.get("status") in ("confirmed", "intermittent", "partial", "disputed") for f in findings):
         return "QA_FINDINGS"
     return "QA_INCOMPLETE" if any(n.get("blocked") for n in not_run) else "QA_PASSED"
 
@@ -690,13 +760,21 @@ FIX_REQUEST = "Fix the defects a QA run found in this code"
 MAX_FIX_DEFECTS = 40
 
 
+def fixable(report):
+    """Unsettled expectations remain in exports and the report, outside automatic repair."""
+    report = _mapping(report)
+    findings = {str(f.get("id")): _mapping(f) for f in _list(report.get("findings"))
+                if f.get("status") not in ("disputed", "partial")}
+    defects = [{**d, "tests": [t for t in d.get("tests", []) if t in findings]}
+               for d in _list(report.get("defects")) if any(t in findings for t in d.get("tests", []))]
+    return findings, defects
+
+
 def fix_request(report: dict, run: str = "") -> str:
     """A QA report as the request of a build run that fixes what it found ("" when it found nothing): every defect
     with its cause, the requirement it breaks, and the tests that show it and prove the fix. QA itself changes no
     code and starts no fix: a person starts this, from the report."""
-    report = _mapping(report)
-    findings = {str(f.get("id")): _mapping(f) for f in _list(report.get("findings"))}
-    defects = [_mapping(d) for d in _list(report.get("defects"))]
+    findings, defects = fixable(report)
     if not findings or not defects:
         return ""
     one = lambda text, n=400: " ".join(str(text or "").split())[:n]  # noqa: E731
@@ -758,7 +836,7 @@ def suite_counts(results: list[dict], defects: list[dict]) -> dict[str, dict]:
         row = out.setdefault(suite, {"tests": 0, "passed": 0, "failing": 0, "disputed": 0, "unrunnable": 0, "defects": 0})
         row["tests"] += 1
         status = str(r.get("status"))
-        key = {"passed": "passed", "confirmed": "failing", "intermittent": "failing", "disputed": "disputed"}.get(status, "unrunnable")
+        key = {"passed": "passed", "confirmed": "failing", "intermittent": "failing", "partial": "failing", "disputed": "disputed"}.get(status, "unrunnable")
         row[key] += 1
         suite_of[str(r.get("id"))] = suite
     for d in map(_mapping, defects):
@@ -815,14 +893,13 @@ def group_defects(findings: list[dict], named: list[dict]) -> list[dict]:
     with the others that name the same line of the code as their cause, so no failing test is dropped from
     the report and none is listed twice."""
     by_id = {str(f.get("id")): f for f in findings}
-    short = {fid.split("/", 1)[-1]: fid for fid in by_id}
     used: set[str] = set()
     out = []
     for d in named:
         d = _mapping(d)
         tests = []
         for t in _list(d.get("tests")):
-            fid = str(t) if str(t) in by_id else short.get(str(t).split("/", 1)[-1], "")
+            fid = str(t) if str(t) in by_id else ""
             if fid and fid not in used:
                 used.add(fid)
                 tests.append(fid)
@@ -848,18 +925,26 @@ def _cause(finding: dict) -> str:
 
 def summary_line(report: dict) -> str:
     counts = _mapping(report.get("counts"))
-    failing = sum(int(counts.get(k) or 0) for k in ("confirmed", "intermittent", "disputed"))
+    failing = sum(int(counts.get(k) or 0) for k in ("confirmed", "intermittent", "partial", "disputed"))
     defects = len(_list(report.get("defects")))
-    parts = [f"{counts.get(k, 0)} {k.replace('_', ' ')}" for k in ("confirmed", "intermittent", "disputed") if counts.get(k)]
+    parts = [f"{counts.get(k, 0)} {k.replace('_', ' ')}" for k in ("confirmed", "intermittent", "partial", "disputed") if counts.get(k)]
     found = (f"{defects} defect{'s' if defects != 1 else ''} ({', '.join(parts)} failing test{'s' if failing != 1 else ''})"
              if defects else ", ".join(parts) if parts else "no findings")
+    if report.get("gaps"):
+        found += f", {len(report['gaps'])} unresolved"
     ran = ", ".join(_list(report.get("suitesRun"))) or "no suite"
     return f"{report.get('verdict')}: {found}; {counts.get('passed', 0)} test(s) passed; suites run: {ran}"
 
 
 def render(report: dict) -> str:
     """The report as a person reads it (``.cc/qa/report.md``)."""
-    out = [f"# QA report", "", summary_line(report), ""]
+    out = ["# QA report", "", summary_line(report), ""]
+    if report.get("required"):
+        out += ["## Required checks", "", "| ID | Decision |", "|---|---|"]
+        for tid in report["required"]:
+            status = report.get("decisions", {}).get(tid, {}).get("status", "missing")
+            out.append(f"| `{tid}` | {status} |")
+        out.append("")
     for path in report.get('keptEvidence', []):
         out.append(f"![Previously saved test: {path.split('/')[-2]}]({path.removeprefix(ROOT + '/')})")
     if report.get("target"):
@@ -875,7 +960,7 @@ def render(report: dict) -> str:
                     + (f"; `{d.get('cause')}`" if d.get("cause") else "") + f"): {', '.join(f'`{t}`' for t in _list(d.get('tests')))}"]
         out += ["", "Each failing test is described below.", ""]
     for status, title in (("confirmed", "Confirmed findings"), ("intermittent", "Intermittent findings"),
-                          ("disputed", "Disputed findings")):
+                          ("partial", "Findings with missing evidence"), ("disputed", "Disputed findings")):
         found = [f for f in _list(report.get("findings")) if f.get("status") == status]
         if not found:
             continue
@@ -885,7 +970,7 @@ def render(report: dict) -> str:
             out += [f"### {f.get('id')} ({f.get('suite')}, {f.get('technique')})", "",
                     f"- **Requirement** ({f.get('source')}): {f.get('requirement')}",
                     f"- **Expected:** {f.get('expected')}", f"- **Observed:** {f.get('observed')}",
-                    f"- **Runs:** failed {f.get('runs')}",
+                    f"- **Runs:** failed {f.get('runsText') or runs_text(_list(f.get('runs')))}",
                     f"- **Reproduce:** `{f.get('command')}` (through `.cc-cache/bin/qa-run`)"]
             if f.get("minimal"):
                 out.append(f"- **Smallest case:** {f.get('minimal')}")

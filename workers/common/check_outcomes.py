@@ -1,5 +1,6 @@
 """Distinguish evidence about a product from failure to execute its check."""
 import re
+from common import runner_evidence
 import shlex
 from pathlib import Path
 
@@ -17,12 +18,8 @@ _INVALID = re.compile(r"Cannot locate tasks|project .* not found in root project
                       r"|deps (?:gradle|maven): no (?:gradlew|mvnw|pom.xml|Gradle project)|invalid choice:"
                       r"|device operation refused|unrecognized arguments:|Unknown command-line option", re.I)
 _DEPENDENCY = re.compile(r"ModuleNotFoundError:|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|: No module named "
-                         r"|Could not resolve all (?:files|dependencies)|Could not resolve dependencies|Could not download")
-_ASSERTION = re.compile(r"\b(?:AssertionError|AssertionFailedError|AssertionException|ERR_ASSERTION)\b"
-                        r"|\d+ tests? completed, [1-9]\d* failed|^=+ [1-9]\d* failed(?:,| in )|^--- FAIL: |^not ok \d+"
-                        r"|^FAILED .+::|^Failures: [1-9]", re.M)
-
-
+                         r"|Could not resolve all (?:files|dependencies)|Could not resolve dependencies|Could not download"
+                         r"|\bsource tree not found at |\bgot (?:download|fetch)-failed\b")
 # Match the failing resource, even inside a wrapped spec replay. Generic exit
 # codes, arbitrary last lines and shared check-name prefixes are not diagnoses.
 _RESOURCE = re.compile(
@@ -36,6 +33,8 @@ def diagnosis(row):
     """A stable cause for grouping. Preserve distinct evidence when no cause can be identified."""
     output = str(row.get("output") or "")
     outcome = row.get("outcome")
+    if row.get("dependencyBlocked") and row.get("failedProducer"):
+        return "preparation", str(row["failedProducer"])
     match = _RESOURCE.search(output)
     if match and outcome in (None, "UNRESOLVED", "INFRA_FAILURE", "DEPENDENCY_BLOCKED"):
         return "prerequisite", match[0]
@@ -51,6 +50,10 @@ def diagnosis(row):
 
 def classify(row):
     code, output = row.get("exitCode"), str(row.get("output") or "")
+    if row.get("replayBlocker") in ("timeout", "INFRA_FAILURE"):
+        return "INFRA_FAILURE"
+    if row.get("replayBlocker") in ("DEPENDENCY_BLOCKED", "PERMISSION_BLOCKED", "INVALID_CHECK", "UNRESOLVED"):
+        return row["replayBlocker"]
     if row.get("dependencyBlocked"):
         return "DEPENDENCY_BLOCKED"
     if row.get("qaOnly") or row.get("unmeasured"):
@@ -61,6 +64,14 @@ def classify(row):
         return "INVALID_CHECK"
     if row.get("serviceFailure"):
         return "DEPENDENCY_BLOCKED"
+    observed = row.get("runnerEvidence") or runner_evidence.report(output, code)
+    if observed:
+        if not isinstance(observed, dict):
+            return "UNRESOLVED"
+        verdict = runner_evidence.judge("current", observed.get("phase"), observed.get("ran"),
+                                       observed.get("comparison"), code)
+        if verdict == "recover" and code == 0:
+            return "UNRESOLVED"
     if code == 0:
         if row.get("fixTarget") and re.search(r"(?im)^(?:no tests (?:found|ran)|collected 0 items|.*\[no tests to run\])", output):
             return "INVALID_CHECK"
@@ -75,7 +86,7 @@ def classify(row):
         return "DEPENDENCY_BLOCKED"
     if code in (127, 137, 143) or (isinstance(code, int) and code < 0):
         return "INFRA_FAILURE"
-    return "ASSERTION_FAILED" if _ASSERTION.search(output) else "UNRESOLVED"
+    return "ASSERTION_FAILED" if observed and verdict == "defect" else "UNRESOLVED"
 
 
 def annotate(row):
@@ -92,6 +103,26 @@ def blocked(row):
 
 def describe(row):
     return f"{row.get('id', 'check')} — {row['outcome']} ({row['owner']}). {row['recovery']}"
+
+
+def failure_context(row):
+    """Return the command and diagnostic, even if the runner failed before an assertion.
+
+    dffd406a retried without seeing the panic. Build tools often append a long
+    compilation log or a generic rerun command after the actual error.
+    """
+    text = str(row.get("output") or row.get("serviceFailure") or "").strip()
+    if len(text) > 2400:
+        match = re.search(r"(?im)^.*?(?:panicked at|traceback \(|\berror(?:\[\w+\])?:|\bfail(?:ed|ure)\b|exception:)", text)
+        start = max(0, match.start() - 120) if match else 0
+        text = text[start:start + 1700] + ("\n…\n" + text[-650:] if len(text) > start + 1700 else "")
+    changes = row.get("excludedChanges")
+    if changes and row.get("ranOn"):
+        text = (f"Isolated test tree {row['ranOn']}. The editor showed changes excluded from this test: "
+                + ", ".join(changes) + ". Inspect the tested file with git show TREE:PATH using the tree above. "
+                "Use only your files and declared prerequisites. A helper supplied by a parallel workstream "
+                "must be replaced in the test with a local fixture.\n" + text)
+    return f"{row.get('id')} (`{row.get('command')}`) exit {row.get('exitCode')}\n{text}"
 
 
 def preflight(work, check):
@@ -160,9 +191,16 @@ def recovery_item(item, blockers, checks):
             for path in re.findall(r"(?:^|\s)(?:\./)?(\.cc/checks/[\w./-]+)", str(command)):
                 if ".." not in Path(path).parts and path not in paths:
                     paths.append(path)
+    if all(diagnosis(row)[0] == "preparation" for row in blockers):
+        # Keep the verification-only boundary. Consumers have not run, so their
+        # assertions cannot be the basis for changing the contract.
+        return {**item, "owns": paths, "verificationOnly": True,
+                "brief": str(item.get("brief") or "") + "\nPreserve consumer assertions. For protected "
+                         "preparation files outside your scope, send the correction to the architect "
+                         "with board decide. Use the permission system for missing access."}
     prerequisite = all(diagnosis(r)[0] == "prerequisite" for r in blockers)
     title = "Restore prerequisite for " if prerequisite else "Recover verification for "
-    reasons = [describe(r) + "\n" + str(r.get("output") or "")[-500:] for r in blockers]
+    reasons = [describe(r) + "\n" + failure_context(r) for r in blockers]
     return {**item, "owns": paths, "verificationOnly": True,
             "title": title + ", ".join(str(r["id"]) for r in blockers),
             "brief": "Preserve the implementation and requirement. Repair only the named verification inputs. "
@@ -187,3 +225,18 @@ def reuse_blocker(row, check, tree, granted):
 
 def repairable(row):
     return row.get("outcome") == "ASSERTION_FAILED"
+
+
+def destinations(outcomes, accepted, again, done, *, claimed=False):
+    """Authority at a workstream boundary. See formal/recovery/RecoveryPolicy.tla."""
+    if claimed:
+        return {"hold"}
+    kinds = set(outcomes)
+    owners = {ROUTES.get(k, ROUTES["UNRESOLVED"])[0] for k in kinds - {"PASS", "ASSERTION_FAILED"}}
+    if owners:
+        return owners
+    if done is True and accepted is True and again is False and kinds == {"PASS"}:
+        return {"accepted"}
+    if done is True and accepted is False and again is True and "ASSERTION_FAILED" in kinds:
+        return {"implementer"}
+    return {"architect"}

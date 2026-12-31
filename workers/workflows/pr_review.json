@@ -732,6 +732,7 @@
               "number": "${workflow.input.prNumber}",
               "structured": "${workflow.variables.currentReview}",
               "event": "${workflow.variables.event}",
+              "expectedHead": "${co.output.head}",
               "prState": "${co.output.state}"
             }
           },

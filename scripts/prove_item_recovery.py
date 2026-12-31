@@ -156,6 +156,39 @@ def exercise(home):
     assert board(item)["state"] == "budget" and board(item)["waitingFor"] == "budget"
     print("unfunded", board(item)["state"])
 
+    # cf186a0a sent an item reviewer to rebuild packages before the only
+    # measurement that can check the spec. Exercise both workflow switches.
+    from common import blackboard, git as git_ops
+    from swarm import verify
+    run = str(uuid.uuid4())
+    base.update(runId=run, round=1)
+    item = dict(id="recover-proof", title="Recover verification", kind="fix", fixes=["spec-conformance"])
+    team_board.post_item(run, "lead", item)
+    blackboard.post_fact(run, "harness", tasks.ROUND_KIND, dict(round=1, items=[item], compiled=True))
+    args = dict(item=item, itemId=item["id"], work=dict(status="success", structured=dict(
+        done=True, files=["product.py"], tried=["Ran both import checks on the repaired tree."])))
+    decision = step(tasks.swarm_item_reviewing, **args)
+    print(run, "spec-only item review", decision["review"], flush=True)
+    assert decision["review"] == "skip" and "round review" in decision["why"]
+    release = step(tasks.swarm_item_release, **args, reviewing=decision["review"])
+    report = tasks._round_facts(run, 1, tasks.REPORT_KIND)[-1]
+    assert release["accepted"] and report["reviewBy"] == "lead" and report["reviewAccepted"] is None
+    context = dict(run=run, round=1, planned=[c["id"] for c in checks])
+    measured = dict(allGreen=True, tree=git_ops.working_tree(str(tree)), results=measure_tree())
+    reason = verify.review_reason(str(tree), context, measured)
+    print(run, "integration review", reason, flush=True)
+    assert "still needs a review decision" in reason, reason
+    assert verify.review_reason(str(tree), context, {**measured, "allGreen": False})
+    for change in (dict(attempt=2), dict(flow="qa"), dict(flow="product"), dict(flow="deploy"),
+                   dict(checks=["cli-import"]), dict(fixes=["api-import", "spec-conformance"])):
+        candidate = {**item, **change}
+        result = step(tasks.swarm_item_reviewing, **{**args, "item": candidate}, ownChecks=joined)
+        assert result["review"] == "run", (change, result)
+    required = {"review": [{"name": "security-review", "required": True}]}
+    assert step(tasks.swarm_item_reviewing, **args, skills=required)["review"] == "run"
+    print(run, "mixed, retry, required skill, QA, product and deploy still select item review")
+
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as home:

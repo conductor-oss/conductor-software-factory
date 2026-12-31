@@ -12,9 +12,9 @@ from pathlib import Path
 
 import catalog
 from console import a2a_inputs
-from common import actors, csf_home, factory_db, turn_history
+from common import actors, csf_home, factory_db, turn_history, worker_domain
 
-AGENTS = {"build": "swarm", "qa": "qa", "product": "product",
+AGENTS = {"build": worker_domain.BUILD, "qa": "qa", "product": "product",
           "deploy": "deploy", "chores": "chore", "review": "pr_review"}
 CARD = "/.well-known/agent-card.json"
 RUN_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -65,18 +65,23 @@ def _data(task):
 def start_once(start, author, payload, call, **connection):
     # Native sends have no taskToDomain field. The START_WORKFLOW system task carries the
     # factory's validated launch input and domain to a normal, top-level factory execution.
-    digest = hashlib.sha256(json.dumps([author, start["name"], payload["a2aMessageId"]]).encode()).hexdigest()
+    # Preserve the build idempotency namespace across the cutover. Retrying an
+    # old message must return its original execution, never start a second build.
+    build = start["name"] in worker_domain.BUILD_TYPES
+    identity = "swarm" if build else start["name"]
+    digest = hashlib.sha256(json.dumps([author, identity, payload["a2aMessageId"]]).encode()).hexdigest()
     key = "a2a-" + digest
     with _message_lock(key):
         # Recover both legacy and native submissions, even after a lost HTTP response.
-        for name in (start["name"], START_AGENT):
+        names = worker_domain.BUILD_TYPES if build else (start["name"],)
+        for name in (*names, START_AGENT):
             path = f"/workflow/{name}/correlated/{key}?includeClosed=true&includeTasks=false"
             status, runs = call("GET", path, **connection)
             if status != 200 or not isinstance(runs, list):
                 return 503, {"error": "Could not check for a previous submission."}
             existing = next((r["workflowId"] for r in runs if r.get("correlationId") == key and r.get("workflowId")), None)
             if existing:
-                if name == start["name"]:
+                if name != START_AGENT:
                     return 200, existing
                 break
         settings = dict(start["input"])
@@ -88,7 +93,8 @@ def start_once(start, author, payload, call, **connection):
             if existing:
                 task = _native(call, START_AGENT, "tasks/get", {"id": existing}, **connection)
             else:
-                data = {"agent": start["name"], "settings": settings, "domains": start.get("taskToDomain", {})}
+                # factory_a2a_start does not admit swarm_coder_v3 yet, so these builds still use swarm_coder.
+                data = {"agent": "swarm_coder" if build else start["name"], "settings": settings, "domains": start.get("taskToDomain", {})}
                 message = {"kind": "message", "role": "user", "messageId": key, "contextId": key,
                            "parts": [{"kind": "data", "data": data}]}
                 task = _native(call, START_AGENT, "message/send", {"message": message}, **connection)
@@ -293,7 +299,7 @@ def _load(name, run, author, lookup):
         raise RpcError(-32001, "Task not found.")
     if status != 200 or not isinstance(wf, dict):
         raise RpcError(-32603, "Conductor could not read the task.")
-    if (wf.get("workflowType") or wf.get("workflowName")) != AGENTS[name] or wf.get("parentWorkflowId"):
+    if worker_domain.launch_name(wf.get("workflowType") or wf.get("workflowName")) != AGENTS[name] or wf.get("parentWorkflowId"):
         raise RpcError(-32001, "Task not found.")
     return wf
 
@@ -343,7 +349,19 @@ def rpc(name, body, author, origin, post, lookup):
         if method == "tasks/cancel" and wf.get("status") not in ("RUNNING", "PAUSED"):
             raise RpcError(-32002, "Only active runs can be canceled.")
         native_method = "tasks/cancel" if method == "tasks/cancel" else "tasks/get"
-        task = _native(lookup, AGENTS[name], native_method, {"id": run})
+        if (wf.get("workflowType") or wf.get("workflowName")) == "swarm":
+            # The retired agent has no native card. Existing, ownership-checked
+            # task IDs must still return their result on a message redelivery.
+            state = {"COMPLETED": "completed", "TERMINATED": "canceled",
+                     "RUNNING": "working", "PAUSED": "working"}.get(wf.get("status"), "failed")
+            if method == "tasks/cancel":
+                status, _ = lookup("DELETE", f"/workflow/{run}?reason=Canceled%20through%20A2A")
+                if status not in (200, 204):
+                    raise RpcError(-32603, "Conductor could not cancel the task.")
+                state = "canceled"
+            task = {"kind": "task", "id": run, "status": {"state": state}}
+        else:
+            task = _native(lookup, AGENTS[name], native_method, {"id": run})
         if task["id"] != run:
             raise RpcError(-32603, "Conductor returned a different task.")
         if method == "tasks/cancel" and task["status"]["state"] == "canceled":

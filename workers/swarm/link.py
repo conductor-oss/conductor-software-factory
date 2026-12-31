@@ -262,7 +262,7 @@ def swarm_intake(task):
         run_id = str(i.get("runId") or task.workflow_instance_id)
         link = str(i.get("link") or "").strip()
         repo_path = str(i.get("repoPath") or "").strip()
-        admission = policy.admit(task, "swarm", repo_path)
+        admission = policy.admit(task, "swarm_coder", repo_path)
         if admission is not None:
             return admission
         asked = str(i.get("description") or "").strip()
@@ -459,6 +459,11 @@ def _summary(i: dict, target: dict) -> str:
 
 @worker_task(task_definition_name="swarm_publish")
 def swarm_publish(task):
+    from common.execution import publish
+    return publish(task, "swarm_publish", _publish)
+
+
+def _publish(task):
     """Push the delivered branch and open a draft pull request (or, for a pull request link, push to its
     branch and comment). Nothing is published when the run did not deliver or publishing is off."""
     i = task.input_data or {}
@@ -658,6 +663,9 @@ def swarm_ci(task):
         # The repair's first paid task will ask for funding if necessary.
         denied = remaining <= 0 and limit > 0 and permissions.budget_denied(owner, limit)
         nxt = _decide(state, round_no, rounds, not denied)
+        if nxt == "followup" and int(i.get("usedExecutionPasses") or 0) >= 5:
+            nxt, reason = "none", "Five build passes consumed. Review the published CI failures."
+
         request = ("The repository's CI failed on this pull request. Make it pass; do not weaken, skip or delete "
                    f"checks.\n\n{logs}") if state == "red" else ""
         return ok(task, {"requiredCi": delivery.names(list(required) + [c["name"] for c in failing]),

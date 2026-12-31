@@ -17,6 +17,10 @@
       "properties": {
         "readers": {"type": "object"},
         "readerCount": {"type": "integer"},
+        "assessmentPolicy": {
+          "type": "object",
+          "description": "Build v2 settings and project inventory used to resolve the change assessment before planning."
+        },
         "worktreePath": {
           "type": "string",
           "description": "Absolute path to the git worktree the agent session runs in; required."

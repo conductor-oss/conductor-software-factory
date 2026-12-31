@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -82,6 +83,15 @@ def _google(model, packet):
     return text, _usage(answer.usage_metadata)
 
 
+def optional_fields(schema):
+    if isinstance(schema,list):
+        return sum(optional_fields(value) for value in schema)
+    if not isinstance(schema,dict):
+        return 0
+    here = len(set(schema.get("properties", {})) - set(schema.get("required", [])))
+    return here + sum(optional_fields(value) for key,value in schema.items() if key not in ("enum","const"))
+
+
 def _plain(agent, model, packet):
     prompt = packet["prompt"] + "\nReturn only JSON matching this schema.\n" + json.dumps(packet["schema"])
     search = packet["route"] == "research"
@@ -97,8 +107,24 @@ def _plain(agent, model, packet):
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
                        if claude else {"type": "input_image", "image_url": "data:image/png;base64," + data})
     messages = [{"role": "user", "content": content}]
+    # 8a82b324 lost a whole prototype to one malformed JSON string. Constrain
+    # typed data packets at generation. Grounded search carries citations and
+    # the full architecture/review schemas can exceed provider grammar limits.
+    # Always check the original contract locally, including optional fields.
+    constrained = (not search and packet["route"] not in ("architecture", "round review")
+                   and packet["schema"].get("type") == "object" and bool(packet["schema"].get("properties")))
     if claude:
         options = {"tools": [{"type": "web_search_20250305", "name": "web_search"}]} if search else {}
+        if packet.get("effort") and re.match(r"claude-(?:sonnet|opus)-(?:5|4-[6-9])", model):
+            options["output_config"] = {"effort": packet["effort"]}
+        if constrained:
+            from anthropic import transform_schema
+            grammar = transform_schema(packet["schema"])
+            # Claude rejects grammars with more than 24 optional parameters
+            # before inference. The full schema travels in the prompt and
+            # the caller validates the response in both modes.
+            if optional_fields(grammar) <= 24:
+                options.setdefault("output_config", {})["format"] = {"type": "json_schema", "schema": grammar}
         with backend_auth.claude_client() as client:
             with client.messages.stream(model=model, messages=messages, max_tokens=64000, **options) as stream:
                 answer = stream.get_final_message()
@@ -111,6 +137,10 @@ def _plain(agent, model, packet):
         return text, answer.usage.model_dump()
     import httpx
     options = {"tools": [{"type": "web_search"}]} if search else {"text": {"format": {"type": "json_object"}}}
+    if constrained:
+        from common.codex import _strictify_schema
+        options["text"]["format"] = {"type": "json_schema", "name": "structured_reply", "strict": True,
+                                     "schema": _strictify_schema(packet["schema"])}
     response = httpx.post("https://api.openai.com/v1/responses", timeout=None,
                           headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
                           json={"model": model, "input": messages, "store": False, **options})
@@ -119,6 +149,12 @@ def _plain(agent, model, packet):
     blocks = [c for m in data["output"] if m["type"] == "message"
               for c in m["content"] if c["type"] == "output_text"]
     text = "".join(c["text"] for c in blocks)
+    if constrained and text:
+        from common.codex import _omit_strict_nulls
+        try:
+            text = json.dumps(_omit_strict_nulls(json.loads(text), packet["schema"]))
+        except ValueError:
+            pass  # The ordinary parser reports malformed or incomplete output below.
     if search:
         supports = []
         for block in blocks:

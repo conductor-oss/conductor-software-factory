@@ -9,7 +9,7 @@ import threading
 from . import allowed_domains, git, permissions, stacks
 from .worker_policy import policy
 
-READ_ONLY_PLANNERS = {"qa_plan", "product_plan"}
+READ_ONLY_PLANNERS = {"qa_plan", "product_plan", "swarm_coder_assess", "swarm_coder_plan", "swarm_coder_components", "swarm_coder_component_list", "swarm_coder_component", "swarm_coder_section", "swarm_coder_replan"}
 PLANNERS = {"swarm_plan", "swarm_review_design", "swarm_kickoff", "swarm_design"} | READ_ONLY_PLANNERS
 READ_TOOLS = ["Read", "Grep", "Glob"]
 PLANNING_TOOLS = [*READ_TOOLS, "Edit", "Write"]
@@ -20,7 +20,7 @@ def measure_only(inputs):
     role = inputs.get("templateKey")
     if role == "swarm_verify":
         return inputs.get("spendAuthor") != "verify:checks"
-    return role in ("swarm_work", "swarm_review_item", "swarm_evaluate", "swarm_rule",
+    return role in ("swarm_work", "swarm_coder_work", "swarm_coder_implement", "swarm_coder_recovery", "swarm_review_item", "swarm_evaluate", "swarm_rule",
                     "swarm_author_check", "swarm_author_adapter")
 
 
@@ -38,7 +38,7 @@ def session(inputs, work):
         return [], sorted(collect("writableRoots"))
     if not inputs.get("allowedDomains"):
         hosts.update(allowed_domains.DEFAULT_ALLOWED_DOMAINS)
-        hosts.update(stacks.hosts(stacks.chosen(work)))
+        hosts.update(stacks.hosts(stacks.chosen(work) + stacks.detect(work)))
     if policy.use_host_credentials:
         hosts.update(v.strip() for v in os.getenv("CSF_DEVELOPMENT_HOSTS", "").split(",") if v.strip())
         # Apply the same rules even when a workflow already expanded the stack
@@ -51,11 +51,61 @@ def session(inputs, work):
                     hosts.add(target)
             elif target not in grants.get("allowedDomains", []):
                 hosts = {h for h in hosts if h.lower().rstrip(".") != target}
-    if grants.get("deniedDomains"):
-        hosts = {h for h in hosts if h.lower().rstrip(".") not in grants["deniedDomains"]}
+    excluded = set(grants.get("deniedDomains", []))
+    if run:
+        excluded.update(r["target"] for r in permissions.pending(run) if r["kind"] == "network")
+    hosts = {h for h in hosts if h.lower().rstrip(".") not in excluded}
     if "*" in hosts:
         raise ValueError("Use explicit development hosts")
     return sorted(hosts), sorted(collect("writableRoots"))
+
+
+def network_approval_required(run, host):
+    """A factory Ask rule can remove even a default host from a session."""
+    rule = permissions.factory_rules().get(("network", host), {})
+    return rule.get("decision") == "ask" or any(
+        req["kind"] == "network" and req["target"] == host for req in permissions.pending(run))
+
+
+def network_decision(run, work, host, *, repo="", why, by):
+    """Serialize first use across parallel workstreams, without locking while a person decides."""
+    from .execution import record
+    if not run or not permissions.configurable("network", host):
+        return "deny"
+    key = permissions.request_id("network", host)
+    with record(run, ["network", key]):
+        decision = permissions.decisions(run).get(key)
+        if not decision and key not in permissions.requests(run):
+            permissions.submit(run, 0, [dict(kind="network", target=host, why=why)],
+                               workdir=work, repo_key=repo or os.path.realpath(work), by=by)
+            decision = permissions.decisions(run).get(key)
+    return (decision or {}).get("decision")
+
+
+class RepositoryPermission(PermissionError):
+    def __init__(self, host, pending):
+        self.host = host
+        self.pending = pending
+        reason = "Waiting for network permission" if pending else "Network permission denied"
+        super().__init__(f"{reason} for {host}")
+
+
+def require_repositories(run, work, *, commands=(), hosts=None, repo=""):
+    """Use the same exact-host decisions as coding sessions before resolving dependencies."""
+    required = stacks.repository_hosts(work, commands) if hosts is None else set(hosts)
+    if not required:
+        return
+    allowed, _ = session({"runId": run}, work)
+    pending = []
+    for host in sorted(required.difference(allowed)):
+        decision = network_decision(run, work, host, repo=repo, by="harness",
+                                    why="Resolve build dependencies from this repository.")
+        if not decision:
+            pending.append(host)
+        elif decision != "grant":
+            raise RepositoryPermission(host, pending=False)
+    if pending:
+        raise RepositoryPermission(pending[0], pending=True)
 
 
 def planning_history(work):
@@ -141,9 +191,10 @@ def denied_host(denial):
 async def request_network(run, work, host, on_turn, ended):
     import asyncio
     rid = permissions.request_id("network", host)
-    request = {"kind": "network", "target": host, "why": "The agent sandbox blocked an outbound connection."}
-    await asyncio.to_thread(permissions.submit, run, 0, [request], workdir=work,
-                            repo_key=os.path.realpath(work), by="agent:sandbox")
+    initial = await asyncio.to_thread(network_decision, run, work, host,
+                                      why="The agent needs access to this host.", by="agent:sandbox")
+    if initial:
+        return initial == "grant"
     while True:
         decision = (await asyncio.to_thread(permissions.decisions, run)).get(rid)
         if decision:
@@ -217,6 +268,19 @@ class Readiness:
                 raise PermissionError(rule[1])
             return
         self._wait("write", os.path.relpath(path, self.work), "Change agent settings in this checkout.", None)
+
+    def authorize_build(self, cwd, argv, base):
+        # A relay command may name a new registry after the session started.
+        while not self.closed.is_set() and not os.path.isfile(base + ".cancel"):
+            try:
+                return require_repositories(self.run, cwd, commands=[" ".join(argv)], repo=self.work)
+            except RepositoryPermission as exc:
+                if not exc.pending:
+                    with self.lock:
+                        self.denied = str(exc)
+                    raise
+                self.closed.wait(2)
+        raise RuntimeError("The session stopped waiting")
 
     def _wait(self, kind, target, why, base):
         from . import docker_relay, tools

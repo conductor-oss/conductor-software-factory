@@ -1,0 +1,106 @@
+{
+  "name": "swarm_commit",
+  "description": "Commit what was built to the run's branch, in the run's own copy of the repository.",
+  "retryCount": 3,
+  "retryLogic": "EXPONENTIAL_BACKOFF",
+  "retryDelaySeconds": 5,
+  "timeoutSeconds": 0,
+  "responseTimeoutSeconds": 0,
+  "pollTimeoutSeconds": 0,
+  "timeoutPolicy": "ALERT_ONLY",
+  "ownerEmail": "factory@example.org",
+  "backoffScaleFactor": 2,
+  "maxRetryDelaySeconds": 300,
+  "inputSchema": {
+    "name": "swarm_commit_input",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "workdir": {
+          "type": "string",
+          "description": "The run's own copy of the repository."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The run's branch. The copy must be on it."
+        },
+        "base": {
+          "type": "string",
+          "description": "The commit the build started from."
+        },
+        "message": {
+          "type": "string",
+          "description": "The commit message."
+        }
+      },
+      "required": [
+        "workdir",
+        "branch",
+        "base",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "outputSchema": {
+    "name": "swarm_commit_output",
+    "type": "JSON",
+    "data": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "description": "The run's branch."
+        },
+        "base": {
+          "type": "string",
+          "description": "The commit the build started from."
+        },
+        "commit": {
+          "type": "string",
+          "description": "The latest commit on the branch."
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "Whether the branch has anything new since base."
+        },
+        "files": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Files added since base."
+            },
+            "modified": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Files modified since base."
+            },
+            "deleted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Files deleted since base."
+            }
+          },
+          "required": [
+            "added",
+            "modified",
+            "deleted"
+          ],
+          "additionalProperties": false,
+          "description": "How many files changed since base."
+        }
+      },
+      "required": [
+        "branch",
+        "base",
+        "commit",
+        "changed",
+        "files"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

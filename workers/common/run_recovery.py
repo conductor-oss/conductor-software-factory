@@ -18,9 +18,11 @@ import threading
 import time
 from urllib.parse import quote
 
+from common.worker_domain import BUILD_TYPES
+
 log = logging.getLogger("coding-harness.workers.recovery")
 
-RUN_TYPES = ("swarm", "qa", "ship_run", "product", "deploy")
+RUN_TYPES = (*BUILD_TYPES, "qa", "ship_run", "product", "deploy")
 KIND = "run_recovered"
 MAX_RECOVERIES = 8
 SPACING_S = 20 * 60          # between two resumptions of one run under the same code

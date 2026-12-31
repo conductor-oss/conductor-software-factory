@@ -183,7 +183,13 @@ async def agent(prompt, work, run, tools, *, inputs, role, reporter=None, **kwar
 async def chore_prepare(task):
     reporter = ProgressReporter(task, heartbeat_s=10.0).start()
     try:
-        return await _chore_prepare(task, reporter)
+        from common.execution import Dispatch
+        dispatch = Dispatch(task, "intake", "chore", task.input_data)
+        prior = await asyncio.to_thread(dispatch.begin)
+        if prior is not None:
+            return prior
+        result = await _chore_prepare(task, reporter)
+        return await asyncio.to_thread(dispatch.finish, result)
     finally:
         await asyncio.to_thread(reporter.stop)
 
@@ -255,7 +261,19 @@ async def chore_run(task):
     # leased to this worker for as long as the session runs (common/progress.py).
     reporter = ProgressReporter(task, heartbeat_s=10.0).start()
     try:
-        return await _chore_run(task, reporter)
+        from common.execution import Dispatch
+        i = task.input_data or {}
+        plan = i.get("plan") or {}
+        # One invocation of an exact command, even for two differently named
+        # graph nodes. Independent specialists retain their own assignments.
+        operation = "exact" if plan.get("command") else "chore"
+        dispatch = Dispatch(task, operation, i.get("assignment") or "lead",
+                            [i.get("base"), plan.get("command"), plan.get("description")])
+        prior = await asyncio.to_thread(dispatch.begin)
+        if prior is not None:
+            return prior
+        result = await _chore_run(task, reporter)
+        return await asyncio.to_thread(dispatch.finish, result)
     finally:
         await asyncio.to_thread(reporter.stop)
 
@@ -413,8 +431,15 @@ def chore_collect(task):
             raise ValueError("The chore branch could not adopt the swarm result.")
         result = {"repoPath": work, "sourceRepoPath": i["repoPath"], "originalBranch": i["mergeBranch"],
                   "originalHead": i["base"], "branch": i["branch"], "commit": head}
+        # A delegated chore adopted the tested commit but reported "unverified".
+        # swarm_coder returns passed check IDs in its delivery record.
+        evidence = team.get("delivery") or {}
+        status = team.get("verificationStatus") or "unverified"
+        if (status == "unverified" and team.get("delivered") is True and evidence.get("delivered") is True
+                and evidence.get("localHead") == head and evidence.get("checks")):
+            status = "passed"
         return ok(task, {"route": "swarm", "outcome": "Chore completed" if team.get("delivered") is True else "Chore incomplete",
-                         "verificationStatus": team.get("verificationStatus") or "unverified",
+                         "verificationStatus": status,
                          "summary": team.get("assessment") or team.get("verdict"), "head": head,
                          "changed": head != i["base"], "sourceHandoff": result})
     except Exception as exc:

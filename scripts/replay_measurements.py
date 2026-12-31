@@ -121,6 +121,21 @@ def steps(since_ms: int, only: str = "") -> list[list[dict]]:
                       else (stage != "baseline" and not measure_steps.round_built(run, rnd)),
                       "afterReview": stage == "remeasure",
                       "changedInputs": said.get("changedInputs") or [], "moved": said.get("moved")}})
+    for w in _workflows(since_ms, "swarm_patch"):
+        plans = {}
+        for t in w.get("tasks") or []:
+            if t.get("status") != "COMPLETED" or t.get("retried"):
+                continue
+            i, o = t.get("inputData") or {}, t.get("outputData") or {}
+            key = i.get("patch")
+            if key and t.get("taskType") == "swarm_patch":
+                plans[key] = o
+            elif key in plans and t.get("taskType") == "measure_finish" and not o.get("skipped"):
+                said = plans[key]
+                runs.setdefault(w["workflowId"], []).append({
+                    "ref": key, "at": _ms(t.get("startTime")), "output": o, "workdir": i.get("workdir"),
+                    "input": {"incremental": True, "afterReview": False,
+                              "changedInputs": said.get("changedInputs") or [], "moved": said.get("moved")}})
     return [sorted(v, key=lambda x: x["at"]) for k, v in runs.items() if not only or k.startswith(only)]
 
 

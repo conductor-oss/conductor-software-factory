@@ -53,12 +53,17 @@ The concurrent model covers two clients, three candidate ports, a two-tick start
 three generations. Each of nine safety invariants must catch its own mutant. Under weak fairness,
 both clients eventually reach a terminal state. A terminal state can be failure or cancellation.
 
-The runtime chooses random dynamic ports and leases them locally through handoff. It checks listener
-ownership before probing and again before publishing the URL. A process marker, process-group
+The runtime chooses random dynamic ports and leases them locally through handoff. Project checks
+and QA use a registry under the writable worktree cache. The harness sets `CSF_PORT_CACHE` for
+project commands. Independent worktrees can race, so ownership is checked even after allocation.
+The runtime checks listener ownership before probing and again before publishing the URL. A process marker, process-group
 membership and recorded start times distinguish a launched child from an unrelated server. Docker
 port publications use the scoped project identity. The operating system can change between observations,
 so the model assumes accurate process and socket observations. It does not prove OS scheduling,
 process visibility inside arbitrary sandboxes, or the correctness of custom scripts.
+When the sandbox denies process listings, an active launcher can verify that every listener
+belongs to its live child's new process group. That observation expires with the child. It
+cannot authorize reuse or cleanup of a stored PID.
 
 App startup has a 120-second deadline and infrastructure startup has a 300-second deadline per attempt.
 Probes use two-second timeouts. A slow start reports progress every ten seconds. A collision or

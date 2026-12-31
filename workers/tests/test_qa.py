@@ -691,7 +691,7 @@ def test_a_qa_run_that_missed_its_retrospective_is_caught_up_like_a_build(tmp_pa
     asked = []
     monkeypatch.setattr(retro_tasks.conductor_config, "api", lambda method, path, *a, **k: asked.append(path) or {"results": []})
     retro_tasks.catch_up(current="x")
-    assert "workflowType%20IN%20%28swarm%2Cqa%2Cproduct%2Cdeploy%29" in asked[0]
+    assert "workflowType%20IN%20%28swarm_coder%2Cswarm%2Cqa%2Cproduct%2Cdeploy%29" in asked[0]
 
 
 # ───────────────── what the first live run found (run R256) ───────────────
@@ -1185,10 +1185,12 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     # "Services": a script that counts its starts and records the project it was started under.
     (base / "up.py").write_text("; ".join([
         "import os, pathlib", "p = pathlib.Path(os.environ['MARK'])", "p.mkdir(exist_ok=True)",
-        "print(os.environ['COMPOSE_PROJECT_NAME'], os.getcwd(), file=(p / 'starts').open('a'))"]))
+        "print(os.environ['COMPOSE_PROJECT_NAME'], os.getcwd(), file=(p / 'starts').open('a'))",
+        "print('listening', flush=True)", "import time", "time.sleep(60)"]))
     (base / "down.py").write_text("import os, pathlib; (pathlib.Path(os.environ['MARK']) / 'stopped').write_text(os.getcwd())")
     (root / ".cc" / "qa" / "app.json").write_text(json.dumps(
-        {"start": "", "stop": "", "exclusive": False, "services": {"start": f"{sys.executable} up.py", "stop": f"{sys.executable} down.py"}}))
+        {"start": "", "stop": "", "exclusive": False, "services": {"start": f"{sys.executable} up.py",
+         "health": "log:listening", "stop": f"{sys.executable} down.py"}}))
     mark = tmp_path / "mark"
     env = {**os.environ, "QA_ROOT": str(root), "MARK": str(mark)}
     outs = []
@@ -1200,13 +1202,12 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     assert [o.returncode for o in outs] == [0, 0, 0], [o.stderr[-300:] for o in outs]
     starts = (mark / "starts").read_text().splitlines()
     project, home = starts[0].split(" ", 1)
-    # Started once for the three tests, as one project, from one copy; asked for again once that is half a minute
-    # old (a service that died comes back), never by every test.
+    # A live service remains usable regardless of the age of its metadata.
     assert len(starts) == 1 and project == qa_run.services_project(str(root)) and project.startswith("qa-svc-")
     stamp = root / ".cc-cache" / "qa-services.stamp"
     os.utime(stamp, (stamp.stat().st_mtime - 120, stamp.stat().st_mtime - 120))
     one(9)
-    assert (mark / "starts").read_text().splitlines() == [starts[0]] * 2
+    assert (mark / "starts").read_text().splitlines() == [starts[0]]
     assert os.path.realpath(home) == os.path.realpath(root / ".cc-cache" / "qa-services")
     # Each test is still its own compose project, and no test copy is left; the services' copy stays for the run.
     assert all(o.stdout.strip().startswith("qa-t") for o in outs) and os.listdir(root / ".cc-cache" / "qa-runs") == []
@@ -1217,7 +1218,7 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     # Services that cannot start: the test did not run, and says why. It is never a finding.
     (root / ".cc" / "qa" / "app.json").write_text(json.dumps({"start": "", "stop": "", "services": {"start": f"{sys.executable} -c 'import sys; sys.exit(3)'", "stop": ""}}))
     r = subprocess.run([sys.executable, qa_run.__file__, "--", sys.executable, "-c", "print(1)"], cwd=root, capture_output=True, text=True, env=env)
-    assert r.returncode == 69 and "the services did not start" in r.stderr
+    assert r.returncode == 69 and "services need" in r.stderr
 
 
 def test_every_new_test_is_run_once_by_the_harness():

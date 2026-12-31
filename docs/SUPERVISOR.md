@@ -8,7 +8,7 @@ Set up factory-wide checks in **Settings → Supervisor**. Set up notifications 
 ## What it looks at
 
 Every check, it looks at every top-level run that is running or paused, of every workflow this repository defines: build
-(`swarm`), QA, product, deploy, pull request review, shipping. A workflow added later is watched without
+(`swarm_coder`), QA, product, deploy, pull request review, shipping. A workflow added later is watched without
 a change, since the list comes from `workers/workflows/*.json`. It skips its own checks, the console's requests
 (`console_op`), retrospectives and item sub-runs, whose parent run is looked at instead.
 

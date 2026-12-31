@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from common.worker_domain import BUILD
+
 
 
 def _mobile_platform_default() -> str:
@@ -179,7 +181,7 @@ AT_LEAST_ONE_OF_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
     # The swarm works from a link (an issue, pull request or repository) or from a local checkout and a
     # request; a repository link still needs the request, which intake says when it is missing.
     "chore": (("repoPath", "link"), ("description", "tool", "command")),
-    "swarm": (("link", "repoPath"), ("link", "description")),
+    BUILD: (("link", "repoPath"), ("link", "description")),
     # A QA run tests a folder or a link; what to look at has a default.
     "qa": (("link", "repoPath"),),
     # A product run works in a folder (a new, empty one for a new product) or a link, from a request.
@@ -209,12 +211,11 @@ CATALOG: dict[str, WorkflowSpec] = {
         _MODEL_PROFILE,
         *_SKILLS_FIELDS,
     )),
-    "swarm": WorkflowSpec(
-        name="swarm",
+    BUILD: WorkflowSpec(
+        name=BUILD,
         action="Build with a swarm",
-        blurb="An architect agent designs, writes the acceptance checks and splits the work; a team of "
-              "agents builds it in parallel in one shared clone and works out conflicts themselves; the "
-              "architect judges each round until the checks pass. The result is a branch in your repo.",
+        blurb="The architect plans the work and its dependencies. Agents build, test and fix each "
+              "workstream in parallel. The architect reviews their results before delivery.",
         fields=(
             Field("link", "Link", "text", "", help="Repository, issue or change request. Choose Publish for non-GitHub providers."),
             Field("repoPath", "Repo path", "text", "", help="local checkout; with a link, leave empty to work in "
@@ -230,15 +231,9 @@ CATALOG: dict[str, WorkflowSpec] = {
             Field("specs", "Spec", "enum", "auto", choices=("auto", "tla", "openspec", "none"),
                   help="auto: the architect decides per request; tla: a TLA+ model, the program replayed against "
                   "every transition; openspec: requirements and scenarios, each proven by a check; none"),
-            Field("design", "Design documents", "enum", "auto", choices=("auto", "always", "none"),
-                  help="auto: the architect writes them when the change needs them and skips them for small fixes"),
+            Field("browserTests", "Browser tests", "bool", False,
+                  help="Off: the build tests what is behind the screens. A QA run tests the screens in the browser."),
             *_SKILLS_FIELDS,
-            Field("architects", "Architects", "text", "auto", advanced=True,
-                  help="auto: the lead architect decides whether to hand deep parts' designs to designers (none for "
-                  "a small change); 1: the lead alone; N: the lead and at most N-1 designers"),
-            Field("verifiers", "Verifiers", "text", "auto", advanced=True,
-                  help="Auto probes specific unresolved questions only. "
-                  "Use 0 to disable probes or 1–4 to request a count. Required checks still run."),
             Field("publishHarnessFiles", "Include the harness's files (.cc/) in the pull request", "bool", False,
                   advanced=True, help="off: the pull request carries only the project's own changes"),
             Field("publish", "Publish", "enum", "", choices=("", "pr", "branch", "none"), advanced=True,
@@ -248,15 +243,12 @@ CATALOG: dict[str, WorkflowSpec] = {
                   help="Use trigger only when authorized to leave draft before checks run. CI is verified again after readiness."),
             Field("requireCi", "Require published CI evidence", "bool", False, advanced=True),
             Field("requiredCi", "Required CI check names, comma separated", "text", "", advanced=True),
-            Field("requiredChecks", "Required local check IDs, comma separated", "text", "", advanced=True),
             Field("ciRounds", "Follow-up runs for failing CI", "int", 2, advanced=True),
             Field("commentOnIssue", "Comment on the issue when ready", "bool", False, advanced=True),
             Field("contextFiles", "Context files", "multiline", "", advanced=True,
                   help="files or folders (one per line, relative to the repository or absolute) every agent is handed "
                   "in its starting pack, read once instead of by each agent; QA's report and the product review in "
                   "the tree are always included"),
-            Field("maxWidth", "Max parallel agents", "int", 10, advanced=True),
-            Field("maxRounds", "Max rounds", "int", 8, advanced=True),
             Field("mergeBranch", "Merge in branch", "text", "", advanced=True,
                   help="an integration run: this branch is merged into the repository's checked-out branch and the "
                   "team resolves its conflicts (the console's Resolve and merge sets it)"),
@@ -296,16 +288,13 @@ CATALOG: dict[str, WorkflowSpec] = {
     "product": WorkflowSpec(
         name="product",
         action="Shape a product",
-        blurb="A product team works out who the product is for and what the best one would be, sets a measurable bar, "
-              "sketches the experience and can review an existing product. Build receives the brief, acceptance "
-              "criteria, mocks, decisions and roadmap in product/.",
+        blurb="Describe a product to get a brief, measurable acceptance criteria and a build roadmap. "
+              "The team researches open questions, prototypes interfaces when needed and reviews the evidence. "
+              "Choose Review what was built to assess an existing product.",
         fields=(
             Field("description", "What it is", "multiline", "", help="as short as you like: \"a CRM\""),
-            Field("productV2", "Product v2 (preview)", "bool", False,
-                  help="Use focused research, shared evidence and independent review. Keep the classic workflow by leaving this off."),
             Field("review", "Review what was built", "bool", False,
-                  help="a product review of the code in this folder: every journey on the running product, its UX, UI "
-                       "and API against the product's hand-over, with findings a build can fix (docs/PRODUCT.md)"),
+                  help="Assess the existing product against its handoff or your request and rank findings for Build."),
             _template_field(),
             _theme_field(),
             Field("repoPath", "Folder", "text", "", help="a new folder for a new product (it is created), or an "

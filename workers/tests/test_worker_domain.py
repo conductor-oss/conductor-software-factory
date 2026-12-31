@@ -22,11 +22,11 @@ def test_a_worker_is_named_by_its_owner_else_by_its_machine(monkeypatch):
 def test_domains_are_on_unless_switched_off_for_the_service_setup(monkeypatch):
     assert wd.enabled() and not wd.drain_shared() and wd.local() == "test-worker"
     assert wd.task_to_domain("alpha") == {"*": "alpha"}
-    assert wd.start_body({"name": "swarm"}, "alpha") == {"name": "swarm", "taskToDomain": {"*": "alpha"}}
-    assert wd.start_body({"name": "swarm"}, "") == {"name": "swarm"}
+    assert wd.start_body({"name": "swarm"}, "alpha") == {"name": "swarm_coder", "taskToDomain": {"*": "alpha"}}
+    assert wd.start_body({"name": "swarm"}, "") == {"name": "swarm_coder"}
     monkeypatch.setenv("WORKER_DOMAINS", "off")
     assert not wd.enabled() and wd.local() == "" and wd.task_to_domain("alpha") is None
-    assert wd.start_body({"name": "swarm"}, "alpha") == {"name": "swarm"}
+    assert wd.start_body({"name": "swarm"}, "alpha") == {"name": "swarm_coder"}
 
 
 def test_each_task_is_polled_in_the_machines_domain_and_in_the_shared_queue_while_draining():

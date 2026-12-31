@@ -34,6 +34,11 @@ def real_tool(tool):
 '''
 
 
+def install_port(worktree: str) -> None:
+    """Make the same allocator available inside a project-only sandbox."""
+    install(worktree, ("csf-port",), Path(__file__).with_name("csf_port.py").read_text(encoding="utf-8"))
+
+
 def install(worktree: str, names: tuple[str, ...], text: str) -> list[str]:
     """Concurrent sessions must see a complete executable, even during a worker handover."""
     folder = Path(worktree, BIN_REL)

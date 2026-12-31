@@ -8,8 +8,18 @@ import { conductorClient } from "./conductor.js";
 // `npm run workflows:register`: registers every definition in workflows/ (tasks/*.json first, then the workflows),
 // overwriting version 1 in place.
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "workflows");
+// Git drops the directory when the last starter definition is removed.
+function definitions(folder: string): string[] {
+  try {
+    return readdirSync(folder).filter((f) => f.endsWith(".json"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
 const read = <T>(path: string) => JSON.parse(readFileSync(path, "utf8")) as T;
-const jsonIn = (folder: string) => readdirSync(folder).filter((f) => f.endsWith(".json")).map((f) => join(folder, f));
+const jsonIn = (folder: string) => definitions(folder).map((f) => join(folder, f));
 
 const config = loadConfig();
 const log = createLogger(config.logLevel);

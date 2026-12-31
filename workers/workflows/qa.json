@@ -1,7 +1,7 @@
 {
   "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "qa"]},
   "name": "qa",
-  "description": "Test existing code: a QA lead maps where it can break, a team of testers and challengers works charters on the shared board in rounds (functional against the specs, browser, visual, accessibility, chaos, performance), the harness re-runs every test on fresh copies of the code, and the run ends with a report on a qa/ branch and a retrospective. It never changes the code under test.",
+  "description": "Test existing code: a QA lead maps where it can break, testers work parallel charters on the shared board in rounds (functional against the specs, browser, visual, accessibility, chaos, performance), the lead reviews the recorded test evidence together, and the run ends with a report on a qa/ branch and a retrospective. It never changes the code under test.",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",
@@ -241,6 +241,9 @@
                         "stop": {
                           "type": "string"
                         },
+                        "health": {
+                          "type": "string"
+                        },
                         "ports": {
                           "type": "array",
                           "items": {
@@ -430,6 +433,15 @@
                           "type": "string"
                         }
                       },
+                      "requiredChecks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+                        },
+                        "minItems": 1,
+                        "uniqueItems": true
+                      },
                       "dependsOn": {
                         "type": "array",
                         "items": {
@@ -445,6 +457,7 @@
                       "risks",
                       "suites",
                       "techniques",
+                      "requiredChecks",
                       "dependsOn"
                     ]
                   }
@@ -569,6 +582,7 @@
         "waitMinutes": "${workflow.input.permissionWaitMinutes}",
         "ceilingUsd": "${workflow.input.ceilingUsd}",
         "maxRounds": "${workflow.input.maxRounds}",
+        "baselines": "${workflow.input.baselines}",
         "reusedPlan": "${setup.output.qaPlan}",
         "request": "${intake.output.description}",
         "planInputs": {
@@ -802,6 +816,7 @@
                   "modelPolicySource": "${workflow.input.modelPolicySource}",
                   "modelPolicySha256": "${workflow.input.modelPolicySha256}",
                   "templateKey": "qa_evaluate",
+                  "qaTestIds": "${measure.output.testIds}",
                   "learningsGiven": "${memory_read.output.evaluatorGiven}",
                   "promptContext": {
                     "request": "${intake.output.description}",
@@ -810,7 +825,7 @@
                     "round": "${rounds.output.iteration}",
                     "maxRounds": "${workflow.input.maxRounds}",
                     "measurement": "${measure.output.brief}",
-                    "reports": "${fold.output.reports}",
+                    "reports": "${measure.output.charterSummaries}",
                     "permissions": "${fold.output.permissions}",
                     "spec": "${prepare.output.specBrief}"
                   },
@@ -877,6 +892,10 @@
                   "report": "${decide.output.report}",
                   "assessment": "${decide.output.assessment}",
                   "spentUsd": "${decide.output.spentUsd}",
+                  "complete": "${decide.output.qa.complete}",
+                  "counts": "${decide.output.qa.counts}",
+                  "gaps": "${decide.output.qa.gaps}",
+                  "suitesNotRun": "${decide.output.qa.suitesNotRun}",
                   "delivered": "${decide.output.delivered}"
                 }
               }
@@ -913,6 +932,10 @@
             "report": "${report_only.output.report}",
             "assessment": "${report_only.output.assessment}",
             "spentUsd": "${report_only.output.spentUsd}",
+            "complete": "${report_only.output.qa.complete}",
+            "counts": "${report_only.output.qa.counts}",
+            "gaps": "${report_only.output.qa.gaps}",
+            "suitesNotRun": "${report_only.output.qa.suitesNotRun}",
             "delivered": "${report_only.output.delivered}"
           }
         }
@@ -969,7 +992,10 @@
     "skills": "${setup.output.skills}",
     "target": "${workflow.input.targetUrl}",
     "suites": "${prepare.output.suites}",
-    "suitesNotRun": "${prepare.output.notRun}",
+    "complete": "${workflow.variables.complete}",
+    "counts": "${workflow.variables.counts}",
+    "gaps": "${workflow.variables.gaps}",
+    "suitesNotRun": "${workflow.variables.suitesNotRun}",
     "delivered": "${workflow.variables.delivered}"
   }
 }

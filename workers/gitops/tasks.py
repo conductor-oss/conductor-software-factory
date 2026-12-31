@@ -13,7 +13,7 @@ import tempfile
 
 from conductor.client.worker.worker_task import worker_task
 
-from common import gate_decision, git, github, pr_description, pr_review
+from common import execution, gate_decision, git, github, pr_description, pr_review
 from common.results import fail, ok
 
 
@@ -98,6 +98,10 @@ def git_clone(task):
 
 @worker_task(task_definition_name="git_push")
 def git_push(task):
+    return execution.publish(task, "git_push", _git_push)
+
+
+def _git_push(task):
     """Push a branch to a remote. Input: repoPath, branch?, destinationBranch?,
     remote?/remoteUrl?, setUpstream?, forceWithLease?. Never a bare --force."""
     i = task.input_data or {}
@@ -213,18 +217,53 @@ def pr_submit_review(task):
         )
         summary = structured.get("summary") or ("Changes requested." if event == "REQUEST_CHANGES" else "LGTM")
         event, note = pr_review.review_event(event, i.get("prState"))
-        out = github.submit_review(
-            repo_ref, _int(i["number"]), summary=summary, event=event, comments=structured.get("comments") or [])
-        out = {**out, "note": note}
-        line = (f"[pr_submit_review] #{i.get('number')} event={out['event']} inline={out['inlineCount']} "
-                f"(posted inline={out['inline']}) {note}")
-        return ok(task, out, [line.rstrip()])
-    except Exception as e:  # noqa: BLE001
-        return fail(task, "pr_submit_review", e)
+        number = _int(i["number"])
+        head = i.get("expectedHead")
+        if not head:
+            # In-flight version 1 workflows predate the explicit head input.
+            from common.conductor_config import api
+            wf = api("GET", "/workflow/" + task.workflow_instance_id)
+            co = [t for t in wf["tasks"] if t["taskType"] == "pr_checkout" and t["status"] == "COMPLETED"
+                  and t["inputData"].get("repo") == repo_ref and _int(t["inputData"]["number"]) == number]
+            head = co[0]["outputData"].get("head") if len(co) == 1 else None
+        if not head:
+            return execution.held(task, "Missing reviewed commit. Refresh the review before posting.")
+        destination = [github.repo_slug(repo_ref), number]
+        payload = execution.digest(head, event, structured)
+        with execution.record(task.workflow_instance_id, ["review", destination]) as claim:
+            if claim.setdefault("payload", payload) != payload:
+                return execution.held(task, "An earlier submission has a different head or verdict.")
+            if "output" in claim:
+                return ok(task, claim["output"])
+            sent = "marker" in claim
+            if not sent:
+                if github.pr_view(repo_ref, number)["headSha"] != head:
+                    return execution.held(task, "PR changed before submission. Refresh the review.")
+                import uuid
+                claim["marker"] = "<!-- csf-review-" + uuid.uuid4().hex + " -->"
+            marker = claim["marker"]
+        if sent:
+            out = github.find_review(repo_ref, number, marker, head, event)
+            if not out:
+                return execution.held(task, "Awaiting the original review receipt.", action="reconcileOnly")
+        else:
+            out = github.submit_review(repo_ref, number, summary=summary, event=event, head=head,
+                                       marker=marker, comments=structured.get("comments") or [])
+        out = {**out, "note": note, "reviewedHead": head}
+        with execution.record(task.workflow_instance_id, ["review", destination]) as claim:
+            claim["output"] = out
+        return ok(task, out, [f"Review #{number} {event} on {head[:12]}"])
+    except Exception as e:
+        return execution.held(task, f"Review submission requires reconciliation. {str(e)[:300]}",
+                              action="reconcileOnly")
 
 
 @worker_task(task_definition_name="pr_create")
 def pr_create(task):
+    return execution.publish(task, "pr_create", _pr_create)
+
+
+def _pr_create(task):
     """Open a PR from the change branch. Input: repoPath, title, body?, base?, head?,
     draft?, fill?. Returns number + url."""
     i = task.input_data or {}

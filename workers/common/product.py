@@ -1,16 +1,7 @@
-"""Product: a swarm that decides what should be built, and why (docs/PRODUCT.md).
+"""Product contracts, review results, round decisions and documents.
 
-Build (`swarm`) makes what it is asked and QA (`qa`) tests what was built. Product decides what is worth building.
-From a request as thin as "build a CRM" it works out, by itself, who the product is for, what the best one of its kind
-would be, the bar it must meet, and the experience (screen mocks for a UI, an API sketch for a backend); when a product
-already exists it uses it as its users would and critiques it. It builds nothing and tests nothing: its output is the
-`product/` folder (markdown and mocks) and a roadmap of build requests. Combining product, build and QA in one loop is
-the job of a separate workflow, not this one.
-
-This module is the pure part: the schemas its agents answer in, how a lead's charter becomes a swarm item, the rules
-that end a run and share out its budget, and the documents it writes. The tasks are thin wrappers in
-`swarm/product.py`; the shared swarm tasks treat an item with ``flow: "product"`` as a report (never reworked, never
-smoke-checked), like a QA charter.
+The product workflow assigns work through the shared swarm graph. common.product_v2
+builds the model requests for each assignment and tracks the evidence for the handoff.
 """
 from __future__ import annotations
 
@@ -33,16 +24,6 @@ ROADMAP_JSON = f"{ROOT}/roadmap.json"
 DECISIONS = f"{ROOT}/decisions.md"
 REPORT_MD = f"{ROOT}/README.md"
 UX = f"{ROOT}/ux"
-SEED = f"{ROOT}/ux/data"
-# The design language: the run's UX theme in `.ux-theme/` (common/ux_themes.py). Material 3 when nothing else was chosen
-# (the operator's rule, 2026-11-25); a theme chosen when the project started, or the app template's, comes first.
-DEFAULT_DESIGN = ("THE DESIGN LANGUAGE is the run's UX theme, in `.ux-theme/` (Material 3 unless the person or the app's "
-                  "template chose another): read `.ux-theme/GUIDE.md` first. `{ux}/tokens.css` starts as a copy of "
-                  "`.ux-theme/web/tokens.css` (the same names and values, light and dark), with any token the product "
-                  "adds named for its role; the mocks are drawn with `.ux-theme/web/components.css` (its components, "
-                  "their hover, pressed, focus, empty, loading and error states) and its type scale and spacing. Each screen starts "
-                  "from the closest page blueprint in `.ux-theme/pages/` and is composed from the sections and patterns "
-                  "`.ux-theme/LIBRARY.md` lists (a website from its sections and tones, an app from its patterns).")
 # Where a design lens's scratch HTML goes (ignored, never handed over), and what is not a mock (move_html_mocks).
 MOCK_SOURCES = ".cc-cache/mock-sources"
 SCREENS = "product/ux/screens"  # each screen as HTML of theme components (its contract) and the PNG the harness renders
@@ -54,33 +35,8 @@ KIND_PREFIX = "product-"
 
 LENSES = ("research", "market", "analyst", "design", "persona", "usability", "technical", "functional", "ui-review",
           "api-review", "narrative", "coherence", "design-code", "rendering", "benchmark", "vision")
-# The lenses that think rather than walk or inventory: who it is for, the landscape, first principles, the bar, the
-# experience, and in a review the judgement of its story. They run on the top rung with a real budget (swarm_item_prep): on the cheapest rung with a $1 cap,
-# product run R012's research took three minutes a lens and its hand-over restated what the product already had.
-DEEP_LENSES = ("research", "market", "vision", "benchmark", "analyst", "design", "narrative")
 # What every product review scores, the same each time, so the next review shows whether the product got better.
 DIMENSIONS = ("narrative", "coherence", "craft", "implementation", "resilience", "speed", "accessibility", "function")
-
-PRINCIPLES = """THE PRODUCT PRINCIPLES (every decision is checked against them):
-1. First principles: start from the job the user hires the product to do, not from competitors' feature lists. Ask
-   what is fundamentally hard about that job, what has changed that makes a better answer possible now, and what the
-   best product of its kind would be if it were built from scratch today: for a product that exists too, never only
-   what to add to what is there.
-2. Optimize for delivery: every step of the roadmap ships something that works end to end.
-3. 0 to 1: the smallest product someone would really use, made excellent, before breadth.
-4. Usability: the core tasks are fast, obvious and forgiving, judged by doing them, never by reading code.
-5. Evidence over opinion: every claim cites what the team saw (a screenshot, a time, a failed call, a source).
-6. Use it like a real user, with real-looking data (hundreds of records, months of history), never an empty demo.
-7. The bar is measurable: journeys with thresholds a program can check.
-8. Depth before breadth: five things done very well before ten done adequately.
-9. Say no by default: a feature is out unless it serves the core job measurably better.
-10. Value against cost: what it adds against what it costs to build and keep; stop when it is not worth it.
-11. Never build on a broken floor: what is broken in the core is fixed first, as its own track of the roadmap; floor
-   fixes never stand in for the product's direction.
-12. Data is sacred: nothing a user entered is ever lost; imports, exports and undo where they matter.
-13. Works out of the box: one command to start, sensible defaults, no setup.
-14. Opinionated: make the choice for the user instead of adding a setting.
-15. Learn every round: what paid off and what did not goes into the decision log and the retrospective."""
 
 _STRINGS = {"type": "array", "items": {"type": "string"}}
 _CHARTER = {"type": "object", "properties": {
@@ -243,115 +199,6 @@ def charters(answer: dict, *, origin: str) -> list[dict]:
     return out
 
 
-LENS_GUIDE = {
-    "research": ("RESEARCH. Work out, from first principles and from the web (cite every source), who this product is "
-                 "for, the jobs they hire it to do, how they do those jobs today (the tools, the workarounds, the "
-                 "cost in time and errors), what the best products of this kind get right and wrong, and what would "
-                 "make ours the best one for its users. Segment the users: who feels the pain most, who pays, who "
-                 "decides. Ground it in their own words (forums, issues, reviews, talks), not in guesses."),
-    "market": ("THE COMPETITIVE LANDSCAPE. On the web (cite every source), map every serious alternative a user has: "
-               "the incumbents, the open-source projects, the new entrants, the adjacent tools people bend to the job "
-               "and doing it by hand. For each: who it is for, how it positions itself, its pricing and model, what it "
-               "does best and worst, and what its users praise, complain about and switch for, in their own words "
-               "(reviews, forums, issue trackers, migration posts, with links). Then: a positioning map (the two axes "
-               "that matter most to the users, every alternative placed on them), the switching costs, and the white "
-               "space no one serves well. Write `landscape.md` in your folder. Read widely: twenty or more sources, the "
-               "vendors' own docs, changelogs and pricing pages beside the users' voice. When a vendor's site refuses "
-               "to be fetched, use search results, its public GitHub, mirrors of its docs, talks, videos and analyst "
-               "write-ups; mark a fact unverified only when none of those has it."),
-    "vision": ("FIRST PRINCIPLES AND 0 TO 1. Derive the product from the job, not from what exists (ours or theirs). "
-               "Write `vision.md` in your folder: the job in one sentence and why people hire a product for it; what "
-               "is fundamentally hard about it (the constraints of the domain: time, data, scale, trust, cost, people); "
-               "what has changed recently (technology, platforms, expectations) that makes a better answer possible; "
-               "where the incumbents are stuck by their architecture, their business model or their users' habits; "
-               "THE BET: what the best product of its kind would be if it were built from scratch today, the one or "
-               "two things it would do that nobody does, the experience a user would tell a colleague about, and why "
-               "we can win there; what it would refuse to build; and the riskiest assumption under the bet with the "
-               "cheapest way to test it. Use the web for evidence (cite it). Each part of the bet is a `proposal` "
-               "finding with its evidence and reasoning."),
-    "analyst": ("THE BAR. Write the journeys that decide whether this product is good: each a persona doing a real job, "
-                "its steps, and a measurable threshold (time, steps, errors) a program can check. Write realistic sample "
-                f"data for the mocks in `{SEED}/` (a believable company: hundreds of records, months of history)."),
-    "design": ("THE EXPERIENCE SKETCH. For a product with a UI: every key screen and state of each journey as ONE HTML "
-               f"file in `{SCREENS}/`, named in journey order (`01-inbox.html`, `02-assign.html`, a phone-width one ending "
-               "`-mobile`), with the sample data from `product/ux/data/` in it. Each screen is made ONLY of the UX "
-               "theme's components: every class is a `ui-` class of `.ux-theme/web/components.css` (as the app "
-               "template's components render them); it loads only `../tokens.css` and "
-               "`../../../.ux-theme/web/components.css`; no `<style>`, no `style=`, no script. Mark a value that changes "
-               "with time or user `data-dynamic`, and name the journeys a screen belongs to on its root: "
-               "`<html data-journey=\"J1 J2\">`, with the bar's own journey ids (every journey of the bar has at least one screen). The harness renders each screen to its PNG and records its contract: "
-               "the build is checked against that contract by code, component by component. And the design's tokens "
-               f"as `:root` CSS custom properties in `{UX}/tokens.css`. " + DEFAULT_DESIGN.format(ux=UX)
-               + " For an API, SDK or CLI: the surface as an "
-               f"OpenAPI sketch or command reference in `{UX}/`, short examples of each journey, and a README-first "
-               "quick start. Sketch only what changes when a sketch already exists."),
-    "persona": ("A PERSONA USER. Become the persona your charter names and do their real jobs: with the product itself "
-                "when one exists (start it yourself, use it in the browser, through its API or its commands), or with the "
-                f"mocks before anything is built (the PNG screens in `{UX}/screens/`, in journey order)."
-                " Time each journey, count its steps, screenshot where you hesitated or "
-                "failed. Report friction with that evidence."),
-    "usability": ("A USABILITY CRITIC. Walk every journey (the product, or the mocks) looking for what slows a user "
-                  "down or confuses them: extra steps, unclear names, missing empty, error and loading states, keyboard "
-                  "and accessibility, mobile width. Each finding with a screenshot and the step it is at."),
-    "functional": ("FUNCTIONAL REVIEW. Start the product the way its README says, load the sample data, and do every "
-                   f"journey of `{BAR}` (and every feature the build claims) on the real product: for each, pass, fail or "
-                   "partial against its threshold, with the evidence (the steps you took, what it answered, a screenshot, "
-                   "the time it took). A small script that drives the product (its API, its CLI, a browser) to check a "
-                   "journey is evidence: keep it in your folder. Report a failure with what you expected and what you got."),
-    "ui-review": ("UI REVIEW. Compare every screen of the built product with its mock (the PNGs under "
-                  f"`{UX}/`) and with the UX theme in `.ux-theme/`: layout, hierarchy, type, spacing, colour, the "
-                  "components and their hover, focus, empty, loading and error states, light and dark, mobile width. "
-                  "Each difference with a screenshot of the product beside the mock, and what it should be."),
-    "api-review": ("API REVIEW. Review the product's API (or CLI or SDK) as the developer who integrates with it: the "
-                   "contract its docs and code promise, request and response shapes, status codes and errors, validation, "
-                   "idempotency, pagination, naming, and the first call a newcomer makes from the README. Call it for "
-                   "real; each finding with the request, its answer and what it should have been."),
-    "narrative": ("FIRST LOOK AND NARRATIVE. You meet the product as a newcomer does: your starting pack leaves out its "
-                  "brief, bar, mocks and README on purpose. Start it (its build files say how), open it in the shared "
-                  "browser and, BEFORE you read anything about what it was meant to be, write `first-look.md` in your "
-                  "folder: after 10 seconds, what you think it is for and who for; after 5 minutes of using it, what you "
-                  "did and where you were lost. Only then read `product/brief.md` and the README, and judge: does the "
-                  "first screen make the core job obvious; does each screen lead to the next with one clear next action, "
-                  "or do screens exist because the data model has them; does it keep what its README, its landing page "
-                  "and its empty states promise; does it have a point of view (sensible defaults, one main path) or is "
-                  "it an admin panel in a theme; do its empty states, first run and moments of success teach the "
-                  "product. Each finding with the screenshot and the step it is at."),
-    "coherence": ("DESIGN COHERENCE across the whole product, not screen by screen. Inventory every button, chip, dialog, "
-                  "table, form field, toast, menu and page header on every screen (`inventory.md` in your folder, each "
-                  "variant with a screenshot and the screens it is on): the same job with two looks is a finding. Then: "
-                  "one primary action per screen; one type scale, spacing rhythm and density everywhere, phone width "
-                  "included; the same task done the same way everywhere (create, edit, delete with undo, confirm, "
-                  "filter, sort, paging); colour by meaning only (red is danger or error, never a neutral count); one "
-                  "name for each thing across the screens, docs, API and messages, one tone, sentence case, error "
-                  "messages that say what to do."),
-    "design-code": ("THE DESIGN AS IMPLEMENTED. Read the product's styles and components beside the running product: "
-                    "colours, sizes and fonts hard-coded instead of the tokens (`product/ux/tokens.css`, "
-                    "`.ux-theme/web/tokens.css`); legacy or page-level rules that beat the theme's components (find the "
-                    "computed style in the browser and the rule that won: specificity, `!important`, rule order); classes "
-                    "the markup uses that no rule styles, and rules nothing uses; one Button and one Dialog component, or "
-                    "copies per page; real semantics (a `<button>`, not a clickable `div`; labels, landmarks, heading "
-                    "order: an axe pass does not prove them); dark mode through the tokens, the light and dark sets "
-                    "alike. Each finding with its file:line and the screenshot where it shows."),
-    "rendering": ("HOW IT RENDERS AND FEELS under real conditions, not in one clean screenshot. In the shared browser: a "
-                  "cold load on a throttled network (CDP `Network.emulateNetworkConditions`, slow 3G): fonts swapping, "
-                  "unstyled flashes, layout shift (measure it), skeletons, spinners or a blank screen; interaction feel: "
-                  "the time from a click to visible feedback (over 100 ms is a finding), transitions, frozen screens "
-                  "against optimistic updates; stress: 200% zoom, very long names and titles, 0, 1 and thousands of "
-                  "rows, tablet width, a high-DPI screen (deviceScaleFactor 2); failure: the server down, a request "
-                  "failing, stale data, two tabs editing one record: is each shown, and can the user recover (a retry)? "
-                  "Each finding with a number and a screenshot."),
-    "benchmark": ("BENCHMARK against the best of its kind. Take the two or three best products of this kind (the brief "
-                  "and research name them; else the web) and find, from public sources only (their docs, demo pages, "
-                  "published screenshots and videos; never sign up or log in), how each does the bar's core journeys. "
-                  "Set them beside ours: steps per journey, what each shows first, how they name things, what they get "
-                  "right that we do not, and the reverse. Save the images you cite in your folder, with their source "
-                  "URLs."),
-    "technical": ("TECHNICAL REALITY. For a product that exists: what will hurt its users soon (speed at realistic sizes, "
-                  "data safety, setup, security basics), each with a number or a file:line. Before anything exists: what "
-                  "the experience demands of the system (data model, durability, offline, scale) and what it costs."),
-}
-
-
 # A product review (the product workflow's ``review`` input): the product team judges what was built against its own
 # hand-over, the way a QA team tests it, but for the product: does each journey work, does it feel and look as
 # designed, is the API what a developer would want. Its feedback is `product/review.md` and a fix request for a build.
@@ -398,13 +245,6 @@ REVIEW_GUIDE = (
     "most impact on users first (a cosmetic flaw on the main path outranks a defect on a screen few reach), each with "
     "its area, severity, impact, what was expected, what happened, the evidence, the fix and its redline. One round is "
     "usually enough: stop when the review is complete.")
-# The lenses that look at screens draw what each major finding should become: the fix step gets a target, not a
-# description.
-REDLINE = ("A REDLINE for each major finding you report on a screen: one PNG, `redline-<finding id>.png` in your folder: "
-           "the screen as it is (your screenshot) beside the same screen as it should be, drawn with the theme's "
-           "components (`.ux-theme/web/components.css`; scratch HTML under `" + MOCK_SOURCES + "/`, shot through the "
-           "shared browser), the change marked. Name it in the finding's evidence.")
-REDLINE_LENSES = ("ui-review", "coherence", "design-code", "narrative", "usability")
 _ORDER = {"blocker": 0, "major": 1, "minor": 2}
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 
@@ -532,8 +372,6 @@ def fix_request(review: dict, run: str) -> str:
     return "\n".join(lines)
 
 
-REVIEW_LENSES = ("functional", "ui-review", "api-review", "narrative", "coherence", "design-code", "rendering",
-                 "benchmark")
 # In a review, a lens that makes something becomes the lens that judges it: product review R042's lead chartered its
 # UI review as `design` (whose guide draws mocks) and its API review as `technical`.
 _REVIEW_OF = {"design": "ui-review", "technical": "api-review", "market": "benchmark"}
@@ -545,41 +383,15 @@ def as_review(item: dict) -> dict:
     return {**item, "lens": lens, "kind": KIND_PREFIX + lens} if lens else item
 
 
-DEPTH = ("GO DEEP: this lens is the product's thinking, and depth is the job. Take the time the question needs "
-         "(typically 15 to 30 minutes), read widely, follow the evidence past the first page of results, and reason "
-         "from it to a point of view of your own. A summary of what the tree or the first search already says is not "
-         "a finding.")
-
-
-def item_guide(charter: dict) -> str:
-    lens = str(charter.get("lens") or "research")
-    hands = ("You review; you never change the product's own code. Exercising the product is your work: a script that "
-             "drives it to check a journey is evidence and lives in your folder, not in the product's test suite."
-             if lens in REVIEW_LENSES else
-             "You build nothing and test nothing: you never change the product's own code, and you write no test suite.")
-    guide = LENS_GUIDE.get(lens, "") + (" " + REDLINE if lens in REDLINE_LENSES else "") + (" " + DEPTH if lens in DEEP_LENSES else "")
-    return (f"YOUR CHARTER `{charter.get('id')}`: lens {lens}. {guide}\n\nYour notes and evidence go "
-            f"in `{RESEARCH}/{charter.get('id')}/`; the shared product documents ({BRIEF}, {UX}/) only where your lens "
-            f"writes them. {hands} Everything you write goes under `{ROOT}/`.\n\n{PRINCIPLES}")
-
-
-def challenge_focus(charter: dict) -> str:
-    return (f"THIS IS A PRODUCT CHARTER (lens {charter.get('lens')}) and you are its skeptic. For every finding decide "
-            "keep or drop: is it real (does the evidence show it?), does it serve the core job, is it worth its cost, "
-            "does the product already do it? Drop anything without evidence. A finding you keep goes to the lead. "
-            "Judge the evidence and the reasoning, never the ambition: a bold bet the evidence supports is kept, "
-            "however large; a timid one that merely restates what exists is the weaker finding. Attack a report that "
-            "only inventories what the product already has, or that reads too little (a landscape of a few sources, "
-            "a vendor marked unknown without trying its other public sources)."
-            f"\n\n{PRINCIPLES}")
-
-
 def prep(charter: dict, *, review_top: int) -> dict:
-    """What ``swarm_item_prep`` changes for a product charter: the lens's and the skeptic's prompts and schemas, web
-    search on, no narrowed write area (only `product/` is ever committed), the skeptic on the review ladder's rung (common/rung_policy.py)."""
+    """Supply the shared item workflow with its task keys and schemas.
+
+    The Product worker builds both prompts from the typed assignment and its evidence.
+    Only the assignment brief is needed in the shared item context.
+    """
     return {"templateKey": "product_work", "reviewTemplateKey": "product_challenge", "workSchema": FINDING_SCHEMA,
             "reviewSchema": CHALLENGE_SCHEMA, "writeRoots": [], "web": True,
-            "itemGuide": item_guide(charter), "reviewFocus": challenge_focus(charter)}
+            "itemGuide": charter.get("brief", ""), "reviewFocus": charter.get("brief", "")}
 
 
 def release_problem(result: dict) -> str:

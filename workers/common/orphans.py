@@ -125,6 +125,8 @@ def _log_sweep_failure(operation: str, exc: Exception) -> None:
 
 def reclaim(task_names: Iterable[str], *, identity: str, before_ms: int) -> list[str]:
     """Requeue every task left behind. One workflow that cannot be read never stops the rest."""
+    from . import launch_guard
+    launch_guard.sweep()
     names, reclaimed, session = list(task_names), [], _session()
     for workflow_id in _running_workflow_ids(session):
         operation = f"check workflow {workflow_id} for tasks left behind"

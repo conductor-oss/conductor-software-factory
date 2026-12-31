@@ -29,8 +29,11 @@ def definition():
          "inputParameters": data},
         {"name": "swarm_item_release", "type": "SIMPLE", "taskReferenceName": "release",
          "inputParameters": {**data, "reviewing": "${reviewing.output.review}", "review": "${workflow.input.review}"}},
-        *(steps[k] for k in ("fold", "measure", "lead_review", "review_edits", "decide", "permissions", "gate_switch")),
+        top["initial_fold"], top["measure"],
+        *(steps[k] for k in ("fold", "lead_review", "review_edits", "decide", "permissions", "gate_switch")),
         top["finish"]]
+    for name in ("repair", "repairEvidence"):
+        steps["fold"]["inputParameters"].pop(name)
     graph = json.loads(json.dumps(graph).replace("setup.output.", "workflow.input.")
                        .replace("intake.output.", "workflow.input.").replace("formal.output.", "workflow.input.")
                        .replace("authoring.output.obligations", "workflow.input.obligations")

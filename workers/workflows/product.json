@@ -1,7 +1,13 @@
 {
-  "metadata": {"a2a.enabled": true, "a2a.tags": ["software-factory", "product"]},
+  "metadata": {
+    "a2a.enabled": true,
+    "a2a.tags": [
+      "software-factory",
+      "product"
+    ]
+  },
   "name": "product",
-  "description": "Product: a team that decides what the best product for a request would be. Lenses research the users and the market (on the web), set a measurable bar, sketch the experience (screen mocks or an API sketch) and, when a product exists, use it as its users would; a skeptic attacks every finding and a lead decides, in rounds. It builds nothing and tests nothing: its output is the product/ folder (brief, bar, mocks, roadmap, decisions) on a product/ branch, handed to whoever builds it.",
+  "description": "Plan a product or review an existing one. Run independent research, design and technical assignments in parallel, review their evidence and commit the handoff under product/.",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",
@@ -25,7 +31,6 @@
     "mobilePlatform",
     "template",
     "theme",
-    "productV2",
     "review",
     "continueFrom",
     "restoreHarnessFrom"
@@ -50,7 +55,6 @@
     "mobilePlatform": "",
     "template": "",
     "theme": "",
-    "productV2": false,
     "review": false,
     "continueFrom": "",
     "restoreHarnessFrom": ""
@@ -132,7 +136,6 @@
       "taskReferenceName": "plan",
       "type": "SIMPLE",
       "inputParameters": {
-        "productV2": "${workflow.input.productV2}",
         "worktreePath": "${setup.output.workdir}",
         "modelRole": "plan",
         "modelTier": 99,
@@ -259,7 +262,6 @@
       "taskReferenceName": "prepare",
       "type": "SIMPLE",
       "inputParameters": {
-        "productV2": "${workflow.input.productV2}",
         "workdir": "${setup.output.workdir}",
         "runId": "${workflow.workflowId}",
         "request": "${intake.output.description}",
@@ -316,27 +318,20 @@
             "ceilingUsd": "${workflow.input.ceilingUsd}",
             "repoPath": "${intake.output.repoPath}",
             "specBrief": "",
-            "target": "${intake.output.target}"
+            "target": "${intake.output.target}",
+            "flow": "product",
+            "inlineWorkflow": true
           }
         },
         {
-          "name": "work",
+          "name": "product_round_graph",
           "taskReferenceName": "work",
-          "type": "FORK_JOIN_DYNAMIC",
-          "optional": true,
-          "inputParameters": {
-            "dynamicTasks": "${dispatch.output.dynamicTasks}",
-            "dynamicTasksInput": "${dispatch.output.dynamicTasksInput}"
-          },
-          "dynamicForkTasksParam": "dynamicTasks",
-          "dynamicForkTasksInputParamName": "dynamicTasksInput"
-        },
-        {
-          "name": "work_join",
-          "taskReferenceName": "work_join",
-          "type": "JOIN",
-          "joinMode": "SYNC",
-          "optional": true
+          "type": "SUB_WORKFLOW",
+          "inputParameters": {},
+          "subWorkflowParam": {
+            "name": "product_round_graph",
+            "workflowDefinition": "${dispatch.output.workflowDefinition}"
+          }
         },
         {
           "name": "swarm_round",
@@ -356,7 +351,6 @@
           "taskReferenceName": "evaluate",
           "type": "SIMPLE",
           "inputParameters": {
-            "productV2": "${workflow.input.productV2}",
             "worktreePath": "${setup.output.workdir}",
             "modelRole": "plan",
             "sharedTree": true,
@@ -408,7 +402,6 @@
           "taskReferenceName": "decide",
           "type": "SIMPLE",
           "inputParameters": {
-            "productV2": "${workflow.input.productV2}",
             "evaluation": "${evaluate.output}",
             "workdir": "${setup.output.workdir}",
             "runId": "${workflow.workflowId}",
@@ -493,7 +486,7 @@
     }
   ],
   "outputParameters": {
-    "productV2": "${workflow.input.productV2}",
+    "productV2": true,
     "mode": "${prepare.output.mode}",
     "verdict": "${workflow.variables.verdict}",
     "report": "${workflow.variables.report}",

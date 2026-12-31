@@ -8,10 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
-if launch_running api; then
-  echo "READY api http://127.0.0.1:${HTTP_PORT:-18201}/readyz (already running; gRPC on 127.0.0.1:${GRPC_PORT:-18200}; ./stop.sh stops it)"
-  exit 0
-fi
+if launch_reuse api; then exit 0; fi
 command -v go >/dev/null 2>&1 || { echo "Go 1.25 or later is needed to build the service (https://go.dev/dl)" >&2; exit 1; }
 launch_port GRPC_PORT 18200
 launch_port HTTP_PORT 18201

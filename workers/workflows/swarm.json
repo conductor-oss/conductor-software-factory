@@ -1,16 +1,12 @@
 {
   "metadata": {
-    "a2a.enabled": true,
-    "a2a.tags": [
-      "software-factory",
-      "build"
-    ]
+    "a2a.enabled": false
   },
   "name": "swarm",
   "version": 1,
   "schemaVersion": 2,
   "ownerEmail": "factory@example.org",
-  "description": "The architect defines the plan and checks. Agents implement and review each item. The harness measures the combined tree, routes gaps to the architect, probes unresolved risks and verifies delivery.",
+  "description": "Assemble and verify once. Repair rounds validate only missing or invalidated evidence. Probe unresolved risks before delivery.",
   "inputParameters": [
     "descriptionImages",
     "repoPath",
@@ -672,6 +668,95 @@
       ]
     },
     {
+      "name": "swarm_dispatch",
+      "taskReferenceName": "initial_dispatch",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "items": "${workflow.variables.items}",
+        "round": 1,
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "maxWidth": "${workflow.input.maxWidth}",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "skills": "${setup.output.skills}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "repoPath": "${intake.output.repoPath}",
+        "specBrief": "${formal.output.brief}",
+        "target": "${intake.output.target}"
+      }
+    },
+    {
+      "name": "work",
+      "taskReferenceName": "initial_work",
+      "type": "FORK_JOIN_DYNAMIC",
+      "optional": true,
+      "inputParameters": {
+        "dynamicTasks": "${initial_dispatch.output.dynamicTasks}",
+        "dynamicTasksInput": "${initial_dispatch.output.dynamicTasksInput}"
+      },
+      "dynamicForkTasksParam": "dynamicTasks",
+      "dynamicForkTasksInputParamName": "dynamicTasksInput"
+    },
+    {
+      "name": "work_join",
+      "taskReferenceName": "initial_join",
+      "type": "JOIN",
+      "joinMode": "SYNC",
+      "optional": true
+    },
+    {
+      "name": "swarm_round",
+      "taskReferenceName": "initial_fold",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "skills": "${setup.output.skills}",
+        "runId": "${workflow.workflowId}",
+        "round": 1,
+        "repoPath": "${intake.output.repoPath}",
+        "modelResolution": "${model_policy.output}",
+        "workdir": "${setup.output.workdir}",
+        "resumeNote": "${setup.output.resumeNote}"
+      }
+    },
+    {
+      "name": "measure",
+      "taskReferenceName": "measure",
+      "type": "SUB_WORKFLOW",
+      "subWorkflowParam": {
+        "name": "measure"
+      },
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "label": "assembled build",
+        "specKind": "${formal.output.kind}",
+        "previous": "${baseline.output}",
+        "mergeBranch": "${workflow.input.mergeBranch}",
+        "stage": "measure",
+        "run": "${workflow.workflowId}",
+        "round": 1,
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "reviewContext": {
+          "run": "${workflow.workflowId}",
+          "round": 1,
+          "skills": "${setup.output.skills}",
+          "planned": "${authoring.output.obligations}",
+          "required": "${intake.output.contract.requiredChecks}"
+        }
+      }
+    },
+    {
       "name": "rounds",
       "taskReferenceName": "rounds",
       "type": "DO_WHILE",
@@ -684,92 +769,189 @@
       },
       "loopOver": [
         {
-          "name": "swarm_dispatch",
-          "taskReferenceName": "dispatch",
-          "type": "SIMPLE",
+          "name": "repair_work",
+          "taskReferenceName": "repair_work",
+          "type": "SWITCH",
+          "evaluatorType": "graaljs",
+          "expression": "Number($.round) > 1 ? 'repair' : 'initial'",
           "inputParameters": {
-            "items": "${workflow.variables.items}",
-            "round": "${rounds.output.iteration}",
-            "workdir": "${setup.output.workdir}",
-            "branch": "${setup.output.branch}",
-            "description": "${intake.output.description}",
-            "runId": "${workflow.workflowId}",
-            "maxWidth": "${workflow.input.maxWidth}",
-            "modelProfile": "${workflow.input.modelProfile}",
-            "modelPolicy": "${workflow.input.modelPolicy}",
-            "modelPolicySource": "${workflow.input.modelPolicySource}",
-            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
-            "modelsConfig": "${workflow.input.modelsConfig}",
-            "modelOverrides": "${workflow.input.modelOverrides}",
-            "skills": "${setup.output.skills}",
-            "ceilingUsd": "${workflow.input.ceilingUsd}",
-            "repoPath": "${intake.output.repoPath}",
-            "specBrief": "${formal.output.brief}",
-            "target": "${intake.output.target}"
-          }
-        },
-        {
-          "name": "work",
-          "taskReferenceName": "work",
-          "type": "FORK_JOIN_DYNAMIC",
-          "optional": true,
-          "inputParameters": {
-            "dynamicTasks": "${dispatch.output.dynamicTasks}",
-            "dynamicTasksInput": "${dispatch.output.dynamicTasksInput}"
+            "round": "${rounds.output.iteration}"
           },
-          "dynamicForkTasksParam": "dynamicTasks",
-          "dynamicForkTasksInputParamName": "dynamicTasksInput"
-        },
-        {
-          "name": "work_join",
-          "taskReferenceName": "work_join",
-          "type": "JOIN",
-          "joinMode": "SYNC",
-          "optional": true
+          "decisionCases": {
+            "repair": [
+              {
+                "name": "swarm_dispatch",
+                "taskReferenceName": "dispatch",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "items": "${workflow.variables.items}",
+                  "round": "${rounds.output.iteration}",
+                  "workdir": "${setup.output.workdir}",
+                  "branch": "${setup.output.branch}",
+                  "description": "${intake.output.description}",
+                  "runId": "${workflow.workflowId}",
+                  "maxWidth": "${workflow.input.maxWidth}",
+                  "modelProfile": "${workflow.input.modelProfile}",
+                  "modelPolicy": "${workflow.input.modelPolicy}",
+                  "modelPolicySource": "${workflow.input.modelPolicySource}",
+                  "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+                  "modelsConfig": "${workflow.input.modelsConfig}",
+                  "modelOverrides": "${workflow.input.modelOverrides}",
+                  "skills": "${setup.output.skills}",
+                  "ceilingUsd": "${workflow.input.ceilingUsd}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "specBrief": "${formal.output.brief}",
+                  "target": "${intake.output.target}"
+                }
+              },
+              {
+                "name": "work",
+                "taskReferenceName": "work",
+                "type": "FORK_JOIN_DYNAMIC",
+                "optional": true,
+                "inputParameters": {
+                  "dynamicTasks": "${dispatch.output.dynamicTasks}",
+                  "dynamicTasksInput": "${dispatch.output.dynamicTasksInput}"
+                },
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput"
+              },
+              {
+                "name": "work_join",
+                "taskReferenceName": "work_join",
+                "type": "JOIN",
+                "joinMode": "SYNC",
+                "optional": true
+              },
+              {
+                "name": "swarm_round",
+                "taskReferenceName": "repair_fold",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "skills": "${setup.output.skills}",
+                  "runId": "${workflow.workflowId}",
+                  "round": "${rounds.output.iteration}",
+                  "repoPath": "${intake.output.repoPath}",
+                  "modelResolution": "${model_policy.output}",
+                  "workdir": "${setup.output.workdir}",
+                  "resumeNote": "${setup.output.resumeNote}"
+                }
+              },
+              {
+                "name": "swarm_patch",
+                "type": "SIMPLE",
+                "taskReferenceName": "repair_plan",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "specKind": "${formal.output.kind}",
+                  "mergeBranch": "${workflow.input.mergeBranch}",
+                  "round": "${rounds.output.iteration}",
+                  "label": "repair changes for round ${rounds.output.iteration}",
+                  "patch": "repair-${rounds.output.iteration}"
+                }
+              },
+              {
+                "name": "repair_build_needed",
+                "taskReferenceName": "repair_build_needed",
+                "type": "SWITCH",
+                "evaluatorType": "graaljs",
+                "expression": "$.needed === true ? 'yes' : 'skip'",
+                "inputParameters": {
+                  "needed": "${repair_plan.output.build}"
+                },
+                "decisionCases": {
+                  "yes": [
+                    {
+                      "name": "measure_build",
+                      "type": "SIMPLE",
+                      "taskReferenceName": "repair_build",
+                      "inputParameters": {
+                        "workdir": "${setup.output.workdir}",
+                        "patch": "repair-${rounds.output.iteration}"
+                      }
+                    }
+                  ]
+                },
+                "defaultCase": []
+              },
+              {
+                "name": "repair_checks",
+                "taskReferenceName": "repair_checks",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${repair_plan.output.firstTasks}",
+                  "dynamicTasksInput": "${repair_plan.output.firstInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "repair_checks_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "measure_alone",
+                "type": "SIMPLE",
+                "taskReferenceName": "repair_alone",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "patch": "repair-${rounds.output.iteration}",
+                  "phase": "first",
+                  "joined": "${repair_checks_join.output}"
+                }
+              },
+              {
+                "name": "repair_confirm",
+                "taskReferenceName": "repair_confirm",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${repair_alone.output.aloneTasks}",
+                  "dynamicTasksInput": "${repair_alone.output.aloneInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "repair_confirm_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "measure_finish",
+                "type": "SIMPLE",
+                "taskReferenceName": "repair_result",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "patch": "repair-${rounds.output.iteration}",
+                  "joined": "${repair_checks_join.output}",
+                  "alone": "${repair_confirm_join.output}",
+                  "reviewContext": {
+                    "run": "${workflow.workflowId}",
+                    "round": "${rounds.output.iteration}",
+                    "skills": "${setup.output.skills}",
+                    "planned": "${authoring.output.obligations}",
+                    "required": "${intake.output.contract.requiredChecks}"
+                  }
+                }
+              }
+            ]
+          },
+          "defaultCase": []
         },
         {
           "name": "swarm_round",
-          "taskReferenceName": "fold",
           "type": "SIMPLE",
+          "taskReferenceName": "fold",
           "inputParameters": {
-            "skills": "${setup.output.skills}",
-            "runId": "${workflow.workflowId}",
             "round": "${rounds.output.iteration}",
-            "repoPath": "${intake.output.repoPath}",
-            "modelResolution": "${model_policy.output}",
-            "workdir": "${setup.output.workdir}",
-            "resumeNote": "${setup.output.resumeNote}"
-          }
-        },
-        {
-          "name": "measure",
-          "taskReferenceName": "measure",
-          "type": "SUB_WORKFLOW",
-          "subWorkflowParam": {
-            "name": "measure"
-          },
-          "inputParameters": {
-            "workdir": "${setup.output.workdir}",
-            "label": "swarm round ${rounds.output.iteration}",
-            "specKind": "${formal.output.kind}",
-            "previous": "${baseline.output}",
-            "mergeBranch": "${workflow.input.mergeBranch}",
-            "stage": "measure",
-            "run": "${workflow.workflowId}",
-            "round": "${rounds.output.iteration}",
-            "modelProfile": "${workflow.input.modelProfile}",
-            "modelPolicy": "${workflow.input.modelPolicy}",
-            "modelPolicySource": "${workflow.input.modelPolicySource}",
-            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
-            "modelsConfig": "${workflow.input.modelsConfig}",
-            "modelOverrides": "${workflow.input.modelOverrides}",
-            "reviewContext": {
-              "run": "${workflow.workflowId}",
-              "round": "${rounds.output.iteration}",
-              "skills": "${setup.output.skills}",
-              "planned": "${authoring.output.obligations}",
-              "required": "${intake.output.contract.requiredChecks}"
-            }
+            "phase": "evidence",
+            "initial": "${initial_fold.output}",
+            "initialEvidence": "${measure.output}",
+            "repair": "${repair_fold.output}",
+            "repairEvidence": "${repair_result.output}"
           }
         },
         {
@@ -779,7 +961,7 @@
           "evaluatorType": "graaljs",
           "expression": "$.review === 'none' ? 'none' : 'lead'",
           "inputParameters": {
-            "review": "${measure.output.review}"
+            "review": "${fold.output.review}"
           },
           "decisionCases": {
             "lead": [
@@ -803,7 +985,7 @@
                   "modelPolicySource": "${workflow.input.modelPolicySource}",
                   "modelPolicySha256": "${workflow.input.modelPolicySha256}",
                   "templateKey": "swarm_evaluate",
-                  "completion": "${measure.output.allGreen}",
+                  "completion": "${fold.output.allGreen}",
                   "learningsGiven": "${memory_read.output.evaluatorGiven}",
                   "promptContext": {
                     "request": "${intake.output.description}",
@@ -814,14 +996,14 @@
                     "maxRung": "${setup.output.maxRung}",
                     "round": "${rounds.output.iteration}",
                     "reports": "${fold.output.reports}",
-                    "measurement": "${measure.output.summary}",
-                    "changes": "${measure.output.changes}",
+                    "measurement": "${fold.output.summary}",
+                    "changes": "${fold.output.changes}",
                     "permissions": "${fold.output.permissions}",
                     "spec": "${formal.output.brief}",
                     "precedence": "${setup.output.precedence}",
                     "checkRules": "${setup.output.checkRules}",
                     "resumeNote": "${fold.output.resumeNote}",
-                    "reviewReason": "${measure.output.reviewReason}"
+                    "reviewReason": "${fold.output.reviewReason}"
                   },
                   "schema": "${setup.output.schemas.evaluate}",
                   "modelsConfig": "${workflow.input.modelsConfig}",
@@ -837,8 +1019,8 @@
                   "allowedDomains": "${fold.output.allowedDomains}",
                   "reuse": {
                     "kind": "lead-review",
-                    "tree": "${measure.output.tree}",
-                    "checks": "${measure.output.results}",
+                    "tree": "${fold.output.tree}",
+                    "checks": "${fold.output.results}",
                     "reports": "${fold.output.reports}"
                   }
                 }
@@ -852,41 +1034,111 @@
           "taskReferenceName": "review_edits",
           "type": "SWITCH",
           "evaluatorType": "graaljs",
-          "expression": "($.review === 'none' || $.tree === 'unchanged') ? 'unchanged' : 'measure'",
+          "expression": "$.pending === true || $.review === 'none' || $.tree === 'unchanged' ? 'skip' : 'edit'",
           "inputParameters": {
+            "review": "${fold.output.review}",
             "tree": "${evaluate.output.reviewTree}",
-            "review": "${measure.output.review}"
+            "pending": "${evaluate.output.pendingBuild}"
           },
           "decisionCases": {
-            "unchanged": []
-          },
-          "defaultCase": [
-            {
-              "name": "measure",
-              "taskReferenceName": "remeasure",
-              "type": "SUB_WORKFLOW",
-              "subWorkflowParam": {
-                "name": "measure"
+            "edit": [
+              {
+                "name": "swarm_patch",
+                "type": "SIMPLE",
+                "taskReferenceName": "edit_plan",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "specKind": "${formal.output.kind}",
+                  "mergeBranch": "${workflow.input.mergeBranch}",
+                  "round": "${rounds.output.iteration}",
+                  "label": "edit changes for round ${rounds.output.iteration}",
+                  "patch": "edit-${rounds.output.iteration}",
+                  "evaluation": "${evaluate.output}"
+                }
               },
-              "inputParameters": {
-                "workdir": "${setup.output.workdir}",
-                "label": "swarm round ${rounds.output.iteration}: architect review",
-                "previous": "${measure.output}",
-                "evaluation": "${evaluate.output}",
-                "specKind": "${formal.output.kind}",
-                "mergeBranch": "${workflow.input.mergeBranch}",
-                "stage": "remeasure",
-                "run": "${workflow.workflowId}",
-                "round": "${rounds.output.iteration}",
-                "modelProfile": "${workflow.input.modelProfile}",
-                "modelPolicy": "${workflow.input.modelPolicy}",
-                "modelPolicySource": "${workflow.input.modelPolicySource}",
-                "modelPolicySha256": "${workflow.input.modelPolicySha256}",
-                "modelsConfig": "${workflow.input.modelsConfig}",
-                "modelOverrides": "${workflow.input.modelOverrides}"
+              {
+                "name": "edit_build_needed",
+                "taskReferenceName": "edit_build_needed",
+                "type": "SWITCH",
+                "evaluatorType": "graaljs",
+                "expression": "$.needed === true ? 'yes' : 'skip'",
+                "inputParameters": {
+                  "needed": "${edit_plan.output.build}"
+                },
+                "decisionCases": {
+                  "yes": [
+                    {
+                      "name": "measure_build",
+                      "type": "SIMPLE",
+                      "taskReferenceName": "edit_build",
+                      "inputParameters": {
+                        "workdir": "${setup.output.workdir}",
+                        "patch": "edit-${rounds.output.iteration}"
+                      }
+                    }
+                  ]
+                },
+                "defaultCase": []
+              },
+              {
+                "name": "edit_checks",
+                "taskReferenceName": "edit_checks",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${edit_plan.output.firstTasks}",
+                  "dynamicTasksInput": "${edit_plan.output.firstInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "edit_checks_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "measure_alone",
+                "type": "SIMPLE",
+                "taskReferenceName": "edit_alone",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "patch": "edit-${rounds.output.iteration}",
+                  "phase": "first",
+                  "joined": "${edit_checks_join.output}"
+                }
+              },
+              {
+                "name": "edit_confirm",
+                "taskReferenceName": "edit_confirm",
+                "type": "FORK_JOIN_DYNAMIC",
+                "dynamicForkTasksParam": "dynamicTasks",
+                "dynamicForkTasksInputParamName": "dynamicTasksInput",
+                "inputParameters": {
+                  "dynamicTasks": "${edit_alone.output.aloneTasks}",
+                  "dynamicTasksInput": "${edit_alone.output.aloneInputs}"
+                }
+              },
+              {
+                "name": "join",
+                "taskReferenceName": "edit_confirm_join",
+                "type": "JOIN",
+                "joinMode": "SYNC"
+              },
+              {
+                "name": "measure_finish",
+                "type": "SIMPLE",
+                "taskReferenceName": "edit_result",
+                "inputParameters": {
+                  "workdir": "${setup.output.workdir}",
+                  "patch": "edit-${rounds.output.iteration}",
+                  "joined": "${edit_checks_join.output}",
+                  "alone": "${edit_confirm_join.output}"
+                }
               }
-            }
-          ]
+            ]
+          },
+          "defaultCase": []
         },
         {
           "name": "swarm_round",
@@ -895,11 +1147,11 @@
           "inputParameters": {
             "skills": "${setup.output.skills}",
             "evaluation": "${evaluate.output}",
-            "review": "${measure.output.review}",
-            "allGreen": "${remeasure.output.allGreen}",
-            "measuredGreen": "${measure.output.allGreen}",
-            "measuredBrief": "${measure.output.brief}",
-            "reviewedBrief": "${remeasure.output.brief}",
+            "review": "${fold.output.review}",
+            "allGreen": "${edit_result.output.allGreen}",
+            "measuredGreen": "${fold.output.allGreen}",
+            "measuredBrief": "${fold.output.brief}",
+            "reviewedBrief": "${edit_result.output.brief}",
             "workdir": "${setup.output.workdir}",
             "ceilingUsd": "${workflow.input.ceilingUsd}",
             "runId": "${workflow.workflowId}",
@@ -910,7 +1162,7 @@
             "target": "${intake.output.target}",
             "verifiers": "${setup.output.verifiers}",
             "verification": "${lead_plan.output.result.structured.verification}",
-            "reviewedReds": "${measure.output.reds}",
+            "reviewedReds": "${fold.output.reds}",
             "maxWidth": "${workflow.input.maxWidth}"
           }
         },
@@ -953,7 +1205,7 @@
                   "description": "${intake.output.description}",
                   "focuses": "${decide.output.focuses}",
                   "base": "${setup.output.base}",
-                  "measurement": "${remeasure.output.brief}",
+                  "measurement": "${edit_result.output.brief}",
                   "currentMeasurement": "${decide.output.measurement}",
                   "ceilingUsd": "${workflow.input.ceilingUsd}",
                   "modelProfile": "${workflow.input.modelProfile}",
@@ -1222,11 +1474,11 @@
         ],
         "followup": [
           {
-            "name": "swarm",
+            "name": "swarm_coder",
             "taskReferenceName": "followup",
             "type": "SUB_WORKFLOW",
             "subWorkflowParam": {
-              "name": "swarm"
+              "name": "swarm_coder"
             },
             "inputParameters": {
               "link": "${publish.output.pullRequest.url}",

@@ -13,6 +13,8 @@ _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "workers" / "defaults" / "
 
 
 _CODE_BUILT_USES = {
+    "swarm_coder_section": ("swarm_coder",), "swarm_coder_task": ("swarm_coder",),
+    "swarm_coder_work": ("swarm_coder",),
     "swarm_work": ("swarm",), "swarm_author_check": ("swarm",), "swarm_author_adapter": ("swarm",),
     # The verifiers are forked dynamically by swarm_verify_fork, one per focus.
     "swarm_verify": ("swarm",), "swarm_design": ("swarm",),

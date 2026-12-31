@@ -229,7 +229,7 @@ def test_delegation_keeps_the_chore_commit_model_and_budget_and_cannot_recurse()
     definition = json.loads((Path(__file__).parents[1] / "workflows/chore.json").read_text())
     routes = next(t for t in definition["tasks"] if t["taskReferenceName"] == "route")["decisionCases"]
     child, collect, _ = routes["swarm"]
-    assert child["subWorkflowParam"] == {"name": "swarm"}
+    assert child["subWorkflowParam"] == {"name": "swarm_coder"}
     inputs = child["inputParameters"]
     assert (inputs["base"], inputs["ceilingUsd"]) == ("${work.output.head}", "${workflow.input.ceilingUsd}")
     assert inputs["maxWidth"] == 2 and inputs["publish"] == "none"

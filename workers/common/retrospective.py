@@ -40,6 +40,8 @@ import re
 import socket
 import sys
 
+from common.worker_domain import BUILD_TYPES
+
 
 log = logging.getLogger("coding-harness.retrospective")
 
@@ -56,7 +58,7 @@ DOMAIN_FILE = os.path.join(".cc", "product", "domain")
 RETRO_KIND, CLAIM_KIND = "retrospective", "retro_claim"
 # The workflows whose runs get a retrospective: a build (``swarm``), a QA run (``qa``, common/qa.py) and a product
 # run (``product``, common/product.py).
-RUN_TYPES = ("swarm", "qa", "product", "deploy")
+RUN_TYPES = (*BUILD_TYPES, "qa", "product", "deploy")
 # A learning shorter than this names nothing "durable, specific and actionable"; it is a placeholder
 # (the retrospective of run R182 recorded {"text": "a"} after the validator rejected its real output).
 MIN_LEARNING_CHARS = 10
@@ -477,12 +479,12 @@ def usage(run: str, *, backend=None) -> dict[str, dict[str, list[str]]]:
 
 
 def handouts(repo: str, workdir: str = "", *, roles, tasks: list[str], domain: str | None = None,
-             cap: int = BRIEF_CHARS, backend=None, context: str = "") -> list[dict[str, dict]]:
+             cap: int = BRIEF_CHARS, backend=None, context: str = "", languages=()) -> list[dict[str, dict]]:
     """What an agent of each of ``roles`` is handed on each of ``tasks``, in order: per task, per role, ``text`` for
     its prompt and ``given``, the declaration the step passes the agent's session as its ``learningsGiven`` input
     (``{"role", "ids"}``): the worker that runs the agent records the use from that (``note_use``), never from the
     prompt's words. ``domain``: the run's product domain when the caller knows it, else the tree's; ``context`` names
-    the run in a warning.
+    the run in a warning; ``languages``: those the caller knows of, since a new project has no file yet that shows one.
 
     The run's lists (this repository's, its product domain's, its languages', this machine's and the process one) are
     read once. Each role gets the learnings for it, at most ``PER_ROLE``, the most relevant to the task first, ranked
@@ -495,7 +497,7 @@ def handouts(repo: str, workdir: str = "", *, roles, tasks: list[str], domain: s
     if not roles or not tasks:
         return [{} for _ in tasks]
     tasks = [str(t or "") for t in tasks]
-    run_lists = _run_lists(repo, workdir, domain, backend)
+    run_lists = _run_lists(repo, workdir, domain, backend, languages)
     if run_lists is None:
         return [{role: _handout(role, []) for role in roles} for _ in tasks]
     room = cap - max(len(brief_head(r)) for r in roles) - 1
@@ -517,11 +519,11 @@ def handouts(repo: str, workdir: str = "", *, roles, tasks: list[str], domain: s
     return result
 
 
-def _run_lists(repo: str, workdir: str, domain: str | None, backend) -> dict | None:
+def _run_lists(repo: str, workdir: str, domain: str | None, backend, languages=()) -> dict | None:
     """The run's lists (this repository's, its product domain's, its languages', this machine's and the process one),
     or None when the store cannot be read: that is logged, and the agent's prompt carries no learnings."""
     try:
-        return lists(repo=repo_key(repo), languages=detect_languages(workdir or repo), host_name=host(),
+        return lists(repo=repo_key(repo), languages=[*detect_languages(workdir or repo), *languages], host_name=host(),
                      domain=domain_of(workdir or repo) if domain is None else domain, backend=backend)
     except Exception as e:  # noqa: BLE001 - a learning store that cannot be read must never stop an agent
         log.error("learnings not read for %s, so this agent's prompt carries none: %s: %s", repo, type(e).__name__, e)
@@ -608,12 +610,17 @@ def evidence(run: str, wf: dict, *, failures: list | None = None, backend=None) 
     checks = []
     for t in _listed(wf.get("tasks")):
         ref = str(_mapping(t).get("referenceTaskName") or "")
-        if ref.startswith(("measure", "remeasure")) and t.get("status") == "COMPLETED" \
+        if ref.startswith(("measure", "remeasure", "repair_result", "edit_result")) and t.get("status") == "COMPLETED" \
                 and not _mapping(t.get("outputData")).get("skipped"):  # skipped: nothing measured (swarm_measure)
             res = _listed(_mapping(t.get("outputData")).get("results"))
             red = [{"id": r.get("id"), "exit": r.get("exitCode"), "stalled": r.get("stalled"),
                     "output": _short(r.get("output"), 300)} for r in map(_mapping, res) if r.get("exitCode") != 0 and not r.get("unmeasured")]
             checks.append({"step": ref, "checks": len(res), "failing": red[:8]})
+        elif ref.startswith("build_review") and t.get("status") == "COMPLETED":  # swarm_coder_v3: a round's components
+            res = _mapping(t.get("outputData"))
+            red = [{"id": name, "output": _short(why, 600)} for name, why in _mapping(res.get("undelivered")).items()]
+            checks.append({"step": f"build round {t.get('iteration')}", "checks": len(_mapping(res.get("results"))),
+                           "failing": red[:8]})
     human = [{"target": d.get("target"), "text": _short(d.get("text"), 300), "by": d.get("by")}
              for d in board.get("directives") or [] if str(d.get("by") or "").startswith("human")]
     return {

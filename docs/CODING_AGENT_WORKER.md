@@ -695,7 +695,8 @@ Placeholders with no matching context key are left literal.
 |---|---|---|---|
 | `pr_review` | `reviewPromptTemplate` | `.conductor/pr_review.md` | `{{diff}}`, `{{feedback}}`, `{{guidance}}` |
 | `pr_review` follow-up | `reviewInvestigationPromptTemplate` | `.conductor/pr_review_investigation.md` | `{{question}}`, `{{guidance}}`, `{{currentReview}}`, `{{history}}`, `{{diff}}`, `{{feedback}}` |
-| `swarm` (every role) | none | `.conductor/swarm_<role>.md` (`swarm_plan`, `swarm_work`, `swarm_review_item`, `swarm_evaluate`, …) | the role's own context |
+| `swarm_coder` | none | `.conductor/swarm_coder_<role>.md` (`assess`, `plan`, `section`, `work`) | the role's own context |
+| Legacy `swarm` | none | `.conductor/swarm_<role>.md` (`swarm_plan`, `swarm_work`, `swarm_review_item`, `swarm_evaluate`, …) | the role's own context |
 
 `.conductor/swarm_work.md` is the high-value one: a backend-portable coding-guidelines file applied
 to every swarm implementer (like CLAUDE.md, but cross-backend and workflow-scoped). The canonical

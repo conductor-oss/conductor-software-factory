@@ -35,7 +35,7 @@ for text in sys.stdin:
 
 
 def execute(root):
-    from common import conformance, measure_plan
+    from common import conformance, git, measure_plan
     from swarm import measure, spec_replay, tasks
     work = root / "work"
     path = work / ".cc/conformance"
@@ -44,6 +44,11 @@ def execute(root):
     (work / ".cc/spec/abstraction.json").write_text("{}")
     (work / "adapter.py").write_text(ADAPTER)
     os.environ["REPLAY_LOG"] = str(root / "calls")
+    git.git(str(work), "init", "-q")
+    (work / ".cc/build.json").write_text(json.dumps(dict(replay="source")))
+    git.git(str(work), "add", ".cc", "adapter.py")
+    git.git(str(work), "-c", "user.name=Evaluation", "-c", "user.email=eval@example.org",
+            "commit", "-qm", "Source-only adapter")
     commands = tasks._spec_checks("tla", str(work))
     standing = {"spec-proof": dict(action=measure_plan.KEEP, result={**commands[0], "exitCode": 0})}
 
@@ -65,19 +70,18 @@ def execute(root):
         group, _ = measure.groups(str(work), [], spec=True, prefix="check")
         defs, inputs = measure.fork_inputs(str(work), mid, group)
         graph = defs[0]["subWorkflowParam"]["workflowDefinition"]
-        assert [t["type"] for t in graph["tasks"]] == ["SIMPLE", "FORK_JOIN_DYNAMIC", "JOIN", "SIMPLE"]
-        current = dict(tree="tree", forkReplay=True)
+        assert [t["type"] for t in graph["tasks"]] == ["SIMPLE", "FORK_JOIN_DYNAMIC", "JOIN", "SIMPLE", "SIMPLE"]
+        assert graph["tasks"][-2]["taskReferenceName"] == "recover"
+        current = dict(tree="tree", forkReplay=True, commit=git.head(str(work)), graph={"replay": "source"})
         results = []
         tasks._run_formal(results, current, str(work), {}, standing)
         if prepared:
-            from common import git
             from swarm import measure_graph
             (work / "out").mkdir()
             (work / "out/stale").touch()
             (work / "data.sh").write_text('printf pinned > "$CSF_DEP_OUTPUT/immutable"\n')
             (work / ".cc/build.json").write_text(json.dumps({"dependencies": [
                 dict(id="data", command="sh data.sh", consumers=["spec-conformance"], required=["immutable"])]}))
-            git.git(str(work), "init", "-q")
             git.git(str(work), "add", ".cc", "adapter.py", "data.sh")
             git.git(str(work), "-c", "user.name=Evaluation", "-c", "user.email=eval@example.org",
                     "commit", "-qm", "Source fixture")
@@ -114,8 +118,12 @@ def execute(root):
             out, _ = client.communicate()
             assert not client.returncode, ref
             joined[ref] = json.loads(out.splitlines()[-1])
-        verdict = (phase("verdict", plan=prep["plan"], results=prep["results"], joined=joined)
-                   if prepared else spec_replay.verdict(str(work), mid, prep["plan"], results, joined))
+        if prepared:
+            recovery = phase("recover", plan=prep["plan"], joined=joined)
+            assert not recovery["attempted"]
+            verdict = phase("verdict", plan=prep["plan"], results=prep["results"], joined=joined, recovery=recovery)
+        else:
+            verdict = spec_replay.verdict(str(work), mid, prep["plan"], results, joined)
         rows = measure.ran_in({"check_spec": verdict})[1]
         assert len(rows) == 2 and verdict["passed"] == (fails == 0), rows
         calls = [line.split() for line in log.read_text().splitlines()]

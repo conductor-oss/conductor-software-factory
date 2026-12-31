@@ -2,7 +2,7 @@
 
 The three teams each have one job:
 
-- **Build** (`swarm`) makes what it is asked.
+- **Build** (`swarm_coder`) makes what it is asked.
 - **QA** (`qa`) tests what was built.
 - **Product** (`product`) decides what is worth building, and why.
 
@@ -44,12 +44,11 @@ To check the planning handoff, run `workers/.venv/bin/python scripts/prove_archi
 The other cases are `technical`, `specified` and `inferred`. Each uses a paid Claude session in a disposable
 checkout and checks the resulting plan through check authoring and the prompts downstream agents receive.
 
-## Try Product v2
+## Start a product run
 
-Update the workers and console together, install the worker dependencies and run `make register`. Choose
-**Product → New product → Product v2 (preview)** and select an updated worker. Classic Product remains the default.
-The Conductor workflow is still `product` version 1. API callers set the boolean input `productV2` to `true`.
-Select **Review what was built** as well to assess an existing application against its handoff.
+Choose **Product → New product** and select a worker. Product v2 handles every new design and review.
+Select **Review what was built** to assess an existing application against its handoff.
+API callers use the same `product` workflow at version 1. No version flag is needed.
 
 For a first run, choose an empty project and a profile configured for provider search. Try this request.
 
@@ -66,7 +65,7 @@ runs concurrently on Conductor, subject to the available workers, width and budg
 | Reason | Develop personas, requirements, journeys, API choices or design alternatives from supplied material. |
 | Research | Search for a public question and link claims to sources. Keep private details out of search questions. |
 | Repository | Inspect the checkout and report concrete code references. |
-| Benchmark | Run a focused measurement. The worker matches the declared command to a completed tool call. |
+| Benchmark | Run a repeatable measurement from `product/research/<assignment>/benchmark-<round>.py`. The worker checks the script and matches its assigned invocation to a successful foreground tool call. |
 | Prototype | Adapt the selected theme’s HTML page blueprints into semantic screens with native controls. Scripts and custom CSS are excluded. |
 | Browser | Inspect rendered screens at 390 and 1440 pixels. Check clipping, layout, labels, link targets and inert buttons. Exercise native disclosures and a visible checkbox with keyboard and pointer when present. A review of an existing application uses the live application instead. |
 
@@ -107,13 +106,19 @@ workers/.venv/bin/python scripts/prove_product_v2.py RUN_ID --expect research
 
 Use `disclosure` for a template-based screen with a closed native disclosure, `research` for the two searches above, `checklist` for a one-screen responsive task checklist with a native
 checkbox and browser assessment, `review` for an existing CLI review with repository inspection and an executed
-benchmark, `api` for a single `GET /status` API design, or `classic` for a control run with v2 off. The research check requires provider grounding and actual
+benchmark, or `api` for a single `GET /status` API design. The research check requires provider grounding and actual
 overlap. The checklist check requires both viewport captures and a successful keyboard toggle and pointer restore.
+
+To check the launch forms and the responsive **Dependency graph** tab, run the following with Playwright
+installed. Pass one or more saved Product run IDs. The check opens their rounds without submitting a run.
+
+```sh
+node scripts/prove_product_console.mjs http://localhost:8750 RUN_ID
+```
 
 ## Principles
 
-Classic Product uses these 15 principles. They are kept in `workers/common/product.py` (`PRINCIPLES`) and in
-the lead's prompts.
+These principles guide product decisions.
 
 1. **First principles:** start from the job the user hires the product to do, not from competitors' feature lists.
 2. **Optimize for delivery:** every step of the roadmap ships something that works end to end.
@@ -132,6 +137,15 @@ the lead's prompts.
 14. **Opinionated:** make the choice for the user instead of adding a setting.
 15. **Learn every round:** what paid off and what did not goes into the decision log and the retrospective.
 
+## Charter dependencies
+
+Each Product round starts one native Conductor subworkflow, `product_round_graph`.
+Each charter owns its draft, rework and review. A dependent charter starts after its prerequisites
+finish review. For example, after Contract and Personas, Journeys and UX Decisions run in parallel.
+One join waits for both reviewed charters before Roadmap starts. For crossing dependencies that cannot
+be expressed as nested forks, the shared graph compiler groups the ready charters within that block.
+This can hold a ready charter for a sibling at that join.
+
 ## The team
 
 Product is a swarm: many roles think independently on a shared board, and a lead decides. Each charter has one lens:
@@ -139,7 +153,7 @@ Product is a swarm: many roles think independently on a shared board, and a lead
 | Lens | What it does |
 |---|---|
 | `research` | Who the product is for, their jobs, what the best products of its kind get right and wrong, and the thesis of why ours would be the best (from the web, with sources). |
-| `market` | The competitive landscape: every serious alternative (incumbents, open source, new entrants, adjacent tools, doing it by hand), its positioning, pricing, strengths and weaknesses in its users' words, a positioning map and the white space (twenty or more sources). |
+| `market` | Compare relevant alternatives, pricing, strengths and gaps using sources that support the conclusions. |
 | `vision` | First principles and 0 to 1: what is fundamentally hard about the job, what has changed, where the incumbents are stuck, and the bet: what the best product of its kind would be if built from scratch today, and why we win there. |
 | `analyst` | The bar: journeys with measurable thresholds, and realistic sample data. |
 | `design` | The experience. For a UI: clickable HTML/CSS mocks of each journey's screens, with a PNG screenshot of each. For an API, SDK or CLI: the API surface, examples of each journey, and a quick start. |
@@ -149,10 +163,8 @@ Product is a swarm: many roles think independently on a shared board, and a lead
 
 - **Skeptic:** one reviews every report and keeps or drops each finding. A finding without evidence is dropped; a
   bold bet the evidence supports is kept however large, and a report that only inventories what exists is attacked.
-- **Thinking lenses go deep:** `research`, `market`, `vision`, `benchmark`, `analyst`, `design` and a review's
-  `narrative`, their skeptics
-  and the lead run on the top rung of their ladders (Opus at high effort on the standard profile). Lenses that walk or inventory
-  the product start on the cost-aware ladder.
+- The selected model profile and execution method determine how each assignment runs. Only work that needs
+  tools, skills or a local session uses a coding agent when direct model calls are available.
 - The default $100 budget covers every round, lens and reviewer. Any session can use the available balance.
 - **The brief** has the users and their jobs, the landscape, first principles and the bet; the roadmap fixes a
   broken floor first as its own track and then moves toward the bet.
@@ -162,32 +174,14 @@ Product is a swarm: many roles think independently on a shared board, and a lead
 
 ## A round
 
-1. **The lenses work in parallel** as `swarm_item` children with `flow: "product"`: the same dispatch, board, spend
-   caps and retries as build items. A lens can wait for another: the bar and the mocks wait for the research, and the
-   persona walk waits for the mocks. A lens's report starts what waits for it whatever its skeptic kept, once its
-   session finished: a lens whose session ran out of its cap (or never ran) carries on from the tree on a fresh share,
-   up to two more times, and what waits for it keeps waiting (one run marked two capped mock lenses done).
-2. **The lead decides** (`product_evaluate`):
-   - rewrites the brief;
-   - sets the bar;
-   - records each proposal as taken or rejected, with the reason;
-   - writes the roadmap: what should be built, in order, each step a self-contained build request that points at the
-     mocks and at the journeys it must meet.
-
-   Then it either charters another round or hands over.
-3. **`product_round`** keeps all of that in `product/` and commits only that folder. A lens that started the product
-   to use it leaves nothing behind outside `product/`. The run hands over when any of these holds:
-   - the lead says the product is ready;
-   - `maxRounds` is reached;
-   - less than one round's worth of money is left;
-   - nothing more is chartered.
-
-   An item a person reopened in the console is not finished: the next round runs it again with the person's words
-   first (unless the lead charters it again under the same id), past `maxRounds` and whatever the lead decided, until
-   it is done or less than a round's worth of money is left. A run that hands over with such an item still open is
-   INCOMPLETE, never DELIVERED (one run handed over DELIVERED with two reopened items untouched).
-
-   Each round gets an even share of what is left, and at least $2 per lens and its skeptic.
+1. **The planner** chooses the assignments and declares their dependencies. Independent assignments run
+   in parallel as `swarm_item` children. Each reviewer examines the evidence for an assignment.
+2. **The lead** (`product_evaluate`) resolves conflicting findings, records decisions and proposes a handoff
+   or follow-up work. A design includes a brief, measurable journeys and an ordered roadmap. A review
+   assesses the existing product against its contract.
+3. **The worker** (`product_round`) checks for missing evidence, reopened items and invalid screen or
+   journey contracts. It records the evidence and decisions in `product/`. Open gaps go back to the team.
+   If the run needs additional budget or rounds to finish, it requests them before proceeding.
 
 ## What it hands over (`product/`, on its branch)
 
@@ -199,6 +193,8 @@ Product is a swarm: many roles think independently on a shared board, and a lead
 | `roadmap.md` | What should be built, in order, as requests a build team can take. |
 | `ux/` | The mocks, `ux/screens/*.png`, and the sample data (`ux/data/`). |
 | `decisions.md` | Every proposal taken or rejected, and why, round by round. |
+| `evidence.json` | Sources, assignments, observations and review decisions. |
+| `TODO.md` | Prioritized work for the next build. |
 | `research/<charter>/` | Each lens's notes and evidence. |
 
 A later product run on the same code starts from these files instead of deciding again. The kind of product
@@ -207,7 +203,7 @@ product run of the same kind reads it on any repository, and so does every build
 
 ## The run
 
-- **Inputs:** `workflows/product.json` takes `repoPath` (a new folder is created and is a new product) or `link`, plus
+- **Inputs:** `workers/workflows/product.json` takes `repoPath` (a new folder is created and is a new product) or `link`, plus
   these:
   - `description`: the request;
   - `ceilingUsd`: the budget (default $100);
@@ -222,8 +218,7 @@ product run of the same kind reads it on any repository, and so does every build
 A product review is a product run that judges what was built instead of deciding what to build (the `review` input,
 or **Product review** on a build run's page). It runs on the build's branch, beside the product team's hand-over, and
 judges the product as a whole: not only each screen against its mock, but what it is to a newcomer, whether it holds
-together, how its design is built, how it renders and feels, and how it compares with the best of its kind. Its lenses
-run side by side in one wave, sized to the product:
+together, how its design is built, how it renders and feels, and how it compares with the best of its kind. The planner selects relevant lenses and runs independent assignments in parallel.
 
 - **First look** (`narrative`): a blind first look. Its starting pack leaves out the brief, the bar, the mocks and the
   README, and it writes what it takes the product to be after 10 seconds and after 5 minutes before reading them. Then
@@ -248,7 +243,7 @@ The lenses that look at screens draw a **redline** for each major finding: the s
 it should be, in the theme's components. Every lens starts from QA's results on the code (they are in its starting
 pack) and does not test again what QA tested.
 
-The lead is the review's one synthesis, on the top rung of the plan ladder whatever the round. It returns the verdict
+The lead synthesizes the review and returns the verdict
 (`ready`, `ready-with-fixes`, `not-ready`), **the three changes that would matter most** with their evidence and
 redlines, **what the product is to a newcomer**, a **scorecard** of narrative, coherence, craft, implementation,
 resilience, speed, accessibility and function (1 to 5, the same dimensions every time), every journey's status, and the

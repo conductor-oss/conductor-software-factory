@@ -257,6 +257,11 @@ def resolve_prompt_details(prompt: str, *, template, template_key, context,
         chosen = bundled_default(template_key)
         if chosen is not None:
             source = f"bundled:{template_key}"
+            # A durable run can predate the worker's input contract (cf186a0a).
+            # Keep bundled check rules in sync with the bundled template that
+            # uses them. Explicit and repository overrides keep their context.
+            if "{{checkRules}}" in chosen:
+                context = {**(context or {}), "checkRules": render_default("check_rules", {})}
     if chosen:
         # PR-repair templates conventionally use ``{{subtask}}`` as their action
         # slot.  The workflow's inline prompt is authoritative action context, so
