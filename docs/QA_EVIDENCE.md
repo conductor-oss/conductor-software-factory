@@ -102,7 +102,7 @@ about whether an assertion ran. An arbitrary exception, a missing executable and
 assertion can all produce exit 1. Preserve legacy observations for review without silently
 promoting them to a pass or a confirmed defect.
 
-[QAPolicy.tla](../formal/qa/QAPolicy.tla) defines `Normalize`, `Fact` and `Verdict`.
+[QAPolicy.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/qa/QAPolicy.tla) defines `Normalize`, `Fact` and `Verdict`.
 Fold the current authorized observations for a check, retaining all attempts for audit.
 A verified recovery may supersede a non-execution record. A rerun can never erase a valid
 failure on the same key.
@@ -142,9 +142,9 @@ shared TLC runner and its cached tools. It does not start agents or change workf
 
 | Executable model | Bound and obligations |
 |---|---|
-| [QAExecution](../formal/qa/QAExecution.tla) | Two independent keys, two competing callers, one shared preparation, 64 input envelopes and one optional policy requiring a confirmation on a failed primary. Checks evidence typing, single ownership, preparation, independent dispatch, version isolation and preservation of failures. |
-| [QAReport](../formal/qa/QAReport.tla) | Two required IDs in one suite, eight evidence classes per ID, three possible rulings, both empty-plan cases and six publication consumers. Checks coverage, selective review, source authority, consistent output, retention and learning eligibility. |
-| [QAObserved](../formal/qa/QAObserved.tla) | A read-only projection of measured IDs from a completed single-round execution that reported `QA_PASSED`. Rejects a pass without positive evidence for every measured ID. |
+| [QAExecution](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/qa/QAExecution.tla) | Two independent keys, two competing callers, one shared preparation, 64 input envelopes and one optional policy requiring a confirmation on a failed primary. Checks evidence typing, single ownership, preparation, independent dispatch, version isolation and preservation of failures. |
+| [QAReport](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/qa/QAReport.tla) | Two required IDs in one suite, eight evidence classes per ID, three possible rulings, both empty-plan cases and six publication consumers. Checks coverage, selective review, source authority, consistent output, retention and learning eligibility. |
+| [QAObserved](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/qa/QAObserved.tla) | A read-only projection of measured IDs from a completed single-round execution that reported `QA_PASSED`. Rejects a pass without positive evidence for every measured ID. |
 
 The two state machines check safety and eventual completion under weak fairness. The model
 assumes an enabled step eventually runs and that each attempt can be resolved to evidence or
@@ -152,7 +152,7 @@ an explicit gap. A worker restart that preserves durable state is a stuttering s
 bounds do not prove physical exactly-once execution after an ambiguous crash, eventual
 permission grants, accurate product requirements or production conformance.
 
-[The proof runner](../formal/qa/prove.py) injects faults into the transitions and requires the
+[The proof runner](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/qa/prove.py) injects faults into the transitions and requires the
 named invariant to fail for each. A parser error or unrelated failing invariant cannot satisfy
 that check. To audit an existing run, configure the usual Conductor connection and run
 

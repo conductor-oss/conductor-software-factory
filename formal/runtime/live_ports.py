@@ -224,12 +224,11 @@ await main(() => withApp(async app => {
     assert "test did not run" in invoke(argv, qa_run.NOT_RUN)
     ledger = qa_live.read_ledger(str(work))
     assert [r["exitCode"] for r in ledger] == [0, qa_run.NOT_RUN], ledger
-    proof = qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False)
-    assert [(r["exitCode"], r["outcome"]) for r in proof] == [(qa_run.NOT_RUN, "UNRESOLVED")], proof
+    # A run made by hand is diagnostic: only a worker receipt can spare the scheduled run (docs/QA_EVIDENCE.md).
+    assert qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False) == []
     (work / qa_run.QA_REL / "app.json").write_text(original)
-    proof = qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False)
-    assert [(r["exitCode"], r["outcome"]) for r in proof] == [(0, "PASS")], proof
-    print("Installed port CLI and private QA runner passed. Setup failure excluded from verdict.", flush=True)
+    assert qa_live.earlier_runs(ledger, str(work), "probe", " ".join(args), False) == []
+    print("Installed port CLI and private QA runner passed. Runs made by hand spare no scheduled run.", flush=True)
 
 
 def negative(work):

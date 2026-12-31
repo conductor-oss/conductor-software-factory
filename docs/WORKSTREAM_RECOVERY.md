@@ -45,10 +45,10 @@ its skipped dependents, and a replan that is corrected once and re-adds the chai
 The remainder documents the earlier graph and its safeguards for executions
 that Conductor already started. These rules describe the compatibility path.
 
-The [recovery worker](../workers/swarm/coder_recovery.py) routes classified results at
-preparation, session dispatch and release. The [outcome registry](../workers/common/check_outcomes.py)
+The [recovery worker](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder_recovery.py) routes classified results at
+preparation, session dispatch and release. The [outcome registry](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/check_outcomes.py)
 defines the routing predicates. The model assumes correct classification and input identity.
-[Runner evidence](../workers/common/runner_evidence.py) distinguishes a case comparison
+[Runner evidence](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/runner_evidence.py) distinguishes a case comparison
 from setup, discovery and skip reports before output is shortened. The
 [check and repair contract](proposals/swarm_coder/CHECK_LOOP.md) describes the evidence
 an adapter has to supply. Unrecognized failed commands remain unresolved.
@@ -60,9 +60,9 @@ positive evidence that their inputs passed.
 
 ## The failing transition
 
-The [release worker](../workers/swarm/tasks.py) returns `accepted`, `again` and `next`.
+The [release worker](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/tasks.py) returns `accepted`, `again` and `next`.
 For `verification_blocked` it declines both acceptance and a repeat attempt. The original
-[graph compiler](../workers/swarm/coder.py) repeated the entire body while
+[graph compiler](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder.py) repeated the entire body while
 `release.accepted !== true`. That body starts with preparation and a coding agent. Both
 preparation and release receive the original workflow item on every iteration. The final
 architect review is downstream of the loop.
@@ -70,7 +70,7 @@ architect review is downstream of the loop.
 A single observed transition disproves the existing rule. The work report was complete,
 both checks were `UNRESOLVED`, and the release returned `accepted=false, again=false`.
 The next scheduled task after preparation was another coding attempt. The existing
-[verification model](../formal/measurement/Verification.tla) checks classification and
+[verification model](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/measurement/Verification.tla) checks classification and
 ownership. The counterexample occurs when the **consumer** of that decision schedules work.
 
 | Release evidence | Original loop | Required next action |
@@ -116,7 +116,7 @@ ready(v)    = every direct predecessor of v has accepted evidence for v's curren
 | `release` | Accepted | Enable only consumers satisfying `ready` |
 | Anything else | Architect | Resolve the incomplete or inconsistent decision |
 
-The [outcome registry](../workers/common/check_outcomes.py) supplies the owners.
+The [outcome registry](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/check_outcomes.py) supplies the owners.
 `INVALID_CHECK` goes to the check author, `DEPENDENCY_BLOCKED` and `INFRA_FAILURE` to
 the harness, `PERMISSION_BLOCKED` to the normal permission path and `UNRESOLVED` to
 the architect. A mixture of a blocker and an assertion retains both findings. Resolve
@@ -231,8 +231,8 @@ fabricated runner transcript lies outside the proof of adapter correctness.
 
 ## Why these transitions exclude the failure
 
-[RecoveryPolicy.tla](../formal/recovery/RecoveryPolicy.tla) defines the decision.
-[Routing.tla](../formal/recovery/Routing.tla) checks it against independent positive and
+[RecoveryPolicy.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/RecoveryPolicy.tla) defines the decision.
+[Routing.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/Routing.tla) checks it against independent positive and
 negative obligations. For the first counterexample, `¬A` is true, so the existing guard
 repeats. But `R` is false and `blockers(S)` contains `UNRESOLVED`. Hence `repair` and
 `release` are both false. The first fresh decision must go to the architect. Any duplicate
@@ -240,7 +240,7 @@ joins that action. The same reasoning holds for every nonempty blocker set, rega
 the number of checks or either flag. No path from that state reaches the implementer
 without a new decision satisfying `repair`.
 
-[Claims.tla](../formal/recovery/Claims.tla) projects a single arbitrary action key.
+[Claims.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/Claims.tla) projects a single arbitrary action key.
 Initially its issue count is zero. Only a commit for a valid, unclaimed key increments
 the count and it sets the durable claim in the same transition. An intervening commit
 or invalidation defeats a cached read. Restarts preserve the claim. By induction the
@@ -248,7 +248,7 @@ count for that key never exceeds one. Other keys leave this projection unchanged
 This argument requires stable keys and an atomic durable commit. It does not establish
 exactly-once execution by an external provider.
 
-[Scheduler.tla](../formal/recovery/Scheduler.tla) starts after an initial implementation
+[Scheduler.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/Scheduler.tla) starts after an initial implementation
 and check. For each new authorized repair it inserts one previously unseen key and
 increments `attempts`. Every other transition preserves both. Therefore
 `attempts = 1 + |issued|`. The only consumer transition requires acceptance, and
@@ -288,11 +288,11 @@ the configured Conductor connection. Repeat `--execution` for more revisions.
 .venv-ci/bin/python formal/recovery/prove.py --execution "$REVISION_ID"
 ```
 
-The [replay](../formal/recovery/prove.py) verifies the stored loop guard and body,
+The [replay](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/prove.py) verifies the stored loop guard and body,
 check IDs and results, release outputs and actual successor task ordering. It checks
 the retry attempt handed to preparation separately. A scheduled retry counts even if
 later cancelled. An interrupted or still-open tail with no known successor is excluded.
-[Observed.tla](../formal/recovery/Observed.tla) evaluates each settled decision
+[Observed.tla](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/Observed.tla) evaluates each settled decision
 independently. Later observed iterations are separate inputs, never predictions of
 what would have happened after the first change. Exit 0 means compatible observations,
 1 means a demonstrated violation, and 2 means the audit could not complete.

@@ -1,7 +1,7 @@
 # Who fixes a failed check?
 
-**Proposed contract for `swarm_coder`.** The [local check loop](../../../formal/recovery/CheckLoop.tla)
-and [review loop](../../../formal/recovery/ReviewLoop.tla) model decisions within a workstream
+**Proposed contract for `swarm_coder`.** The [local check loop](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/CheckLoop.tla)
+and [review loop](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/ReviewLoop.tla) model decisions within a workstream
 and across architect revisions. The changes described here have not been activated in the workers.
 
 **A requirement stays open until the runner proves it on the candidate being delivered.**
@@ -18,14 +18,14 @@ A standalone QA or PR Review finding cannot.
 
 | Decision | Source of authority |
 |---|---|
-| What behavior matters? | The request, retained requirements and existing checks inform the [architect's plan](../../../workers/defaults/prompts/swarm_coder_plan.md). The architect specifies scenarios, commands, targets, dependencies and ownership. The workstream writes the code and executable tests. |
-| What must run? | [Authoring](../../../workers/swarm/tasks.py) merges the plan with retained checks in `.cc/checks.json` and records the planned obligations. [Plan validation and compilation](../../../workers/swarm/coder.py) check assignments, select commands and create visible `check_run` tasks. |
+| What behavior matters? | The request, retained requirements and existing checks inform the [architect's plan](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/defaults/prompts/swarm_coder_plan.md). The architect specifies scenarios, commands, targets, dependencies and ownership. The workstream writes the code and executable tests. |
+| What must run? | [Authoring](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/tasks.py) merges the plan with retained checks in `.cc/checks.json` and records the planned obligations. [Plan validation and compilation](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder.py) check assignments, select commands and create visible `check_run` tasks. |
 | When does it run? | Conductor schedules the owner's checks after implementation and required preparation. Independent branches proceed concurrently. Integration is a workstream only when the plan requires interaction between components. |
-| Who gets a failure? | [Release](../../../workers/swarm/coder_recovery.py) validates evidence and selects a repair, recovery, hold or acceptance. The compiled loop repeats on `again` or `recover`. A hold keeps the release task in progress. |
-| What can ship? | The [revision](../../../workers/swarm/coder.py) collects evidence for the combined tree. The [parent](../../../workers/workflows/swarm_coder.json) requires green evidence and an accepting architect verdict with no corrections. Git handoff checks the candidate again. Publication and CI retain their own requirements. |
+| Who gets a failure? | [Release](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder_recovery.py) validates evidence and selects a repair, recovery, hold or acceptance. The compiled loop repeats on `again` or `recover`. A hold keeps the release task in progress. |
+| What can ship? | The [revision](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder.py) collects evidence for the combined tree. The [parent](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/swarm_coder.json) requires green evidence and an accepting architect verdict with no corrections. Git handoff checks the candidate again. Publication and CI retain their own requirements. |
 
 Keep this graph. The weakness is the evidence used to make its decisions.
-[Classification](../../../workers/common/check_outcomes.py) can treat a failed setup hook as a product
+[Classification](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/check_outcomes.py) can treat a failed setup hook as a product
 defect or a skipped suite as a pass. A tree hash can change after an irrelevant edit and stay
 unchanged when a missing library becomes available. The [existing recovery model](../../WORKSTREAM_RECOVERY.md)
 assumes the classifications and effective input identities are sound.
@@ -87,7 +87,7 @@ A weaker assertion or a narrower suite cannot discharge the old failure.
 Let `R(w)` be the required cases of workstream `w`. A runner receipt binds the obligation, case,
 selector, check definition, tested inputs, prerequisite outputs, attempt and runner to the observed
 phase, execution status, expected and actual behavior, and process result. A trusted runner adapter
-writes it. The [QA charter runner](../../../workers/common/qa_live.py) already uses an attempt-bound
+writes it. The [QA charter runner](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/qa_live.py) already uses an attempt-bound
 receipt. A log excerpt is diagnostic context.
 
 For one required test case, let `bound` mean a single consistent current observation after
@@ -234,9 +234,9 @@ routing, scheduling and claim checks.
 
 | Model | Bound and properties |
 |---|---|
-| [CheckEvidence](../../../formal/recovery/CheckEvidence.tla) | Enumerates 960 combinations of binding, phase, execution, comparison, exit status and misleading log text for one required case. Only matching, executed comparisons can pass or justify repair. |
-| [CheckLoop](../../../formal/recovery/CheckLoop.tla) | Two required cases, one defect identity per case, a completed report, funding and access. Arbitrary modeled outcomes can repeat after an edit. One external event can restore readiness or invalidate a pass. Checks safety, eventual routing, rechecking and settlement under weak fairness. |
-| [ReviewLoop](../../../formal/recovery/ReviewLoop.tla) | Two stable findings, one active at a time, one cause each, and at most one external recovery. Explores repeated rejection, A → B → A, an unproven objection, a successful fix and recovery from a hold. Checks that claims survive a restart, reviews require progress, and persistent failures stop without handoff. |
+| [CheckEvidence](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/CheckEvidence.tla) | Enumerates 960 combinations of binding, phase, execution, comparison, exit status and misleading log text for one required case. Only matching, executed comparisons can pass or justify repair. |
+| [CheckLoop](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/CheckLoop.tla) | Two required cases, one defect identity per case, a completed report, funding and access. Arbitrary modeled outcomes can repeat after an edit. One external event can restore readiness or invalidate a pass. Checks safety, eventual routing, rechecking and settlement under weak fairness. |
+| [ReviewLoop](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/ReviewLoop.tla) | Two stable findings, one active at a time, one cause each, and at most one external recovery. Explores repeated rejection, A → B → A, an unproven objection, a successful fix and recovery from a hold. Checks that claims survive a restart, reviews require progress, and persistent failures stop without handoff. |
 | Constructive progress cases | In one world each change fixes one of two cases. Handoff must follow two repairs. In another world the prerequisite returns and the next check passes. Handoff must follow without a paid repair. These are environment assumptions, never attempt limits. |
 
 The models consume adapter fields and assume correct identification of recurring findings.

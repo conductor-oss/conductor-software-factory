@@ -5,7 +5,7 @@ to Build, QA, Product, PR Review and Chores. It defines a decision rule inside t
 Conductor graphs. The bounded models describe the target. The implementation uses the existing
 tasks, budget and permission paths.
 
-[Dispatch](../../workers/common/execution.py) records a claim before worker-issued model
+[Dispatch](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/execution.py) records a claim before worker-issued model
 requests and protected publication actions. Ambiguous effects require reconciliation. Review
 submission binds the inspected commit, verdict and marked request to one destination. A lost
 reply can be reconciled against the author's matching remote review. [Build](../WORKSTREAM_RECOVERY.md)
@@ -247,11 +247,11 @@ waiting task into a successful one to clear a queue.
 
 | Workflow | Evidence and authorized correction | Completion and external effects |
 | --- | --- | --- |
-| [Build](../../workers/workflows/swarm_coder.json) | Owner implements and tests. A witnessed defect may authorize a scoped repair. A corrected check must preserve the requirement. The architect reviews the combined evidence in bulk. | Require all current obligations and matching approval on the combined candidate. Separate local handoff, push, PR and required CI. Recheck identities at each boundary. |
-| [QA](../../workers/workflows/qa.json) | Testers can write and correct tests in their permitted area. Product code stays read-only. Preserve supported failures, intermittent results and gaps. A fix requires a separately authorized Build. | Apply [QA evidence and verdicts](../QA_EVIDENCE.md). An investigation can finish with findings or incomplete coverage. An empty suite is never an automatic pass. |
-| [Product](../../workers/workflows/product.json) | A product owner may revise the assigned research or design artifact. Bind evidence to the question, source version and artifact. Distinguish an observation from a hypothesis or subjective judgment. | Validate assignment coverage, required screens and evidence, and unresolved objections before handoff. Product review can recommend changes. It grants no implementation or publication authority. |
-| [PR Review](../../workers/workflows/pr_review.json) | Draft findings against the checked-out head. A claim can trigger scoped investigation. A review finding grants no coding authority. | Preserve the [existing decision policy](../REVIEW.md). Bind any approval to repository, PR, exact head, event and selected payload. An absent decision stays unpublished. A moved head invalidates the draft's publication authority. |
-| [Chores](../../workers/workflows/chore.json) | Exact commands run as authorized with no model call. Assisted work remains within its declared mode. Read-only investigations stay read-only. Only authorized edits can delegate to Build. | Keep [completion and verification](../CHORES.md) distinct. A delivered edit can have an optional check blocked. A missing explicitly requested execution remains unfinished. Verify child commit and parent branch before fast-forward. |
+| [Build](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/swarm_coder.json) | Owner implements and tests. A witnessed defect may authorize a scoped repair. A corrected check must preserve the requirement. The architect reviews the combined evidence in bulk. | Require all current obligations and matching approval on the combined candidate. Separate local handoff, push, PR and required CI. Recheck identities at each boundary. |
+| [QA](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/qa.json) | Testers can write and correct tests in their permitted area. Product code stays read-only. Preserve supported failures, intermittent results and gaps. A fix requires a separately authorized Build. | Apply [QA evidence and verdicts](../QA_EVIDENCE.md). An investigation can finish with findings or incomplete coverage. An empty suite is never an automatic pass. |
+| [Product](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/product.json) | A product owner may revise the assigned research or design artifact. Bind evidence to the question, source version and artifact. Distinguish an observation from a hypothesis or subjective judgment. | Validate assignment coverage, required screens and evidence, and unresolved objections before handoff. Product review can recommend changes. It grants no implementation or publication authority. |
+| [PR Review](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/pr_review.json) | Draft findings against the checked-out head. A claim can trigger scoped investigation. A review finding grants no coding authority. | Preserve the [existing decision policy](../REVIEW.md). Bind any approval to repository, PR, exact head, event and selected payload. An absent decision stays unpublished. A moved head invalidates the draft's publication authority. |
+| [Chores](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/chore.json) | Exact commands run as authorized with no model call. Assisted work remains within its declared mode. Read-only investigations stay read-only. Only authorized edits can delegate to Build. | Keep [completion and verification](../CHORES.md) distinct. A delivered edit can have an optional check blocked. A missing explicitly requested execution remains unfinished. Verify child commit and parent branch before fast-forward. |
 
 A child inherits the scope, remaining run budget and action history relevant to its assignment.
 Moving an action to another worker, agent backend, workflow, fork or model does not renew it.
@@ -304,10 +304,10 @@ A provider without a reliable cost bound can overshoot between usage reports. Di
 enforced admission against the total budget from a guaranteed final invoice. Require provider
 support when an absolute ceiling is mandatory. Do not introduce per-session caps or turn limits.
 
-**Example for review.** The current [submission helper](../../workers/common/github.py)
+**Example for review.** The current [submission helper](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/github.py)
 attempts a summary-only review after a submission exception. The
-[submission task](../../workers/gitops/tasks.py) receives PR state but no expected head in the
-[workflow](../../workers/workflows/pr_review.json). A definite invalid-line rejection and a
+[submission task](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/gitops/tasks.py) receives PR state but no expected head in the
+[workflow](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/workflows/pr_review.json). A definite invalid-line rejection and a
 lost response need different treatment. Only a proven rejection may consider a fallback, and
 only if policy authorizes the changed payload for the same head. An ambiguous response calls for
 reconciliation. The code exposes this risk. No duplicate post has been established.
@@ -319,23 +319,23 @@ assume their current inputs are sufficient.
 
 | Boundary | Existing code | First counterexample to rule out |
 | --- | --- | --- |
-| Build release and handoff | [Classification](../../workers/common/check_outcomes.py), [recovery](../../workers/swarm/coder_recovery.py), [graph](../../workers/swarm/coder.py), [delivery](../../workers/common/delivery.py) | A successful process with every case skipped authorizes handoff, or a dependency error sends the owner back to code. |
-| QA preparation and receipts | [Preparation](../../workers/swarm/qa.py), [runner](../../workers/common/qa_run.py), [evidence](../../workers/common/qa_live.py) | A slow or missing UI service blocks an unrelated in-process charter. An agent-written file alone certifies coverage. |
-| Product synthesis | [Assignment resolution](../../workers/common/product_v2.py), [round](../../workers/swarm/product.py) | The synthesis says complete despite a missing required artifact, or the same gap buys another full research round. |
-| PR Review | [Policy and submission](../../workers/gitops/tasks.py), [remote write](../../workers/common/github.py) | A lost response triggers another post, or the approval covers a different head. |
-| Chores | [Intake, verification and collection](../../workers/swarm/chores.py), [command inventory](../../workers/common/chores.py) | An unobserved command counts as executed, or a child repeats an effect already attempted by its parent. |
+| Build release and handoff | [Classification](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/check_outcomes.py), [recovery](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder_recovery.py), [graph](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/coder.py), [delivery](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/delivery.py) | A successful process with every case skipped authorizes handoff, or a dependency error sends the owner back to code. |
+| QA preparation and receipts | [Preparation](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/qa.py), [runner](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/qa_run.py), [evidence](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/qa_live.py) | A slow or missing UI service blocks an unrelated in-process charter. An agent-written file alone certifies coverage. |
+| Product synthesis | [Assignment resolution](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/product_v2.py), [round](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/product.py) | The synthesis says complete despite a missing required artifact, or the same gap buys another full research round. |
+| PR Review | [Policy and submission](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/gitops/tasks.py), [remote write](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/github.py) | A lost response triggers another post, or the approval covers a different head. |
+| Chores | [Intake, verification and collection](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/swarm/chores.py), [command inventory](https://github.com/conductor-oss/conductor-software-factory/blob/main/workers/common/chores.py) | An unobserved command counts as executed, or a child repeats an effect already attempted by its parent. |
 
 ## 8. What is formally checked
 
 Run `make prove-recovery` and `make prove-qa`. The new TLA+ models use the existing
-[TLC driver](../../formal/recovery/prove.py). The driver requires the intended invariant
+[TLC driver](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/prove.py). The driver requires the intended invariant
 to reject each deliberately broken variant. A parse error or timeout cannot count as proof.
 
 | Model | What TLC explores | What a failing variant would allow |
 | --- | --- | --- |
-| [FactoryDecision](../../formal/recovery/FactoryDecision.tla) | 1,728 inputs. Six modes across five workflows × six normalized observations × three action histories × all 16 combinations of cancellation, uncertainty, access and budget. Each has exactly one disposition. | Overlapping decisions, code repairs for missing tools or read-only work, a repeated repair, a false pass, a resend or an unfunded action |
-| [ReceiptFold](../../formal/recovery/ReceiptFold.tla) | 256 event subsets. Two required cases, three outcomes per attempt, a stale pass and an untrusted pass. All arrival orders and duplicate deliveries must match the batch interpretation. | Taking the last write, trusting a forged or obsolete pass, accepting partial coverage or accepting contradictory evidence |
-| [EffectProtocol](../../formal/recovery/EffectProtocol.tla) | 108 reachable states. One effect, one remaining budget unit, a competing reservation, two worker generations, optional invalidation, lost reply and a late definitive receipt. | Double submission, obsolete worker or permission, overspending, releasing uncertain spend, invented success or stale publication |
+| [FactoryDecision](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/FactoryDecision.tla) | 1,728 inputs. Six modes across five workflows × six normalized observations × three action histories × all 16 combinations of cancellation, uncertainty, access and budget. Each has exactly one disposition. | Overlapping decisions, code repairs for missing tools or read-only work, a repeated repair, a false pass, a resend or an unfunded action |
+| [ReceiptFold](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/ReceiptFold.tla) | 256 event subsets. Two required cases, three outcomes per attempt, a stale pass and an untrusted pass. All arrival orders and duplicate deliveries must match the batch interpretation. | Taking the last write, trusting a forged or obsolete pass, accepting partial coverage or accepting contradictory evidence |
+| [EffectProtocol](https://github.com/conductor-oss/conductor-software-factory/blob/main/formal/recovery/EffectProtocol.tla) | 108 reachable states. One effect, one remaining budget unit, a competing reservation, two worker generations, optional invalidation, lost reply and a late definitive receipt. | Double submission, obsolete worker or permission, overspending, releasing uncertain spend, invented success or stale publication |
 
 The first model checks one disposition per observation. It does not serialize independent
 obligations. `satisfied` means that a single requirement has evidence. `refreshEvidence`
