@@ -4,7 +4,7 @@ description: >-
   Drive the Conductor Software Factory: a swarm of coding agents run as durable Conductor workflows.
   Use when the user wants a request built in a repository (a feature, a fix, a whole program), wants work
   done from a GitHub issue, pull request or repository link, wants a finished run shipped as a pull
-  request, or wants a pull request reviewed. Triggers the `swarm`, `ship_run` and `pr_review` workflows
+  request, or wants a pull request reviewed. Triggers the `swarm_coder`, `ship_run` and `pr_review` workflows
   via the `conductor` CLI or the web console; agents run on Claude, Codex or Antigravity.
 ---
 
@@ -18,8 +18,8 @@ don't write the code yourself: you **start the right workflow**, follow it, and 
 
 | The user wants to… | Workflow | Required inputs |
 |---|---|---|
-| Build something in a local repository | `swarm` | `repoPath`, `description` |
-| Resolve a GitHub issue, follow up a pull request, or build in a GitHub repository | `swarm` | `link` (plus `description` for a bare repository link) |
+| Build something in a local repository | `swarm_coder` | `repoPath`, `description` |
+| Resolve a GitHub issue, follow up a pull request, or build in a GitHub repository | `swarm_coder` | `link` (plus `description` for a bare repository link) |
 | Open a pull request for a finished run | `ship_run` (or the console's **Open pull request**) | `repoPath`, `branch`, `head`, `title` |
 | Review an open pull request and post the review | `pr_review` | `repo`, `prNumber` |
 
@@ -50,21 +50,20 @@ authorization. For a PR review always use the decision gate below.
 Follow the execution with `conductor workflow get-execution <workflowId> -c` or the
 [local console](http://localhost:8750). Check the phase, agents, checks, and spend.
 
-The `swarm` output carries `verdict` (`DELIVERED` or `INCOMPLETE`), `delivered`, `branch`, `head`,
+The `swarm_coder` output carries `verdict` (`DELIVERED` or `INCOMPLETE`), `delivered`, `branch`, `head`,
 `spendUsd`, `rounds`, `phases`, `sourceHandoff` (where the result is), and for a link `pullRequest`,
 `ci` and `readyForReview`. Confirm the final application verdict even when Conductor says `COMPLETED`.
 Report the branch, how to inspect the result, checks, spend and any remaining work.
 Keep execution IDs and raw logs out of public comments.
 
-## Useful `swarm` inputs
+## Useful `swarm_coder` inputs
 
 All optional; every input and default is in [`docs/workflow-inputs.md`](docs/workflow-inputs.md).
 
-- `ceilingUsd` (60) and `maxRounds` (8) set initial allowances. The team requests extensions
-  when needed. `maxWidth` (10) limits repair assignments in a round.
-- With `auto`, the lead chooses the design team, spec and design documents.
-- `verifiers: auto` probes unresolved requirements only. Set `0` to disable optional probes
-  or `1` through `4` to request a count.
+- `ceilingUsd` (60) sets the initial budget. The team requests more when needed.
+- The architect assesses the request before planning. With `specs: auto`, it chooses whether
+  to skip, preserve, update or create a specification. Workstream owners write and run their
+  tests. The architect reviews the combined evidence.
 - `publish` (`pr` by default with a link, `none` without), `ready` (`ci`), `ciRounds` (2).
 - `modelProfile`: a named model profile ([`docs/model-profiles.md`](docs/model-profiles.md)).
 - `continueFrom`: a finished run to build on (the console's **Continue this work**).

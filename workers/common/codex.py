@@ -251,7 +251,7 @@ async def _run_codex_sdk(
     on_turn,
     extra_env: dict[str, str] | None = None,
     steer=None,
-    max_budget_usd: float | None = None,
+    meter=None,
     granted_roots: list[str] | None = None,
     web: bool = False,
     response_only: bool = False,
@@ -360,11 +360,13 @@ async def _run_codex_sdk(
                     approval_mode=ApprovalMode.deny_all, config=session_config,
                     **({"model": model} if model else {}))
             session_id = thread.id or session_id
+            turn_history.session_started(on_turn, session_id)
 
             handle = await thread.turn(prompt, **turn_kwargs)
 
             async def _consume():
                 nonlocal turn_idx, last_text, usage_total, completed_status, turn_error, cur_cmds, over_budget
+                baseline = None
                 async for event in handle.stream():
                     m = event.method
                     payload = event.payload
@@ -391,11 +393,19 @@ async def _run_codex_sdk(
                     if getattr(payload, "token_usage", None) is not None:
                         tu = payload.token_usage.total
                         usage_total = tu.model_dump() if hasattr(tu, "model_dump") else {}
+                        if resume_session_id:
+                            # The SDK totals span the thread. Only the last request in the
+                            # first update belongs to this invocation after resume.
+                            last = getattr(payload.token_usage, "last", None)
+                            if baseline is None and hasattr(last, "model_dump"):
+                                counts = last.model_dump()
+                                baseline = {k: max(0, v - counts.get(k, 0)) for k, v in usage_total.items()
+                                            if isinstance(v, int) and isinstance(counts.get(k), int)}
+                            for key, previous in (baseline or {}).items():
+                                usage_total[key] = max(0, usage_total.get(key, 0) - previous)
                         _fire()
-                        # The spend cap Claude's SDK enforces itself (max_budget_usd): Codex has none,
-                        # so a session ran to $6.40 under a run whose ceiling was meant to bound it.
-                        if (max_budget_usd is not None and not over_budget
-                                and _usage_cost(usage_total, model) > float(max_budget_usd)):
+                        if meter and not over_budget and not await meter.observe(
+                                _usage_cost(usage_total, model), _tokens(usage_total)):
                             over_budget = True
                             try:
                                 await handle.interrupt()
@@ -458,7 +468,7 @@ async def _run_codex_sdk(
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "status": "codex_error", "error": f"{type(ex).__name__}: {ex}",
                 **{**err_base, "turns": _live_turns(), "session_id": session_id,
-                   "tokens": _tokens(usage_total), "turn_log": turn_log}}
+                   "tokens": _tokens(usage_total), "cost_usd": _usage_cost(usage_total, model), "turn_log": turn_log}}
 
     ok = completed_status == "completed" and not turn_error and not over_budget
     structured = _final_report(last_text, output_schema, ok=ok, over_budget=over_budget)
@@ -468,8 +478,8 @@ async def _run_codex_sdk(
 
     return {
         "ok": ok,
-        # Claude's status for the same stop, so callers treat both alike (retryable, resumable).
-        "status": ("error_max_budget_usd" if over_budget
+        # Only a shared-budget interruption can resume a paid session after a grant.
+        "status": ("budget_pause" if over_budget
                    else "success" if ok else (completed_status or "codex_error")),
         "result": last_text.strip(),
         "structured": structured,
@@ -593,6 +603,7 @@ def _run_codex_cli(
             t = e.get("type")
             if t == "thread.started":
                 session_id = e.get("thread_id") or session_id
+                turn_history.session_started(on_turn, session_id)
             elif t == "turn.started":
                 turn_idx += 1
                 turn_history.event(turn_idx)
@@ -706,7 +717,7 @@ async def run_codex_agent(
     on_turn=None,
     extra_env: dict[str, str] | None = None,
     steer=None,
-    max_budget_usd: float | None = None,
+    meter=None,
     granted_roots: list[str] | None = None,
     web: bool = False,
     response_only: bool = False,
@@ -737,7 +748,7 @@ async def run_codex_agent(
             return _restore_optional(await _run_codex_sdk(
                 text, worktree=worktree, model=model, write=write, effort=effort,
                 output_schema=schema, resume_session_id=resume,
-                on_turn=on_turn, extra_env=extra_env, steer=steer, max_budget_usd=max_budget_usd,
+                on_turn=on_turn, extra_env=extra_env, steer=steer, meter=meter,
                 granted_roots=granted_roots, web=web, on_command=on_command, response_only=response_only, planning=planning,
                 disable_subagents=disable_subagents, endpoint=endpoint, host=host), schema)
         log.info("codex driver: CLI fallback (%s)",
@@ -763,8 +774,6 @@ async def run_codex_agent(
             res = {**res, "ok": False, "status": "codex_error",
                    "error": "the session ended without the structured result its schema asks for"}
     res = with_subagents(res, since=started)
-    if not local and max_budget_usd is not None and (res.get("cost_usd") or 0) > max_budget_usd:
-        res.update(ok=False, status="error_max_budget_usd", error="Codex exceeded the session spending budget")
     return res
 
 

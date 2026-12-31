@@ -26,10 +26,11 @@ import time
 
 from conductor.client.worker.worker_task import worker_task
 
-from common.qa_live import RUNS_AT_ONCE
+from common.qa_live import RUNS_AT_ONCE, evidence_dir
+from common.execution import digest
 from common.results import fail, ok
 
-STATE_DIR = os.path.join(".cc-cache", "qa-measurement")
+STATE_DIR = "measurements"
 STATE_KEEP_S = 24 * 3600   # kept a day: a retried step reads it, nothing later does (measure.py STATE_KEEP_S)
 TASK, CHAIN = "qa_test_run", "qa_test_chain"
 INPUT_KEYS = ("workdir", "measurement", "job", "test")
@@ -65,7 +66,7 @@ def _write(path: str, data) -> None:
 
 # ─────────────────────────────── what a measurement keeps ───────────────────────────────
 def state_path(work: str, key: str) -> str:
-    return os.path.join(work, STATE_DIR, f"{key}.json")
+    return os.path.join(evidence_dir(work), STATE_DIR, digest(key) + ".json")
 
 
 def read_state(work: str, key: str) -> dict:
@@ -77,7 +78,7 @@ def write_state(work: str, key: str, state: dict) -> None:
 
 
 def result_path(work: str, key: str, job_key: str) -> str:
-    return os.path.join(work, STATE_DIR, key, f"{job_key}.json")
+    return os.path.join(evidence_dir(work), STATE_DIR, digest(key), digest(job_key) + ".json")
 
 
 def read_result(work: str, key: str, job_key: str) -> dict | None:
@@ -89,7 +90,7 @@ def prune(work: str, now: float | None = None) -> None:
     """A measurement's plan and results older than a day go: only a retry of its own steps reads them."""
     from common import fs
     now = time.time() if now is None else now
-    folder = os.path.join(work, STATE_DIR)
+    folder = os.path.join(evidence_dir(work), STATE_DIR)
     for name in os.listdir(folder) if os.path.isdir(folder) else []:
         path = os.path.join(folder, name)
         try:
@@ -165,6 +166,10 @@ def run_job(work: str, key: str, job: dict, *, stop_if=None) -> dict:
         return {**found, "answeredFromKept": True}
     from swarm import qa as qa_tasks
     env = qa_tasks._env(work)
+    if job.get("again"):
+        env["QA_SAMPLE"] = "confirm-prior-pass"
+    elif job.get("perf"):
+        env["QA_SAMPLE"] = "performance-" + job["key"]
     if job.get("baselinesUpdate"):
         env["QA_BASELINES"] = "update"   # the kit records the current look instead of comparing
     command, label = str(job.get("command") or ""), str(job.get("label") or job["key"])

@@ -1,17 +1,15 @@
 """Workers of the ``swarm`` workflow. Each is plumbing: no policy, no classification of failures."""
 from __future__ import annotations
 
-import contextlib
 import fcntl
+import hashlib
 import json
 import logging
-import math
 import os
 import re
 import shlex
 import shutil
 import sys
-import threading
 import time
 
 from conductor.client.worker.worker_task import worker_task
@@ -97,18 +95,8 @@ def build_review_schema(item):
 
 
 ROUND_KIND, REPORT_KIND, CLAIM_KIND = "swarm_round", "swarm_report", "swarm_claim"
-MAX_ITEM_WAITS = 2   # attempts an item may spend saying it waits on a sibling, beside its reworks
 GATE_KIND = "swarm_gate"
 INTERMITTENT_KIND = "swarm_intermittent"  # checks that failed once and passed when run again (swarm_measure)
-# A build item its review does not accept goes straight back to an agent, one rung up, up to
-# this many times in its round, instead of waiting for the round review (run R271: items sat stuck 7-9 min).
-MAX_ITEM_REWORKS = 1  # a rejected item is reworked once in its round; failing that, the lead's review decides. Two
-# reworks, each a rung higher, made an item take three build sessions and reviews (the third on the slowest model):
-# run face0176's fidelity-gate ran 25 minutes for one item, and items took tens of minutes (2026-12-03).
-# An item its agent could not finish because another item of the round has not landed yet is waiting, not stuck: it
-# restarts on the same rung the moment that item is accepted (run R215: four of five climbs were agents waiting on
-# a sibling's code, and the stronger rung did nothing the landed sibling did not).
-AUTHOR_MIN_USD = 1.5
 # Integrating a round is the same job whatever the repository: the round review's ladder learns across
 # all of them (every run of a request in a fresh folder would otherwise start from nothing).
 ROUND_REVIEW_REPO = "*any repository*"
@@ -439,7 +427,7 @@ def swarm_setup(task):
         # writes it in (and, into a tree with no code yet, its scaffold); a product run writes only its rules and
         # design, for the mocks and the build after it; QA and deploy read it and change nothing.
         from common import app_templates, ux_themes
-        is_build = flow in ('', 'build', 'swarm')
+        is_build = flow in ('', 'build', 'swarm', 'swarm_coder')
         auth_enabled = is_build and str(i.get('authentication')).lower() == 'true'
         selected = i.get('template')
         if auth_enabled and not selected and not app_templates.in_tree(work) and not app_templates.has_code(work):
@@ -513,6 +501,7 @@ def swarm_setup(task):
         have = spec_mod.existing_kind(work)
         existing_checks, design_docs = spec_mod.read_checks(work), spec_mod.design_docs(work)
         guide = spec_mod.plan_guide(specs, design, have, existing_checks, design_docs)
+        guide["specRules"] = spec_mod.architect_rules(specs, have)  # swarm_coder_v3
         # R053 built the SDK twice in planning despite required design docs.
         # Planning never writes the product, even for a one-item change.
         plan_schema = PLAN_SCHEMA
@@ -523,6 +512,13 @@ def swarm_setup(task):
                 f"Required settings (design={design}, specs={specs}, verifiers={verifiers}). "
                 "Direct build is unavailable. Plan the implementation as an item and leave product code "
                 "to its owner. Honor the settings below. " + guide["designGuide"])
+        if i.get("workstreamChecks"):
+            from swarm import coder_plan
+            plan_schema = coder_plan.contract_schema(plan_schema)
+            guide["designGuide"] = (f"Design mode {design}, specification mode {specs}. "
+                                    f"Existing specification {have or 'none'}. "
+                                    "Decide whether design docs are needed. For always include design/workstreams.md. "
+                                    "For none leave docs empty. The harness renders any required documents.")
         if is_build and existing_checks:
             from common import context_pack
             guide["existingChecks"] += context_pack.check_driver_evidence(work, existing_checks)
@@ -545,7 +541,7 @@ def swarm_setup(task):
             seed_from(str(i.get("continueFrom")).strip(), str(task.workflow_instance_id))
         # A run resumes only a build: a fix run started from a QA run, a product hand-over or a deploy plans its own
         # work. Every continuation gets the earlier run in its starting pack (common/context_pack.py since_part).
-        resume = _resume_phase(work, i if earlier.get("kind") in ("", "swarm") else {**i, "continueFrom": ""})
+        resume = _resume_phase(work, i if earlier.get("kind") in ("", "swarm", "swarm_coder") else {**i, "continueFrom": ""})
         resume_items = _unfinished_items(str(i.get("continueFrom") or "").strip()) if resume == "build" else []
         # One small completion before planning: the plan's effort, whether a team is needed at all, and what the plan
         # is given: the stacks, the spec kind and the skills the request uses (common/plan_effort.py). What a person
@@ -555,11 +551,11 @@ def swarm_setup(task):
         judged = (plan_effort.before_planning(i, work, str(i.get("description") or ""), run_id,
                                               skills=[(s.name, s.description) for s in chosen if s.name not in named]
                                               if all_skills else None)
-                  if is_build and resume != "build" else {})
+                  if is_build and resume != "build" and not i.get("workstreamChecks") else {})
         # R001 introduced a new TLA+ proof on a follow-up with no existing
         # model. Effort can increase without changing the prior spec contract.
         spec_reason = str(judged.get("why") or "").strip()
-        if is_build and resume == "plan" and existing_checks and specs == "auto" and not have:
+        if is_build and not i.get("workstreamChecks") and resume == "plan" and existing_checks and specs == "auto" and not have:
             judged["spec"] = "none"
             spec_reason = ("Follow-up on delivered code without a generated spec. Preserve that choice unless the "
                            "current request explicitly asks for a spec.")
@@ -572,7 +568,7 @@ def swarm_setup(task):
         detected = _stacks_mod.detect(work)
         # QA tests code that exists: its stacks are the tree's.
         only = judged.get("stacks") if isinstance(judged.get("stacks"), list) else (detected if flow == "qa" and detected else None)
-        if only is not None:
+        if only is not None or i.get("workstreamChecks"):
             _write_cache(work, _stacks_mod.RULES_REL, _stacks_mod.guide(detected, i.get("mobilePlatform")))
         if earlier:
             from common import context_pack
@@ -607,6 +603,14 @@ def swarm_setup(task):
             guide['specGuide'] += ('\nKeep the managed login launcher, gateway and auth_config.md. Never replace them '
                                    'with direct dev servers. Docker is required. Local Dex prompts for the email and '
                                    'password described in auth_config.md. Never log or commit credentials.')
+        guidance = (app_templates.guide(template) + ux_themes.guide(worn)
+                    + str(scaffolded.get("stacksGuide") or ""))
+        if i.get("workstreamChecks"):
+            # The native assessment replaces the sizing call, even for a restored build.
+            guide["assessment"] = coder_plan.assessment_request(
+                i, work, specs=specs, design=design, have=have, checks=existing_checks, earlier=earlier,
+                previous=previous_measure, new_project=new_project, skill_plan=skill_plan, offered=chosen,
+                named=named, guidance=guidance)
         resolution = i.get("modelResolution") or {}
         route = team_mod.planning_route(architects, design, resume, established=is_build and not new_project
                                         and bool(have and existing_checks) and specs in ("auto", have)
@@ -634,9 +638,7 @@ def swarm_setup(task):
                          "skills": skills_mod.compact(skill_plan, [s.name for s in chosen]), "skillsLeftOut": left_out,
                          "skillsInstalled": fetched,
                          "architects": architects, "verifiers": verifiers, "teamGuide": team_mod.team_guide(architects), "kickoffGuide": team_mod.kickoff_guide(designers),
-                         "stacksGuide": _stacks_mod.guide(detected, i.get("mobilePlatform"), only)
-                                        + app_templates.guide(template) + ux_themes.guide(worn)
-                                        + str(scaffolded.get("stacksGuide") or ""),
+                         "stacksGuide": _stacks_mod.guide(detected, i.get("mobilePlatform"), only) + guidance,
                          "theme": worn["id"] if worn else "",
                          # A product review (common/product.py REVIEW_GUIDE): what the product lead's plan and review read.
                          "reviewGuide": review_guide,
@@ -786,48 +788,9 @@ def _graph(items: list[dict], board_items: dict) -> tuple[dict, dict]:
         if gone:
             deps[i] = [d for d in deps[i] if d not in cycle]
             loosened.setdefault(i, []).append("a dependency cycle (" + ", ".join(sorted(cycle)) + "): they start side by side")
-    _flatten(deps, loosened)
+    # Keep valid edges even in a long chain. A preview once ran before the
+    # prototype existed because a wave limit rewrote its prerequisites.
     return deps, loosened
-
-
-# A round runs in at most three waves: what waits for nothing, what waits only for that, and the final consumers. A
-# deeper chain runs one agent at a time while the rest of the team waits: product run R190 chained research, the
-# bar's data, the mocks and the persona walk, four agents for 5 minutes and then one at a time for 30.
-MAX_WAVES = 3
-
-
-def _flatten(deps: dict[str, list[str]], loosened: dict[str, list[str]]) -> None:
-    """Keep every chain within ``MAX_WAVES`` (in place). A middle link is cut, never the last: an item in the last
-    allowed wave that others wait for stops waiting on its middle-wave dependencies and waits on what they wait on,
-    so it runs beside them. The final consumer keeps its wait (the persona walk still waits for the mocks; the
-    mocks stop waiting for the bar's data and run beside it, both after the research). Items share one tree, and
-    the item told it runs beside its former dependency reads that one's work as it lands."""
-    def levels() -> dict[str, int]:
-        memo: dict[str, int] = {}
-
-        def level(i: str, path: frozenset = frozenset()) -> int:
-            if i not in memo:
-                memo[i] = 1 + max((level(d, path | {i}) for d in deps.get(i, []) if d not in path), default=0)
-            return memo[i]
-        for i in deps:
-            level(i)
-        return memo
-    while True:
-        lv = levels()
-        if max(lv.values(), default=0) <= MAX_WAVES:
-            return
-        waited_on = {d for ds in deps.values() for d in ds}
-        cut = sorted(i for i in deps if lv[i] >= MAX_WAVES and i in waited_on
-                     and any(lv[d] > 1 for d in deps[i]))
-        if not cut:
-            return
-        for i in cut:
-            middle = [d for d in deps[i] if lv[d] > 1]
-            inherited = [g for d in middle for g in deps.get(d, [])]
-            deps[i] = list(dict.fromkeys([d for d in deps[i] if lv[d] == 1] + inherited))
-            loosened.setdefault(i, []).append(
-                "runs beside " + ", ".join(middle) + " instead of after: a round runs in at most "
-                f"{MAX_WAVES} waves, so read their work as it lands in the shared tree")
 
 
 def _miss_cause(out: dict) -> str:
@@ -845,7 +808,8 @@ def _miss_cause(out: dict) -> str:
         return "needs_permission"
     if not _mapping(out) or status in ("sdk_error", "bad_worktree", "unsupported_context_paths", "no_result"):
         return "agent_unavailable"
-    if status == "error_max_budget_usd":
+    if status == "error_max_budget_usd" or any(
+            re.search(r"\bcap_reached\b", str(b)) for b in _list(_mapping(out.get("structured")).get("blockers"))):
         return "cap_reached"
     return "not_accepted"
 
@@ -887,10 +851,7 @@ _CTX_KEYS = ("round", "runId", "workdir", "branch", "description", "repoPath", "
 
 @worker_task(task_definition_name="swarm_dispatch")
 def swarm_dispatch(task):
-    """Start a round: record its item graph, mark which items wait on which, and start every item with
-    nothing to wait for as its own ``swarm_item`` sub-workflow. Each item, once reviewed, starts the
-    items that were waiting on it (``swarm_item_release``): dependency chains of any depth run as nested
-    sub-workflows, every item starting the moment its last dependency is accepted."""
+    """Compile this round into a single Conductor graph with explicit dependencies."""
     i = task.input_data or {}
     try:
         out, line = _dispatch(i, [_mapping(x) for x in _list(i.get("items"))], int(i.get("round") or 0), protect=True)
@@ -901,14 +862,10 @@ def swarm_dispatch(task):
 
 def _reader_tasks(i, work, run, jobs):
     """Independent source questions can start before kickoff makes any design decisions (R306)."""
-    from common import budget_gate, context_pack, permissions, prompt_files
+    from common import context_pack, prompt_files
     tasks, inputs = [], {}
     plan = {"readerTasks": tasks, "readerInputs": inputs}
     if not jobs:
-        return plan
-    ceiling = permissions.ceiling(run, i.get("ceilingUsd"))
-    remaining = ceiling - budget_gate.read_spend(run)["usd"]
-    if ceiling > 0 and remaining <= 0:
         return plan
     for n, (job, source) in enumerate(zip(jobs, context_pack.read_batches(work, jobs)), 1):
         if not source:
@@ -922,7 +879,6 @@ def _reader_tasks(i, work, run, jobs):
             "modelRole": "code", "modelTier": 0, "modelResolution": i.get("modelResolution"),
             "effort": "medium", "sharedTree": True, "includeRepoGuide": False, "skills": [],
             "feedbackRunId": run, "feedbackItem": ref, "spendRunId": run, "spendAuthor": ref,
-            **({"maxBudgetUsd": remaining / (4 * len(jobs))} if ceiling > 0 else {}),
             "schema": {"type": "object", "additionalProperties": False, "required": ["findings", "missing"],
                        "properties": {"findings": {"type": "string"},
                                       "missing": {"type": "array", "items": {"type": "string"}}}}}
@@ -972,7 +928,7 @@ def swarm_design_dispatch(task):
 
 def round_flow(i: dict, items: list[dict]) -> str:
     """The kind of run a round belongs to: the step's `flow` input, else the flow its items carry (a QA charter, a product
-    lens each say theirs). No workflow passes `flow` to swarm_dispatch, so a product round was
+    lens each say theirs). Before Product passed `flow` to swarm_dispatch, a product round was
     taken for a build's, and its `screens-contract` item was dropped as QA's work for the word "screens": product run
     R214 handed it out in rounds 2 and 3, started nothing, and ended INCOMPLETE (2026-12-04)."""
     given = str(i.get("flow") or "").strip().lower()
@@ -984,7 +940,7 @@ def round_flow(i: dict, items: list[dict]) -> str:
 
 
 def _dispatch(i: dict, items: list[dict], rnd: int, *, protect: bool, graph: str = "graph") -> tuple[dict, str]:
-    """Record a round's item graph on the board and the dynamic-fork entries of the items that start now."""
+    """Record the round on the board and return its executable graph."""
     from common import team_board
     items = [{**x, "id": str(x["id"]).strip()} for x in items if str(x.get("id") or "").strip()]
     from swarm import team as team_mod
@@ -1022,7 +978,7 @@ def _dispatch(i: dict, items: list[dict], rnd: int, *, protect: bool, graph: str
         named = {str(x.get("id")) for x in items}
         items = items + open_planned(run, rnd, named)
     work = str(i.get("workdir") or "")
-    if work and flow in ("", "swarm", "build"):
+    if work and flow in ("", "swarm", "swarm_coder", "build"):
         from swarm import fix_targets
         prior = {r["id"]: r for r in _last_reds(work) if verification.blocked(r)}
         for index, item in enumerate(items):
@@ -1038,6 +994,8 @@ def _dispatch(i: dict, items: list[dict], rnd: int, *, protect: bool, graph: str
                 elif check["id"] in prior:
                     blockers.append(prior[check["id"]])
             items[index] = verification.recovery_item(item, blockers, checks)
+    if i.get("workstreamChecks") is True:
+        items = [{**item, "workstreamChecks": True} for item in items]
     deps, loosened = _graph(items, board_items)
     items = _start_order(items, deps, team_mod)
     ctx = {k: i.get(k) for k in _CTX_KEYS}
@@ -1088,23 +1046,6 @@ def release_held(run: str, items: dict) -> list[str]:
         out.append(iid)
     return out
 
-
-def ask_for_budget(run: str, rnd: int, i: dict, waiting: list[str], need_usd: float | None = None,
-                   ahead: int = 0) -> dict:
-    """Ask an approver for more budget now, when work waits for it, instead of at the round's end: the request is on
-    the run's page (Add budget and continue) and the supervisor tells the people following. Run face0176 ran out
-    mid-round and kept starting sessions it could not pay for; nobody was asked (2026-12-03). One request per ceiling."""
-    from common import budget_gate, permissions as perm_mod
-    ceiling = perm_mod.ceiling(run, i.get("ceilingUsd"))
-    spent = float(budget_gate.read_spend(run).get("usd") or 0)
-    return perm_mod.ask_budget(run, rnd, spent=spent, limit=ceiling, need_usd=need_usd,
-                               why=f"{len(waiting)} item(s) wait for budget: " + ", ".join(waiting[:8])
-                               + (" …" if len(waiting) > 8 else "")
-                               + (f". With the round's other items not yet started ({ahead} in all) they need about "
-                                  f"${math.ceil(need_usd)} more" if need_usd and ahead > len(waiting) else
-                                  f". They need about ${math.ceil(need_usd)} more" if need_usd else "")
-                               + ("; the rest of the run carries on meanwhile, and each starts the moment the money is "
-                                  "there." if need_usd else ""))
 
 
 def open_planned(run: str, rnd: int, exclude: set, *, mark: bool = True) -> list[dict]:
@@ -1174,49 +1115,31 @@ def open_planned(run: str, rnd: int, exclude: set, *, mark: bool = True) -> list
 
 
 def stages(deps: dict[str, list[str]], order: list[str]) -> list[list[dict]]:
-    """The round's graph as nested branches (pure): each stage a list of trees ``{"id", "then": [trees]}``. An item
-    whose only dependency not met before the stage is an item of the stage runs in that item's branch, right after it
-    (beside its siblings in a fork of their own); only an item needing different branches starts a new tree in a later
-    group. Groups describe nesting only. _compile_round joins the specific edges between them. ``deps`` has no cycle (_graph broke them); ``order`` is the start
-    order."""
+    """Group branches for layout. A group is never a scheduling barrier.
+
+    Every producer starts a branch. A leaf can share the branch of its
+    last remaining parent. All other edges become readiness joins in
+    _compile_round. This bounds control nesting (outer fork, producer
+    fork, readiness switch) independently of dependency chain length.
+    """
+    producers = {parent for parents in deps.values() for parent in parents}
     placed: set[str] = set()
     left = [x for x in order if x in deps]
-    out: list[list[dict]] = []
+    out = []
     while left:
-        node: dict[str, dict] = {}
-        parent: dict[str, str] = {}
-        roots = []
+        roots = {x: {"id": x, "then": []} for x in left if placed.issuperset(deps[x])}
+        if not roots:
+            raise ValueError("Unresolved round dependencies: " + ", ".join(left))
         for x in left:
-            if all(d in placed for d in deps.get(x, [])):
-                node[x] = {"id": x, "then": []}
-                roots.append(node[x])
-        changed = True
-        while changed:
-            changed = False
-            for x in left:
-                if x in node:
-                    continue
-                unmet = [d for d in deps.get(x, []) if d not in placed]
-                if not unmet or not all(d in node for d in unmet):
-                    continue
-                # The deepest of them, when every other one runs before it in its own branch: x goes right after it.
-                for y in unmet:
-                    above, p = set(), parent.get(y)
-                    while p:
-                        above.add(p)
-                        p = parent.get(p)
-                    if all(d == y or d in above for d in unmet):
-                        node[x] = {"id": x, "then": []}
-                        node[y]["then"].append(node[x])
-                        parent[x] = y
-                        changed = True
-                        break
-        if not roots:   # cannot happen without a cycle; never loop forever on one
-            roots = [{"id": x, "then": []} for x in left]
-            node = {x: r for x, r in zip(left, roots)}
-        out.append(roots)
-        placed |= set(node)
-        left = [x for x in left if x not in node]
+            if x in roots or x in producers:
+                continue
+            unmet = [p for p in deps[x] if p not in placed]
+            if len(unmet) == 1 and unmet[0] in roots:
+                roots[unmet[0]]["then"].append({"id": x, "then": []})
+        out.append(list(roots.values()))
+        placed.update(roots)
+        placed.update(child["id"] for node in roots.values() for child in node["then"])
+        left = [x for x in left if x not in placed]
     return out
 
 
@@ -1316,20 +1239,9 @@ def round_workflow(rnd: int, flows: dict[str, dict], inputs: dict[str, dict], pl
             "version": 1, "schemaVersion": 2, "tasks": tasks, "outputParameters": {}}
 
 
-def _compile_round(run: str, rnd: int, i: dict, items: list[dict], deps: dict, loosened: dict, width: int, ctx: dict,
-                   team_mod, protected: dict, graph: str = "graph") -> tuple[dict, str]:
-    """Compile the round as one fork. Nested chains stay local, cross-branch joins name only
-    the prerequisites of that item. Each item's budget is reserved when the item actually starts."""
-    from common import team_board
-    order = [it["id"] for it in items]
-    by_id = {it["id"]: it for it in items}
-    # Every item joins the graph, whatever the money left: an attempt the money does not pay for waits in its round,
-    # at its first step (swarm_item_prep, _budget_gate), and starts the moment money comes, while an approver is asked.
-    # Choosing here what the room paid for left run R015's 13 other items out until the round ended, with the $75
-    # its person added during the round unused; QA and product rounds left a charter out "for a later round or the
-    # report" the same way (2026-12-04).
-    graph_deps = {x: [d for d in deps.get(x, []) if d in order] for x in order}
-    # The graph as nested fork/join (stages): what does not depend on each other runs side by side, and an item starts
+def _round_layout(graph_deps, order):
+    """Lay out the compatibility graph for parents that consume dynamicTasks."""
+    # The graph as one fork: what does not depend on each other runs side by side, and an item starts
     # as soon as what it depends on is done, not when a whole wave is. A fork is as wide as its items: Conductor queues
     # what the fleets cannot take yet. What bounds a swarm is the budget (above) and the fleets' sessions.
     plan = stages(graph_deps, order)
@@ -1352,13 +1264,30 @@ def _compile_round(run: str, rnd: int, i: dict, items: list[dict], deps: dict, l
             if stage_of[parent] != stage_of[x]:
                 nodes[x].setdefault("needs", []).append(parent)
                 nodes[parent]["signal"] = True
-    plan = [[t for group in plan for t in group]]
+    return [[t for group in plan for t in group]], batches
+
+
+def _compile_round(run: str, rnd: int, i: dict, items: list[dict], deps: dict, loosened: dict, width: int, ctx: dict,
+                   team_mod, protected: dict, graph: str = "graph") -> tuple[dict, str]:
+    """Record the plan and compile the dependency graph for the calling workflow."""
+    from common import team_board
+    order = [it["id"] for it in items]
+    by_id = {it["id"]: it for it in items}
+    # Every item joins the graph, whatever the money left: an attempt the money does not pay for waits in its round,
+    # at its first step (swarm_item_prep, run_budget.check), and starts the moment money comes, while an approver is asked.
+    # Choosing here what the room paid for left run R015's 13 other items out until the round ended, with the $75
+    # its person added during the round unused; QA and product rounds left a charter out "for a later round or the
+    # report" the same way (2026-12-04).
+    graph_deps = {x: [d for d in deps.get(x, []) if d in order] for x in order}
+    inline_product = i.get("inlineWorkflow") is True and round_flow(i, items) == "product"
+    # The Product board derives its stages from the same declared edges as the native graph.
+    plan, batches = ([], []) if inline_product else _round_layout(graph_deps, order)
     flows, inputs = {}, {}
     for x in order:
         flows[x], inputs[x] = _item_flow(by_id[x], ctx)
     # The check authors of the run's planning, beside round 1's items (swarm_authoring): each a branch of the first
     # stage, read by nothing in the graph, done before the round's measurement as the items are.
-    authors = _authors(run) if run and graph == "graph" and rnd == 1 else []
+    authors = _authors(run) if run and graph == "graph" and rnd == 1 and not inline_product else []
     for t, given in authors:
         x = t["taskReferenceName"]
         flows[x], inputs[x] = {k: v for k, v in t.items() if k != "inputParameters"}, given
@@ -1390,6 +1319,14 @@ def _compile_round(run: str, rnd: int, i: dict, items: list[dict], deps: dict, l
                 team_board.set_state(run, "harness", x, team_board.BACKLOG, attempt=rnd,
                                      reason=f"in round {rnd}'s graph: starts when {', '.join(graph_deps[x])} "
                                             f"{'is' if len(graph_deps[x]) == 1 else 'are'} done")
+    graph_input = {"ctx": ctx, **{f"e{n}": {k: v for k, v in inputs[x].items() if k not in ctx}
+                                  for n, x in enumerate(flows)}}
+    if inline_product:
+        from swarm.product_graph import compile_charters
+        definition = compile_charters(flows, inputs, ctx, graph_deps, rnd)
+        return ({"workflowDefinition": {**definition, "inputTemplate": graph_input}, "count": len(order),
+                 "waiting": {k: v for k, v in graph_deps.items() if v}, "loosened": loosened, "batches": batches},
+                f"Product round {rnd}: {len(order)} planned charters")
     if not order and not authors:
         return ({"dynamicTasks": [], "dynamicTasksInput": {}, "count": 0, "waiting": {}, "loosened": loosened},
                 f"round {rnd}: no item")
@@ -1397,9 +1334,6 @@ def _compile_round(run: str, rnd: int, i: dict, items: list[dict], deps: dict, l
     task = {"name": "swarm_round_graph", "taskReferenceName": ref, "type": "SUB_WORKFLOW", "optional": True,
             "subWorkflowParam": {"name": "swarm_round_graph",
                                  "workflowDefinition": round_workflow(rnd, flows, inputs, plan, shared=tuple(ctx))}}
-    # What every item shares goes in once (``ctx``); each item adds only itself (round_workflow).
-    graph_input = {"ctx": ctx, **{f"e{n}": {k: v for k, v in inputs[x].items() if k not in ctx}
-                                  for n, x in enumerate(flows)}}
     return ({"dynamicTasks": [task], "dynamicTasksInput": {ref: graph_input},
              "count": len(order), "waiting": {k: v for k, v in graph_deps.items() if v}, "loosened": loosened,
              "batches": batches},
@@ -1433,7 +1367,7 @@ def author_files(run: str, work: str) -> list[str]:
         if check.get("file"):
             out.append(os.path.normpath(str(check["file"])).replace(os.sep, "/"))
         if given.get("templateKey") == "swarm_author_adapter":
-            out.append(".cc/conformance")
+            out.extend((".cc/conformance", ".cc/build.json"))
     return out
 
 
@@ -1468,47 +1402,15 @@ def _round_facts(run: str, rnd: int, kind: str) -> list[dict]:
     return [_mapping(f.get("data")) for f in bb.read_facts(run, kind=kind) if round_of(_mapping(f.get("data"))) == int(rnd)]
 
 
-def _wait_for_budget(task, run: str, rnd: int, i: dict, it: dict, gate: dict, ceiling: float):
-    """The attempt waits in its round for money: on the board ("Waits for budget", with what it needs), in Conductor
-    (this task in progress, looked at again every BUDGET_RECHECK_S), and with an approver asked for what all the waiting
-    work lacks."""
-    from common import blackboard as bb, team_board
-    board = team_board.fold_board(run)["items"]
-    waiting = sorted({k for k, x in board.items() if x.get("state") == team_board.BUDGET} | {str(it["id"])})
-    # What is asked for is what the round's work not yet started lacks, the items behind the waiting ones too: asked
-    # for the waiting item alone, proof run R289 asked for $1 with five more of its round's items to come, each of
-    # which would have asked again.
-    graph = (_round_facts(run, rnd, ROUND_KIND) or [{}])[-1]
-    started = {str(_mapping(f.get("data")).get("item")) for f in bb.read_facts(run, kind="dispatch")
-               if _mapping(f.get("data")).get("round") == rnd}
-    # ...and the waiting ones themselves, a rework among them (it started once, so it is no longer "not started").
-    ahead = [_mapping(x) for x in _list(graph.get("items"))
-             if str(_mapping(x).get("id")) not in started or str(_mapping(x).get("id")) in waiting] or [it]
-    # What the waiting work lacks is counted against what is not yet SPENT: money the attempts now running hold comes
-    # back as each finishes (an attempt spends far less than the two caps it holds), and asks nobody. Counted against
-    # the room, the six-architect design round of run R020 asked its person for $6 at 14 s, with $0.28 of $15 spent:
-    # three attempts held $12.40 and finished having spent about $0.55 each, and the rest started on their own.
-    from common import budget_gate
-    unspent = float(ceiling) - float(budget_gate.read_spend(run).get("usd") or 0)
-    lacks = sum(_session_need(run, x) for x in ahead) - unspent
-    first = not _mapping(task.output_data).get("waitingForBudget")
-    if first or (board.get(str(it["id"])) or {}).get("state") != team_board.BUDGET:
-        team_board.set_state(run, "harness", str(it["id"]), team_board.BUDGET, attempt=rnd,
-                             reason=f"waits for budget: needs ${gate['need']:.2f} for its sessions, ${max(gate['room'], 0):.2f} "
-                                    + ("is left; an approver is asked, and it starts the moment the money is there"
-                                       if lacks > 0 else "is left; the work running now holds the rest, and it starts as "
-                                                         "that work finishes"))
-    if lacks <= 0:
-        return wait(task, BUDGET_RECHECK_S, {"waitingForBudget": True, "needUsd": gate["need"], "roomUsd": gate["room"],
-                                             "ceilingUsd": ceiling, "request": None, "itemId": it["id"]},
-                    [f"[swarm_item_prep] {it['id']} waits for the money running work holds: needs ${gate['need']:.2f}, "
-                     f"${gate['room']:.2f} free, ${unspent:.2f} unspent"] if first else None)
-    short = max(lacks, 1.0)
-    req = ask_for_budget(run, rnd, i, waiting, need_usd=short, ahead=len(ahead))
-    return wait(task, BUDGET_RECHECK_S, {"waitingForBudget": True, "needUsd": gate["need"], "roomUsd": gate["room"],
-                                         "ceilingUsd": ceiling, "request": req.get("id"), "itemId": it["id"]},
-                [f"[swarm_item_prep] {it['id']} waits for budget: needs ${gate['need']:.2f}, ${gate['room']:.2f} left; "
-                 f"asked for ${short:.0f} (request {req.get('id')})"] if first else None)
+def _wait_for_budget(task, run: str, it: dict, gate: dict):
+    from common import team_board
+    ceiling = gate["limit"]
+    team_board.set_state(run, "harness", str(it["id"]), team_board.BUDGET,
+                         attempt=int(it.get("attempt") or 1), waiting_for="budget",
+                         reason=f"Run budget of ${ceiling:.2f} exhausted")
+    return wait(task, BUDGET_RECHECK_S, {"waitingForBudget": True, "roomUsd": gate["room"],
+                                         "ceilingUsd": ceiling, "request": gate["request"], "itemId": it["id"]},
+                [f"Waiting for more run budget ({gate['request']})"])
 
 
 GIVEN_FILES = 24
@@ -1548,20 +1450,29 @@ def given_files(work: str, run: str, it: dict, graph_items: list[dict]) -> list[
 
 @worker_task(task_definition_name="swarm_item_prep", thread_count=_polling.item_step_threads())
 def swarm_item_prep(task):
-    """Everything one item's two sessions need: its implementer on the rung the architect chose, its
-    reviewer on the review ladder's rung that history says gets this kind of item reviewed, and each
-    session's share of what is left of the ceiling."""
+    """Prepare the implementer and reviewer tiers and check their shared run budget."""
     i = task.input_data or {}
     try:
-        from common import budget_gate, rung_policy, team_board
+        from common import rung_policy, team_board
         from common import blackboard as bb
         from swarm import team as team_mod
         it = _mapping(i.get("item"))
         run, rnd = str(i.get("runId") or ""), int(i.get("round") or 0)
         resolution = i.get("modelResolution")
+        dispatch = {}
+        ticket = {}
+        if it.get("coderLocalLoop") or it.get("coderSinglePass"):
+            from swarm import coder_recovery
+            ticket, held = coder_recovery.issue(task, i)
+            if held is not None:
+                return held
+            it = ticket["item"]
+            dispatch = coder_recovery.options(ticket)
+            if ticket["mode"] in ("recheck", "deferred"):
+                return ok(task, {**dispatch, "itemId": it["id"], "prepared": "yes", "rung": it.get("rung", 0)})
         design = team_mod.is_design(it)
         # A QA charter (``flow: "qa"``, common/qa.py): a tester and a challenger instead of an implementer and a
-        # reviewer, on the same ladders, spend caps and board.
+        # reviewer, on the same ladders, run budget and board.
         qa_flow = str(it.get("flow") or "") == "qa"
         # A product lens (``flow: "product"``, common/product.py): a lens and a skeptic, with web search.
         product_flow = str(it.get("flow") or "") == "product"
@@ -1570,7 +1481,12 @@ def swarm_item_prep(task):
         top = _ladder_top(resolution, role)
         rung = min(max(int(it.get("rung") or 0), 0), top)
         rung_reason = "chosen by the architect"
-        if not design:
+        if "codingRung" in ticket:
+            role, top, rung = "coding_loop", ticket["codingTop"], ticket["codingRung"]
+            if "codingTier" in ticket:
+                dispatch["codingTier"] = ticket["codingTier"]
+            rung_reason = ("first coding tier" if rung == 0 else "promoted by a verified workstream test failure")
+        elif not design:
             # Hill climbing over the code ladder (common/rung_policy): an item starts at least on the cheapest rung
             # that has got this kind of item done here. The architect may start it higher, never lower.
             floor, why = rung_policy.start_rung(rung_policy.repo_key(str(i.get("repoPath") or "")), role="code",
@@ -1582,69 +1498,36 @@ def swarm_item_prep(task):
             elif floor > rung:
                 rung, rung_reason = floor, f"raised from the architect's rung {rung}: {why}"
             elif int(it.get("attempt") or 1) > 1:
-                rung_reason = f"attempt {it.get('attempt')}: one rung up from the attempt its review did not accept"
+                rung_reason = f"attempt {it.get('attempt')} on rung {rung}"
             else:
                 rung_reason = f"chosen by the architect ({why})"
         review_rung, review_reason = rung_policy.start_rung(
             rung_policy.repo_key(str(i.get("repoPath") or "")), role="review", kind=str(it.get("kind") or "item"),
             top=_ladder_top(resolution, "review"))
-        from common import product as product_mod
-        deep = product_flow and str(it.get("lens") or "") in product_mod.DEEP_LENSES
-        if deep:
-            # Product thinking (research, the landscape, first principles, the bar, the experience) is the product's
-            # heart and brain, and on the cheapest rung it was shallow: product run R012's research lenses ran on
-            # Sonnet at medium effort, three minutes and $0.60 each, and handed over a roadmap of what already exists
-            # with minor work on top. They and their skeptics start on the top rung.
-            rung, rung_reason = top, "a product thinking lens: the top rung"
-            review_rung, review_reason = _ladder_top(resolution, "review"), "the skeptic of a product thinking lens"
         # A rejecting reviewer owns the existing rework attempt. Resume on its original model
         # and worktree, then let the usual own checks and a fresh review judge the change.
         repair = _mapping(i.get("reviewRepair"))
         if repair.get("sessionId"):
             role, rung, rung_reason = "review", int(repair["rung"]), "reviewer fixing its own objection"
-        # Every session gets its share of what is left of the ceiling: the items of the round not yet
-        # started, each with an implementer and a reviewer (a round with nothing between its sessions
-        # and the ceiling once spent $23.67, run R212).
-        cap = None
-        from common import permissions as perm_mod
-        ceiling = perm_mod.ceiling(run, i.get("ceilingUsd"))
-        # The budget step (_budget_gate): the money left must pay for this attempt's sessions before it starts, decided
-        # and reserved under one lock (the dispatch record below is the reservation, counted by _room). Otherwise it
-        # waits here, in its round, visible as this task in progress, and starts when money comes; an approver is
-        # asked at once for what the waiting work lacks.
-        with _budget_lock(str(i.get("workdir") or "")):
-            gate = _budget_gate(run, rnd, ceiling, it)
-            if gate["state"] == "no":
-                team_board.set_state(run, "harness", it["id"], team_board.BLOCKED, attempt=rnd,
-                                     reason="not started: an approver said no to more budget; the run ends with what it has")
-                return fail(task, "swarm_item_prep", f"{it['id']} not started: an approver said no to more budget at "
-                            f"${ceiling:.2f}", terminal=True)
-            if gate["state"] == "wait":
-                return _wait_for_budget(task, run, rnd, i, it, gate, ceiling)
-            if ceiling > 0 and run:
-                graph = (_round_facts(run, rnd, ROUND_KIND) or [{}])[-1]
-                started = {str(_mapping(f.get("data")).get("item")) for f in bb.read_facts(run, kind="dispatch")
-                           if _mapping(f.get("data")).get("round") == rnd}
-                waiting = ({str(_mapping(x).get("id")) for x in _list(graph.get("items"))} - started
-                           - {str(x) for x in _list(graph.get("waitingForBudget"))}) | {str(it["id"])}
-                # What is left is the ceiling less what is spent AND less what the sessions now running may still
-                # spend. Sharing out only what was not yet spent gave six reworks, started while their neighbours
-                # were mid-session, $2 to $4.50 each on a round with $7 left: $43 on a $26 share (QA run R051).
-                cap = round(max(_room(run, rnd, ceiling) / (2 * max(len(waiting), 1)),
-                                product_mod.DEEP_SESSION_USD if deep else _session_floor(run, it)), 2)
-            if run:
-                team_board.set_state(run, "harness", it["id"], team_board.IN_PROGRESS, attempt=rnd,
-                                     reason=f"round {rnd}, rung {rung}")
-                # The same record the old dispatch wrote, so the board shows the item's rung and why.
-                bb.post_fact(run, "harness", "dispatch", {"item": it["id"], "round": rnd, "rung": rung,
-                                                           "kind": it.get("kind") or "item", "flow": it.get("flow") or "",
-                                                           "rungReason": rung_reason, "attempt": int(it.get("attempt") or 1),
-                                                           "reviewRung": review_rung, "reviewRungReason": review_reason,
-                                                           "capUsd": cap})
-            if (_mapping(task.output_data).get("waitingForBudget") and run
-                    and not any(x.get("state") == team_board.BUDGET for k, x in team_board.fold_board(run)["items"].items()
-                                if k != it["id"])):
-                perm_mod.withdraw_budget(run, note=f"the money came: {it['id']}, the last item waiting for it, started")
+        from common import run_budget
+        owner, base = run_budget.scope(run, i.get("ceilingUsd"))
+        gate = run_budget.check(owner, base, rnd)
+        ceiling = gate["limit"]
+        if gate["state"] == "no":
+            team_board.set_state(run, "harness", it["id"], team_board.BLOCKED, attempt=rnd,
+                                 reason="not started: an approver said no to more budget; the run ends with what it has")
+            return fail(task, "swarm_item_prep", f"{it['id']} not started: an approver said no to more budget at "
+                        f"${ceiling:.2f}", terminal=True)
+        if gate["state"] == "wait":
+            return _wait_for_budget(task, run, it, gate)
+        if run:
+            team_board.set_state(run, "harness", it["id"], team_board.IN_PROGRESS, attempt=int(it.get("attempt") or 1),
+                                 reason=f"round {rnd}, rung {rung}")
+            # The same record the old dispatch wrote, so the board shows the item's rung and why.
+            bb.post_fact(run, "harness", "dispatch", {"item": it["id"], "round": rnd, "rung": rung,
+                                                       "kind": it.get("kind") or "item", "flow": it.get("flow") or "",
+                                                       "rungReason": rung_reason, "attempt": int(it.get("attempt") or 1),
+                                                       "reviewRung": review_rung, "reviewRungReason": review_reason})
         from common import permissions
         granted = permissions.grants(run) if run else {"writableRoots": [], "allowedDomains": [], "text": "(none)"}
         graph = (_round_facts(run, rnd, ROUND_KIND) or [{}])[-1] if run else {}
@@ -1675,7 +1558,7 @@ def swarm_item_prep(task):
             over = flow_tasks.item_prep(it, str(i.get("workdir") or ""), review_top=_ladder_top(resolution, "review"))
             guide, review_focus = over.pop("itemGuide"), over.pop("reviewFocus")
         return ok(task, {
-            "modelRole": role,
+            **dispatch, "modelRole": role,
             "writeRoots": ([*team_mod.owns(it), team_mod.CHECKS_ROOT] if design else
                            (team_mod.owns(it) or [team_mod.CHECKS_ROOT]) if it.get("verificationOnly") else []),
             # A designer has its own prompt: it designs one part and builds nothing, and the run page shows it as
@@ -1688,9 +1571,9 @@ def swarm_item_prep(task):
             # The checks this item fixes, as the tasks its loop forks before its review (swarm/measure.py): none for a
             # designer, a QA charter, a product lens, or an item that names no check.
             "ownChecks": _own_check_tasks(str(i.get("workdir") or ""), it, rnd, run)
-            if not (design or qa_flow or product_flow) else {"tasks": [], "inputs": {}, "ids": []},
+            if not (design or qa_flow or product_flow or it.get("coderSinglePass")) else {"tasks": [], "inputs": {}, "ids": []},
             "rung": rung, "maxRung": top, "rungReason": rung_reason, "reviewRung": review_rung, "reviewRungReason": review_reason,
-            "capUsd": cap, "agentAuthor": f"agent:{it['id']}", "reviewAuthor": f"review:{it['id']}",
+            "agentAuthor": f"agent:{it['id']}", "reviewAuthor": f"review:{it['id']}",
             # What the item's agent and its reviewer are handed, declared to their sessions (``learningsGiven``).
             "learningsGiven": got["implementer"]["given"], "reviewLearningsGiven": got["reviewer"]["given"],
             "workSchema": DESIGN_SCHEMA if design else WORK_SCHEMA,
@@ -1715,7 +1598,7 @@ def swarm_item_prep(task):
             **over,
         }, [f"[swarm_item_prep] {it['id']}: {'designer (design role)' if design else 'tester' if qa_flow else 'product lens' if product_flow else 'implementer'} rung {rung} ({rung_reason}), "
             f"reviewer rung {review_rung} ({review_reason}), "
-            f"cap ${cap}"])
+            "shared run budget"])
     except Exception as e:  # noqa: BLE001
         return fail(task, "swarm_item_prep", e)
 
@@ -1985,6 +1868,10 @@ def _own_results(joined) -> list[dict]:
 
 def _verification_blockers(item, own, work, run):
     from swarm import fix_targets
+    if item.get("workstreamChecks"):
+        from swarm import coder
+        expected = coder.check_set(work, item, run)
+        return [r for r in own if verification.blocked(r)] + verification.missing(expected, own)
     if not fix_targets.is_fix(item) or item.get("flow") in ("qa", "product", "deploy"):
         return []
     expected = fix_targets.for_items(work, [item], run)
@@ -1994,8 +1881,7 @@ def _verification_blockers(item, own, work, run):
 
 
 def _own_reds(own: list | None) -> str:
-    """What the item's own checks said when one is still red ("" when none is): each with its command, exit code and
-    the end of its output, for the agent that takes the item up again."""
+    """Give the implementer the command, exit code and failure from each failing check."""
     from swarm import measure
     red = [_mapping(r) for r in _list(own) if measure.own_red(_mapping(r))]
     if not red:
@@ -2003,10 +1889,9 @@ def _own_reds(own: list | None) -> str:
     return ("not accepted by the harness: " + ("the check this item fixes is" if len(red) == 1
                                                else f"{len(red)} of the checks this item fixes are")
             + " still red. The harness ran " + ("it" if len(red) == 1 else "them")
-            + " on the tree as you left it:\n"
-            + "\n".join(f"- {r.get('id')} (`{r.get('command')}`) exit {r.get('exitCode')} in "
-                        f"{float(r.get('seconds') or 0):.0f} s:\n{str(r.get('output') or '')[-700:]}" for r in red[:3])
-            + ("\n… and " + ", ".join(str(r.get("id")) for r in red[3:]) if len(red) > 3 else ""))
+            + (" on the isolated workstream inputs:\n" if any(r.get("inputPaths") for r in red)
+               else " on the tree as you left it:\n")
+            + "\n".join(verification.failure_context(r) for r in red))
 
 
 def _harness_rejection(it: dict, s: dict, out: dict, work: str, own: list | None = None, run: str = "") -> str:
@@ -2051,13 +1936,14 @@ def _harness_rejection(it: dict, s: dict, out: dict, work: str, own: list | None
                 + (": " + "; ".join(str(b) for b in _list(s.get("blockers"))[:5]) if _list(s.get("blockers")) else ""))
     # A fix is accepted on proof: a check it names that is still red sends it back, with what the check said.
     blockers = _verification_blockers(it, own or [], work, run)
-    if blockers:
-        return "Verification blocked. " + " ".join(map(verification.describe, blockers))
     rejection = _own_reds(own)
+    if blockers:
+        details = "\n".join(verification.describe(r) + "\n" + verification.failure_context(r) for r in blockers)
+        return ("Verification blocked. " + details + "\n" + rejection).strip()
     if rejection:
         return rejection
     from swarm import fix_targets
-    if not design and flow in ("", "build", "swarm") and fix_targets.is_fix(it):
+    if not design and flow in ("", "build", "swarm", "swarm_coder") and fix_targets.is_fix(it):
         def proof_key(check):
             return check.get("id"), check.get("command"), bool(check.get("fixTarget"))
         passed = {proof_key(r) for r in own or [] if r.get("exitCode") == 0 and not r.get("stoppedBy")}
@@ -2091,7 +1977,7 @@ def swarm_item_reviewing(task):
         by_lead = not rejection and team_mod.lead_reviews(_mapping(i.get("item")), required)
         why = rejection or (team_mod.lead_reviews_note(_mapping(i.get("item"))) if by_lead else "")
         if run and item and not by_lead:
-            team_board.set_state(run, "harness", item, team_board.REVIEW, attempt=int(i.get("round") or 0),
+            team_board.set_state(run, "harness", item, team_board.REVIEW,
                                  reason=("its reviewer is checking it" + (f"; the agent reported: {summary}" if summary else ""))[:400])
         skip = bool(rejection) or by_lead
         # What the reviewer is told of the item's own checks: it cannot run them, and need not guess.
@@ -2110,14 +1996,6 @@ def swarm_item_reviewing(task):
         return fail(task, "swarm_item_reviewing", e)
 
 
-# What a build session needs to do real work, before any share of the room: twice the average session of its rung
-# (rung 0 averages $0.50 a session, rung_policy.RUNG_COST over 1,286 work sessions). Below it a session reads and runs
-# out: fix run R286 started 55 items with $0.50 to $0.59 a session, and every implementer and reviewer, in both its
-# rounds, hit its cap after 2 or 3 turns with no file changed ($113 for nothing). QA rounds have had this rule since
-# run R051 (common/qa.py MIN_SESSION_USD).
-SESSION_USD = 0.50
-
-
 def _granted_since(run: str, work: str) -> bool:
     """Was a permission granted on the run (a network host, a write root, a decision; not money) since this clone's
     last measurement? Then a check that failed on this tree for want of it runs again (measure_plan rule 3b)."""
@@ -2134,165 +2012,7 @@ def _granted_since(run: str, work: str) -> bool:
                              for f in bb.read_facts(run, kind="permission_decision"))
 
 
-def run_session_floor(run: str) -> float:
-    """One and a half times the median cost of this run's finished build sessions (at least three of them), else 0."""
-    import statistics
-    from common import blackboard as bb
-    costs = [float(_mapping(f.get("data")).get("costUsd") or 0) for f in bb.read_facts(run, kind=REPORT_KIND)
-             if _mapping(f.get("data")).get("status") == "success" and float(_mapping(f.get("data")).get("costUsd") or 0) > 0]
-    return round(1.5 * statistics.median(costs), 2) if len(costs) >= 3 else 0.0
-
-
-def _session_floor(run: str, it: dict) -> float:
-    """The least a session of this item may start with: twice its rung's average session, and, when the item (or the
-    one it replaces) last ran out of budget, twice the cap it ran out of. The same item is never started again on the
-    cap it already could not finish on."""
-    from common import blackboard as bb, rung_policy
-    # QA charters and product lenses carry a nominal top rung (99, clipped later): the floor uses a real one.
-    floor = 2 * SESSION_USD * rung_policy.rung_cost(min(max(int(it.get("rung") or 0), 0), len(rung_policy.RUNG_COST) - 1))
-    if run:
-        # What this run's finished build sessions really cost: a floor below it starts sessions that cannot finish.
-        # Run face0176's sessions cost $3 to $5 while the floor was $1: 17 of 94 ran out of their cap (2026-12-03).
-        floor = max(floor, run_session_floor(run))
-        names = {str(it.get("id"))} | {str(x) for x in _list(it.get("replaces"))}
-        ran_out = any(str(_mapping(f.get("data")).get("item")) in names
-                      and _mapping(f.get("data")).get("status") == "error_max_budget_usd"
-                      for f in bb.read_facts(run, kind=REPORT_KIND))
-        if ran_out:
-            caps = [float(_mapping(f.get("data")).get("capUsd") or 0) for f in bb.read_facts(run, kind="dispatch")
-                    if str(_mapping(f.get("data")).get("item")) in names]
-            floor = max(floor, 2 * max(caps or [0.0]))
-    return round(floor, 2)
-
-
-# What a review session needs: twice the median review session of the run (three at least), and never less than
-# REVIEW_FLOOR_USD. Reviews read and judge; they cost a fraction of a build: across 833 reviews on this host the
-# median was $0.47 and the 90th percentile $0.94 (2026-12-04). Each reviewer was reserved its implementer's floor, so
-# run R134's round 1 reserved about $47 for 15 items that spent $18.66, and left console-migrate and console-gitlab
-# out for "budget" with $28 of its $60 unspent: they waited a round for money the run had.
-REVIEW_FLOOR_USD = 2 * SESSION_USD
-
-
-def _review_floor(run: str) -> float:
-    import statistics
-    from common import blackboard as bb, budget_gate
-    if not run:
-        return REVIEW_FLOOR_USD
-    by: dict[str, float] = {}
-    for f in bb.read_facts(run, kind=budget_gate.SPEND_KIND):
-        a = str(f.get("author") or "")
-        if a.startswith("review:"):
-            by[a] = by.get(a, 0.0) + float(_mapping(f.get("data")).get("usd") or 0)
-    costs = [v for v in by.values() if v > 0]
-    return round(max(REVIEW_FLOOR_USD, 2 * statistics.median(costs) if len(costs) >= 3 else 0.0), 2)
-
-
-def _affordable(run: str, rnd: int, ceiling: float, items: list[dict]) -> tuple[list[dict], list[dict], float]:
-    """``(start, wait, room)``: the items the room pays for, an implementer at its session floor and a reviewer at a
-    review's (``_review_floor``), in the order given; the rest wait for budget. With no ceiling everything starts. A
-    round never starts sessions it cannot pay for: when none fits, nothing starts and the round's review asks for
-    budget (swarm_round)."""
-    if not run or ceiling <= 0:
-        return list(items), [], 0.0
-    room = _room(run, rnd, ceiling)
-    review = _review_floor(run)
-    start, wait = [], []
-    for it in items:
-        if str(it.get("flow") or "") in ("qa", "product"):
-            start.append(it)  # their own budget rules (common/qa.py plan_round, product.DEEP_SESSION_USD) apply
-            continue
-        need = _session_floor(run, it) + review
-        if room >= need:
-            start.append(it)
-            room -= need
-        else:
-            wait.append(it)
-    return start, wait, room
-
-
-def _room(run: str, rnd: int, ceiling: float) -> float:
-    """What a session that starts now may count on: the ceiling, less what the run has spent, less what the
-    attempts now running may still spend (its agent's cap, and its reviewer's when the attempt is reviewed in its own
-    loop, a rework (team.lead_reviews), less what those have spent since the attempt started)."""
-    from common import blackboard as bb, budget_gate
-    spend = [f for f in bb.read_facts(run, kind=budget_gate.SPEND_KIND)]
-    reported = {(str(r.get("item")), int(r.get("attempt") or 1)) for r in _round_facts(run, rnd, REPORT_KIND)}
-    held = 0.0
-    for f in bb.read_facts(run, kind="dispatch"):
-        d = _mapping(f.get("data"))
-        key = (str(d.get("item")), int(d.get("attempt") or 1))
-        if d.get("round") != rnd or key in reported or not d.get("capUsd"):
-            continue
-        authors = (f"agent:{key[0]}", f"review:{key[0]}")
-        used = sum(float(_mapping(s.get("data")).get("usd") or 0) for s in spend
-                   if s.get("author") in authors and float(s.get("ts") or 0) >= float(f.get("ts") or 0))
-        from swarm import team as team_mod
-        sessions = 1 if team_mod.lead_reviews(d) else 2
-        held += max(sessions * float(d["capUsd"]) - used, 0.0)
-    return float(ceiling) - budget_gate.read_spend(run)["usd"] - held
-
-
-# How often an item that waits for money looks again: a grant, or a reservation given back by an item that finished
-# under it, starts the item within this (when to poll again, never a deadline).
 BUDGET_RECHECK_S = 10
-_BUDGET_LOCK = threading.Lock()
-
-
-@contextlib.contextmanager
-def _budget_lock(work: str):
-    """One item at a time decides whether the money left pays for it and reserves it: items that start side by side
-    would each see the same dollars. A run's items run on one machine (its worker domain), so a lock in its tree is
-    enough; the thread lock covers the threads of one worker process."""
-    with _BUDGET_LOCK:
-        if not work or not os.path.isdir(work):
-            yield
-            return
-        os.makedirs(os.path.join(work, ".cc-cache"), exist_ok=True)
-        with open(os.path.join(work, ".cc-cache", "budget.lock"), "a+") as fh:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-            yield
-
-
-def _session_need(run: str, it: dict) -> float:
-    """Reserve the builder and reviewer together. A first design attempt uses the design lead."""
-    flow = str(it.get("flow") or "")
-    if flow in ("qa", "product"):
-        from common import product as product_mod, qa as qa_mod
-        deep = flow == "product" and str(it.get("lens") or "") in product_mod.DEEP_LENSES
-        return 2 * (product_mod.DEEP_SESSION_USD if deep else qa_mod.MIN_SESSION_USD)
-    from swarm import team as team_mod
-    return _session_floor(run, it) + (0.0 if team_mod.lead_reviews(it) else _review_floor(run))
-
-
-def _budget_gate(run: str, rnd: int, ceiling: float, it: dict) -> dict:
-    """Whether an attempt of ``it`` may start now: ``{"state": "go" | "wait" | "no", "need", "room"}``. ``go``: the
-    money left pays for its sessions. ``wait``: it does not; the item waits in its round, and starts the moment money
-    comes (an approver's grant, or what an item that finished under its reservation gives back). ``no``: an approver
-    said no to more money at this ceiling. The person's rule (2026-12-04): nobody is ever stuck because of funding, and
-    when more is needed a person is asked at once. Run R015 left 13 items "waiting for budget" until its round
-    ended, with $75 its person had added during the round unused: the round chose what it could pay for when it
-    began, and read the ceiling again only at the next round."""
-    if not run or ceiling <= 0:
-        return {"state": "go", "need": 0.0, "room": 0.0}
-    from common import permissions as perm_mod
-    if perm_mod.budget_denied(run, ceiling):
-        return {"state": "no", "need": 0.0, "room": 0.0}
-    need, room = _session_need(run, it), _room(run, rnd, ceiling)
-    return {"state": "go" if room >= need else "wait", "need": round(need, 2), "room": round(room, 2)}
-
-
-def _ceiling_reached(run: str, ceiling, rnd: int = 0) -> bool:
-    """Whether a QA round has no room for another charter: a tester and a challenger at what a session needs
-    (qa.MIN_SESSION_USD), counting what the sessions now running may still spend. Then no charter starts and none
-    is sent back to a tester: its report stands as it is and the lead's review sees it. A check on what was
-    already spent let a round of sixteen charters, each reworked, run 30% past a $30 ceiling (QA run R023)."""
-    from common import qa as qa_mod
-    from common import permissions as perm_mod
-    try:
-        limit = perm_mod.ceiling(run, ceiling)
-    except (TypeError, ValueError):
-        return False
-    return bool(run) and limit > 0 and _room(run, rnd, limit) < 2 * qa_mod.MIN_SESSION_USD
 
 
 def _file_changes(session_output: dict) -> list[dict]:
@@ -2302,13 +2022,45 @@ def _file_changes(session_output: dict) -> list[dict]:
             if c.get("path") and not str(c.get("path")).startswith((".cc-cache/", ".cc-worktrees/"))][:400]
 
 
+def _progress_evidence(work: str, report: dict) -> list[str]:
+    """Only changed artifacts and passing checks count. Other agents share this checkout."""
+    from pathlib import Path
+    evidence = {"pass:" + str(c["id"]) for c in report["ownChecks"] if c.get("exitCode") == 0 and c.get("id")}
+    if work:
+        root = Path(work).resolve()
+        for change in report["changes"] + report["reviewChanges"]:
+            path = root / change["path"]
+            try:
+                if path.is_symlink() or not path.resolve().is_relative_to(root):
+                    continue
+                if path.is_file():
+                    with path.open("rb") as f:
+                        digest = hashlib.file_digest(f, "sha256").hexdigest()
+                elif change["status"] == "D" and not path.exists():
+                    digest = "deleted"
+                else:
+                    continue
+                evidence.add(hashlib.sha256(f"{change['path']}:{digest}".encode()).hexdigest())
+            except (OSError, RuntimeError):
+                continue
+    return sorted(evidence)
+
+
 # Releases are mostly waiting (the board): one per item of a wide round at once, not four.
 @worker_task(task_definition_name="swarm_item_release", thread_count=_polling.item_step_threads())
 def swarm_item_release(task):
-    """Record one attempt of an item (build, then review) and decide whether its loop runs again: a rework when its
-    review did not accept it (once; a rung up when the miss was the agent's), or more of a session that did not
-    finish. What waits on the item is its round's graph's business: the next wave starts when this one ends."""
+    """Continue productive work within the round. Each attempt shares the run budget."""
     i = task.input_data or {}
+    if any(_mapping(i.get("item")).get(k) for k in ("coderLocalLoop", "coderSinglePass")):
+        from swarm import coder_recovery
+        try:
+            return coder_recovery.release(task, i, _record_item_release)
+        except Exception as exc:
+            return fail(task, "swarm_item_release", exc)
+    return _record_item_release(task, i)
+
+
+def _record_item_release(task, i):
     try:
         from common import team_board
         from common import blackboard as bb
@@ -2331,7 +2083,18 @@ def swarm_item_release(task):
         from common import product as product_mod, qa as qa_mod  # their report extras, below
         # The harness's own reasons to reject (``_harness_rejection``), the same ones that skipped this item's review.
         own = _own_results(i.get("ownChecks"))
+        bound = it.get("coderLocalLoop") or it.get("coderSinglePass")
+        if bound and i.get("prepared"):
+            from swarm import coder
+            coder.release_inputs(work, i["prepared"])
         rejection = _harness_rejection(it, s, out, work, own, run)
+        if bound and not rejection and not (
+                out.get("status") == "success" and s.get("done") is True and (own or it.get("handoffOnly"))
+                and all(row.get("outcome") == "PASS" for row in own)):
+            rejection = "Missing completed work or a required passing result"
+        if it.get("ownerTests") and not it.get("setupOnly") and r.get("accepted") is not True:
+            accepted = False
+            r["notes"] = r.get("notes") or "The assignment requires an independent review."
         if rejection:
             accepted = False
             r = {**r, "notes": (rejection + "\n" + str(r.get("notes") or "")).strip()}
@@ -2392,13 +2155,17 @@ def swarm_item_release(task):
                   # What each session did to the tree while it ran (created, updated, deleted), for the item's
                   # page: the agent's own list (`files`) says nothing of deletions and is only what it remembered.
                   "changes": _file_changes(out), "reviewChanges": _file_changes(rev),
-                  # What the build session cost: the floor of the run's later sessions is set from it (_session_floor).
+                  # Retain item costs for the run report.
                   "costUsd": round(float(out.get("costUsd") or 0), 4),
                   **({"provides": s.get("provides") or "", "requires": s.get("requires") or "",
                       "proposedItems": _list(s.get("proposedItems")), "proposedChecks": _list(s.get("proposedChecks"))}
                      if team_mod.is_design(it) else {}),
                   **(qa_mod.report_extras(s, r, qa_mod.read_manifest(work, it["id"]) if work else []) if qa_flow else {}),
                   **(product_mod.report_extras(s, r, str(it.get("lens") or "")) if product_flow else {})}
+        if product_flow:
+            from common import product_v2
+            report.update(product_v2.reviewed(it, s, r, accepted))
+            accepted = report["accepted"]
         if not reporting and not team_mod.is_design(it):
             from swarm import verify as verify_mod
             coverage = {name: {k: str(_mapping(c).get(k) or "")[:500] for k in ("assertion", "counterexample")}
@@ -2410,30 +2177,36 @@ def swarm_item_release(task):
         # run's page, the supervisor's message). Run face0176's agents reported a refused Go cache five times in item
         # reports nobody read until the round ended (2026-12-03).
         asked = [x for x in _list(s.get("permissions")) if isinstance(x, dict) and x.get("target")]
-        if run and asked and not reporting:
+        pending_access = False
+        if run and bound:
+            from common import permissions as perm_mod
+            pending_access = bool(set(i.get("submittedPermissions") or []) - set(perm_mod.decisions(run)))
+        elif run and asked and not reporting:
             from common import permissions as perm_mod
             from swarm import approval
-            perm_mod.submit(run, rnd, asked, workdir=work or ".",
-                            repo_key=approval.repo_key(i.get("target"), str(i.get("repoPath") or work)),
-                            by=f"implementer:{it['id']}")
+            access = perm_mod.submit(run, rnd, asked, workdir=work or ".",
+                                     repo_key=approval.repo_key(i.get("target"), str(i.get("repoPath") or work)),
+                                     by=f"implementer:{it['id']}")
+            pending_access = bool(access["pending"])
+        if bound and accepted:
+            report["reviewNotes"] = ("Handoff complete. No local checks assigned." if it.get("handoffOnly")
+                                     else "Workstream implementation and assigned checks passed.")
         nxt_item = None   # the item's next attempt in its loop, if it gets one
-        # A report is done when it is in, but only when its session finished it: a lens whose session ran out of its
-        # cap (or never ran) carries on from the tree on a fresh share. Product run R183's `character-bible` and
-        # `scene-frames` stopped at their $4 cap with `done: false`, were marked done, and the person had to reopen them.
-        continues = bool(run) and reporting and s.get("done") is not True and cause in ("cap_reached", "agent_unavailable") \
-            and len([x for x in _round_facts(run, rnd, REPORT_KIND) if x.get("item") == it["id"]]) < MAX_ITEM_REWORKS
-        report["continues"] = continues
         if run:
+            # A retry may finish an interrupted draft or address a review. Further attempts
+            # must add evidence. Changing the wording of a report cannot buy another session.
+            prior = [a for a in _round_facts(run, rnd, REPORT_KIND) if a.get("item") == it["id"]]
+            report["progress"] = [] if accepted else _progress_evidence(work, report)
+            seen = {key for a in prior for key in a.get("progress", [])}
+            productive = not prior or bool(set(report["progress"]) - seen)
+            if it.get("coderLocalLoop"):
+                productive = (out.get("status") == "success" and s.get("done") is True and
+                              any(verification.repairable(row) for row in own) and not blockers
+                              and not pending_access and i.get("freshEvidence") is True)
+            continues = reporting and s.get("done") is not True and cause in (
+                "cap_reached", "agent_unavailable") and productive
+            report["continues"] = continues
             bb.post_fact(run, "harness", REPORT_KIND, report)
-            # Accepted by its review means done for now (the round's review can still hand it back);
-            # "review" is only the time its reviewer is at work. Accepted items sat in "In review" until
-            # the round ended and the board read as if nobody was reviewing them (run R131).
-            if not continues:  # one that carries on goes back to in progress below
-                team_board.set_state(run, "review", it["id"], team_board.DONE if accepted or reporting else team_board.REOPENED,
-                                 reason=(verification.describe(blockers[0]) if blockers else f"its agent reports it done. {report['reviewNotes']}" if accepted and by_lead
-                                         else f"accepted by its review: {report['reviewNotes']}" if accepted
-                                         else f"reported; its challenger: {report['reviewNotes']}" if reporting
-                                         else f"not accepted by its review: {report['reviewNotes']}")[:400])
             with git._repo_lock(work):
                 attempts = [x for x in _round_facts(run, rnd, REPORT_KIND) if x.get("item") == it["id"]]
                 if not accepted and team_mod.is_design(it) and rnd == 0 and len(attempts) <= team_mod.MAX_DESIGN_REWORKS:
@@ -2448,43 +2221,31 @@ def swarm_item_release(task):
                              "now: read your teammates' current documents and the board again, make what your part "
                              "REQUIRES match what theirs PROVIDE (or raise the gap with `board decide`), and fix every "
                              "point the review made."}
-                    team_board.set_state(run, "harness", it["id"], team_board.IN_PROGRESS, attempt=n + 1,
-                                         reason=f"back to its architect (rework {n} of {team_mod.MAX_DESIGN_REWORKS}): "
-                                                f"{report['reviewNotes']}"[:400])
                     nxt_item = again
-                elif (not accepted and not team_mod.is_design(it) and rnd >= 1
+                elif (not it.get("coderSinglePass") and not accepted and not team_mod.is_design(it) and rnd >= 1
                       and cause not in ("interrupted", "needs_permission", "verification_blocked")
-                      and len([a for a in attempts if a.get("cause") != "waiting"]) <= MAX_ITEM_REWORKS
-                      # An item that keeps saying it waits on a sibling loops at most MAX_ITEM_WAITS times more: with
-                      # its waits uncounted, a probe of six such releases ran it to a seventh paid attempt.
-                      and len([a for a in attempts if a.get("cause") == "waiting"]) <= MAX_ITEM_WAITS
+                      and productive
                       # A QA charter is never sent back to a tester. What it is worth is its tests, each judged by
                       # the harness's own runs and each with its challenger's verdict; what its challenger asked
                       # for goes to the lead, who charters it. Sending whole charters back cost a session each for
                       # every objection: 13 sessions and $43 for six charters and one test (QA run R051).
                       and not reporting):
-                    # Climbing when stuck: the item goes back to an agent now, one rung up when the miss was the
-                    # agent's (the same rung when the session never ran or its cap ran out), with the reasons, and
-                    # its dependents keep waiting for it. The round review sees it only if every attempt misses.
+                    # Climb only on an agent-fixable miss. Each attempt shares the run budget.
                     from common import rung_policy
-                    n = len(attempts)
+                    n = int(it["attempt"]) if it.get("coderLocalLoop") else len(attempts)
                     rung_now = int(i.get("rung") or 0)
                     climb = rung_policy.agent_fixable(cause) and cause != "waiting"
                     nxt = min(rung_now + (1 if climb else 0), max(int(i.get("maxRung") or 0), rung_now))
-                    why = (report["reviewNotes"] if cause == "not_accepted" else
+                    why = (report["reviewNotes"] if cause in ("not_accepted", "cap_reached") else
                            f"it said it waits for {', '.join(waits_on)}: build against their contract in the design and read their "
                            "work as it lands in the shared tree; do not wait" if cause == "waiting" else
                            f"the session did not finish ({cause}: {out.get('error') or out.get('status') or 'no output'})")
                     again = {**it, "rung": nxt, "attempt": n + 1,
                              "brief": str(it.get("brief") or "").split("\n\nYOUR LAST ATTEMPT WAS NOT ACCEPTED")[0]
-                             + f"\n\nYOUR LAST ATTEMPT WAS NOT ACCEPTED (attempt {n} of {MAX_ITEM_REWORKS + 1}; this one "
+                             + f"\n\nYOUR LAST ATTEMPT WAS NOT ACCEPTED (attempt {n}; this one "
                              f"runs on rung {nxt}). Why:\n{why[-2500:]}\n\nThe earlier attempt's work is on the shared "
                              "tree: start from it, fix every point above, and finish the item."}
-                    team_board.set_state(run, "harness", it["id"], team_board.IN_PROGRESS, attempt=n + 1,
-                                         reason=(f"attempt {n + 1} on rung {nxt}"
-                                                 + (f" (up from {rung_now})" if nxt > rung_now else "")
-                                                 + f": {why}")[:400])
-                    nxt_item = again   # money for it: its next attempt's first step (_budget_gate)
+                    nxt_item = again   # money for it: its next attempt's first step (run_budget.check)
                 elif continues:
                     n = len(attempts)
                     why = f"the session did not finish ({cause}: {out.get('error') or out.get('status') or 'no output'})"
@@ -2492,14 +2253,22 @@ def swarm_item_release(task):
                              "brief": str(it.get("brief") or "").split("\n\nYOUR LAST SESSION DID NOT FINISH")[0]
                              + f"\n\nYOUR LAST SESSION DID NOT FINISH ({why}). What it did is on the shared tree and in "
                              f"its report: {str(report['summary'])[-1500:]}\n\nCarry on from there and finish the charter."}
-                    team_board.set_state(run, "harness", it["id"], team_board.IN_PROGRESS, attempt=n + 1,
-                                         reason=f"attempt {n + 1}: {why}"[:400])
-                    nxt_item = again   # money for it: its next attempt's first step (_budget_gate)
-                # Nothing else starts from here: the round is its compiled graph (_compile_round), whose next wave
-                # starts when this one ends, whatever this item's review said. An item behind a rejected one used to be
-                # held until the round ended (run face0176, 2026-12-03).
-        # The item's loop (swarm_item.json `attempts`) runs again with ``next`` when ``again``: a rework, a rung up when
-        # the miss was the agent's, or a session that carries on. It ran as a new nested swarm_item before.
+                    nxt_item = again   # money for it: its next attempt's first step (run_budget.check)
+            if nxt_item:
+                team_board.set_state(run, "harness", it["id"], team_board.READY,
+                                     attempt=nxt_item["attempt"], waiting_for="assignment",
+                                     reason=f"Queued for attempt {nxt_item['attempt']} · {cause.replace('_', ' ')}")
+            else:
+                done = accepted or (reporting and s.get("done") is True)
+                wait_for = "" if done else ("permission" if pending_access else
+                                            "verification" if blockers else "architect")
+                why = (verification.describe(blockers[0]) if blockers else
+                       f"its agent reports it done. {report['reviewNotes']}" if accepted and by_lead else
+                       f"accepted by its review: {report['reviewNotes']}" if accepted else
+                       f"reported; its challenger: {report['reviewNotes']}" if done else
+                       ("No new evidence. " if not productive else "") + str(report["reviewNotes"] or cause))
+                team_board.set_state(run, "review", it["id"], team_board.DONE if done else team_board.REOPENED,
+                                     waiting_for=wait_for, reason=why[:400])
         repair = {"sessionId": ""}
         if (nxt_item and review_said is False and rev.get("sessionId") and not rejection
                 and not reporting and not unapplied and cause == "not_accepted"):
@@ -2531,7 +2300,14 @@ def swarm_formal(task):
         items = _list(plan.get("items"))
         out = spec_mod.gate(work, plan, spec_mod.spec_mode(i.get("specs")), spec_mod.design_mode(i.get("design")),
                             str(i.get("existingSpec") or ""),
+                            assessment=i.get("assessment") if i.get("workstreamChecks") else None,
                             repair=repair_run or bool(items and all(fix_targets.is_fix(it) for it in items)))
+        repair_parts = set()
+        if not out.get("ok"):
+            # fddd4965 sent a missing check-to-scenario mapping back to a
+            # document writer that has no authority to change the graph.
+            repair_parts.add("spec" if not out.get("coverageOnly") and out.get("kind") in ("tla", "openspec") and
+                             out.get("summary") != "the plan does not give what this run asks for" else "graph")
         # The team rules are part of what the plan must give: too many designers, a designer for a part
         # nothing builds on, or one that would own the lead's files goes back to the lead like a bad spec.
         from swarm import team as team_mod
@@ -2549,10 +2325,16 @@ def swarm_formal(task):
                         problems.append(f"Test target unresolved for {name}. Name the check in fixes and give it a "
                                         "fixCommand selecting the specific failing test, or the check's own script "
                                         "under .cc/checks/.")
-        problems += team_mod.chain_problems(_list(plan.get("items")))
-        problems += team_mod.core_problems(_list(plan.get("items")),
-                                           _stacks_mod.needs_core(str(i["workdir"]), _list(plan.get("stacks"))))
-        problems += team_mod.tests_problems(plan)
+        if i.get("workstreamChecks"):
+            # Execution needs the tasks to form a graph. How each is tested is the coding agent's work:
+            # c934fae3 ended in planning over the way a test command spelled its path.
+            from swarm import coder_rounds
+            problems += coder_rounds.graph_problems(items)
+        else:
+            problems += team_mod.chain_problems(_list(plan.get("items")))
+            problems += team_mod.core_problems(_list(plan.get("items")),
+                                               _stacks_mod.needs_core(str(i["workdir"]), _list(plan.get("stacks"))))
+        problems += team_mod.tests_problems(plan, owner_tests=bool(i.get("workstreamChecks")))
         problems += screen_problems(str(i["workdir"]), plan)
         # What planning changed outside `design/` and `.cc/` the harness puts back itself: a lockfile, a build cache or
         # a generated file the lead's commands rewrote while it looked around (`npm install`, `uv run`, gradle, protoc)
@@ -2571,6 +2353,22 @@ def swarm_formal(task):
             problems.append("Planning is not coding: you changed files outside `design/` and `.cc/` ("
                             + ", ".join(coded[:20]) + (" ..." if len(coded) > 20 else "")
                             + "). Delete them; whatever they were for is an item that builds it in round 1.")
+        if i.get("workstreamChecks"):
+            if out.get("ok"):
+                change = i.get("assessment") or {}
+                out["brief"] = spec_mod.brief(out["kind"], out.get("designDocs") or [], workstreams=True,
+                                              preserved=out.get("action") == "PRESERVE",
+                                              contract=plan["contract"] if change and not change["writeDesign"] else "")
+            if problems:
+                repair_parts.add("graph")
+            issues = _mapping(i.get("planIssues"))
+            repair_parts.update(issues)
+            if out.get("coverageOnly") or out.get("action") in ("PRESERVE", "NONE"):
+                # Only validated documents are on disk. An attempted extra
+                # coverage file was refused, and cannot fix an edge either.
+                repair_parts.discard("spec")
+            problems.extend(issues.values())
+            out["repairParts"] = sorted(repair_parts)
         if problems:
             out.update(ok=False, summary=("the plan's design items break the team rules"
                                           if out.get("ok") else str(out.get("summary") or "")),
@@ -2627,7 +2425,6 @@ def swarm_authoring(task):
     its turn, and in one session it made planning the longest phase of a run."""
     i = task.input_data or {}
     try:
-        from common import budget_gate
         work = str(i["workdir"])
         from common import formal
         from swarm import spec as spec_mod
@@ -2697,18 +2494,19 @@ def swarm_authoring(task):
         check_effort = "xhigh" if i.get("kickoffEffort") == "xhigh" else i.get("checkEffort")
         jobs = [("swarm_author_check", f"check_{_ref(c['id'])}", {"check": json.dumps(c, indent=1)},
                  f"check:{c['id']}", _author_schema(c))
-                for c in checks]
+                for c in checks if not i.get("workstreamChecks")]
         # The adapter maps the TLA+ spec onto the program: written when there is none yet, and again when
         # this run changed the spec (its actions or its state may have changed).
         adapter = os.path.join(work, ".cc", "conformance", "adapter.mjs")
         spec_changed = bool(git.git(work, "status", "--porcelain", "--", formal.SPEC_DIR, check=False).stdout.strip())
-        if str(i.get("specKind") or "") == "tla" and (not os.path.isfile(adapter) or spec_changed):
-            jobs.append(("swarm_author_adapter", "adapter", {}, "adapter", AUTHOR_SCHEMA))
-        from common import permissions as perm_mod
-        spent = budget_gate.read_spend(run)["usd"] if run else 0.0
-        ceiling = perm_mod.ceiling(run, i.get("ceilingUsd"))
-        # At least AUTHOR_MIN_USD each: at $0.50 a third of a run's authors ran out mid-write (run R010).
-        cap = round(max((ceiling - spent) / max(4 * len(jobs), 1), AUTHOR_MIN_USD), 2) if ceiling > 0 else None
+        if str(i.get("specKind") or "") == "tla" and not i.get("workstreamChecks"):
+            from swarm import measure_graph
+            try:
+                missing_inputs = measure_graph.replay_error(measure_graph.read(work, merged))
+            except (OSError, ValueError):
+                missing_inputs = True
+            if not os.path.isfile(adapter) or spec_changed or missing_inputs:
+                jobs.append(("swarm_author_adapter", "adapter", {}, "adapter", AUTHOR_SCHEMA))
         base = {"request": i.get("description") or "", "branch": i.get("branch") or "",
                 "checkRules": _templating.render_default("check_rules", {})}
         tasks, inputs = [], {}
@@ -2731,27 +2529,15 @@ def swarm_authoring(task):
                 **{k: i.get(k) for k in ("modelProfile", "modelPolicy", "modelPolicySource", "modelPolicySha256",
                                          "modelsConfig", "modelOverrides", "modelResolution", "skills")},
                 "promptTemplate": "", "promptTemplateSource": "",
-                **({"maxBudgetUsd": cap} if cap is not None else {}),
                 "spendRunId": run, "spendAuthor": f"author:{author}",
             }
-        # What the planned work will cost at the least, told to the people watching now when the ceiling will not
-        # cover it (a notice; nothing waits on it). Run R020 asked at minute 50 and waited 263 minutes for the
-        # answer; seen at the start, the ceiling can be raised while round 1 runs.
-        estimate = round(sum(_session_need(run, _mapping(x)) for x in _list(plan.get("items")))
-                         + (cap or 0.0) * len(jobs), 2) if run else 0.0
-        if run and ceiling > 0 and estimate > ceiling - spent:
-            from common import team_board
-            team_board.post_exception(run, "harness", "budget", "estimate",
-                                      f"the planned work needs about ${estimate:.2f} at the least (each item's first "
-                                      f"session at its floor, and the check authors); ${ceiling - spent:.2f} of the "
-                                      f"${ceiling:.2f} ceiling is left. Raise the ceiling now and no item waits for it.")
         # The authors write beside round 1's items, as branches of its graph (_compile_round), not before it: round 1
         # waited 9.3 min for its authors in run R020 and 10.2 min in R259, and the scripts are needed only by
         # the measurement after it (1 or 2 of ~14 implementers read one first; they build to the contract).
         if run and tasks:
             from common import blackboard as _bb
             _bb.post_fact(run, "harness", AUTHORS_KIND, {"tasks": tasks, "inputs": inputs})
-        return ok(task, {"checks": len(merged), "obligations": sorted(runnable), "authorRefs": [t["taskReferenceName"] for t in tasks], "estimateUsd": estimate,
+        return ok(task, {"checks": len(merged), "obligations": sorted(runnable), "authorRefs": [t["taskReferenceName"] for t in tasks],
                          "newChecks": len(checks), "authors": len(tasks), "writtenByLead": by_lead,
                          "size": sized["size"], "sizeWhy": sized["why"]},
                   [f"[swarm_authoring] {len(merged)} check(s) in .cc/checks.json ({len(checks)} new or changed); "
@@ -3062,8 +2848,14 @@ def _build_tool(work: str, command: str) -> str:
         path = os.path.join(work, a)
         if os.path.isfile(path) and not a.startswith(".cc-cache/"):
             try:
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    text += "\n" + fh.read()
+                # An absolute interpreter path is an executable, not a script.
+                # The Python binary on run 623f3218 contained the bytes "mvn",
+                # which put unrelated Python checks into a single Maven chain.
+                with open(path, "rb") as fh:
+                    head = fh.read(8192)
+                    if b"\0" in head:
+                        continue
+                    text += "\n" + (head + fh.read()).decode("utf-8", errors="replace")
             except OSError:
                 pass
     text = "\n".join(line.split("#", 1)[0] for line in text.splitlines())  # a comment names a tool it does not run
@@ -3227,12 +3019,18 @@ def _run_formal(results, current, work, env, decided: dict | None = None) -> Non
         results.append(kept)
         return
     current.update(n=len(results) + 1, check={"id": "spec-conformance", "command": "replay every trace"}, since=_time.monotonic())
+    if current.get("forkReplay"):
+        current["replay"] = names["spec-conformance"]
+        return
     r = conformance.run(work, env=env, should_stop=current.get("stop_if"), progress=current.get("progress"),
                         resume=f"{current.get('tree') or ''}:{names['spec-conformance']}")
-    results.append({"id": "spec-conformance", "command": names["spec-conformance"],
+    replay = {"id": "spec-conformance", "command": names["spec-conformance"],
                     "exitCode": 0 if r.get("ok") else 1, "seconds": r.get("seconds") or 0, "stalled": bool(r.get("stalled")),
                     **({"stoppedBy": r["stopped"], "unmeasured": True} if r.get("interrupted") else {}),
-                    "output": conformance.report(r)[-3000:]})
+                    "output": conformance.report(r)[:3000]}
+    if r.get("obstruction"):
+        replay = verification.annotate({**replay, "replayBlocker": r["obstruction"]})
+    results.append(replay)
 
 
 RESUME_NOTE = ("THIS RUN CONTINUES AN EARLIER RUN, from where it stopped: its design, plan, checks and code are in this "
@@ -3305,7 +3103,7 @@ def brief_of_run(prior_run: str) -> str:
     prior = _mapping(conductor_config.api("GET", f"/workflow/{prior_run}?includeTasks=true") or {})
     tasks = _list(prior.get("tasks"))
     last = next((_mapping(t.get("outputData")) for t in reversed(tasks)
-                 if str(_mapping(t).get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline"))
+                 if str(_mapping(t).get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline", "repair_result", "edit_result"))
                  and _mapping(t.get("outputData")).get("results") is not None), {})
     decide = next((_mapping(t.get("outputData")) for t in reversed(tasks)
                    if str(_mapping(t).get("referenceTaskName") or "").startswith("decide")), {})
@@ -3348,13 +3146,13 @@ def _warm_from(prior_run: str, work: str, *, for_qa=False, include_requests=Fals
     src = next((str(_mapping(t.get("outputData")).get("workdir") or "") for t in tasks
                 if _mapping(t).get("referenceTaskName") == "setup"), "")
     last = next((_mapping(t.get("outputData")) for t in reversed(tasks)
-                 if str(_mapping(t).get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline"))
+                 if str(_mapping(t).get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline", "repair_result", "edit_result"))
                  and _mapping(t.get("outputData")).get("results") is not None), {})
     previous = {k: last.get(k) for k in ("results", "tree", "allGreen", "summary")} if last.get("tree") else {}
     decide = next((_mapping(t.get("outputData")) for t in reversed(tasks)
                    if str(_mapping(t).get("referenceTaskName") or "").startswith("decide")), {})
     kind = str(_mapping(prior).get("workflowName") or _mapping(prior).get("workflowType") or "")
-    brief = resume_brief(prior_run, _mapping(prior), decide, _list(last.get("results"))) if kind in ("", "swarm") else ""
+    brief = resume_brief(prior_run, _mapping(prior), decide, _list(last.get("results"))) if kind in ("", "swarm", "swarm_coder") else ""
     if include_requests:
         experience.prior_requests(work, prior_run, prior)
     earlier = earlier_run(prior_run, _mapping(prior), brief)
@@ -3628,6 +3426,7 @@ def _outbound_reports(reports: list) -> list:
         # Full citations and fingerprints stay on the board. Only the gap is needed
         # in the architect's prompt, which also travels in the memo key.
         r.pop("reviewedChecks", None)
+        r.pop("progress", None)
         if not r.get("reviewGap"):
             r.pop("coverage", None)
         for k in ("changes", "reviewChanges"):
@@ -3647,6 +3446,13 @@ def swarm_round(task):
         from common import budget_gate, rung_policy, team_board
         run = str(i.get("runId") or "")
         rnd = int(i.get("round") or 0)
+        if i.get("phase") == "evidence":
+            # Never take a prior iteration's result when Conductor skips a switch branch.
+            source = "initial" if rnd == 1 else "repair"
+            evidence = _mapping(i.get(source + "Evidence"))
+            if evidence.get("review") not in ("lead", "none"):
+                raise ValueError("Missing candidate evidence")
+            return ok(task, {**_mapping(i.get(source)), **evidence})
         repo_key = rung_policy.repo_key(str(i.get("repoPath") or ""))
         evaluation = _mapping(i.get("evaluation"))
         skipped = i.get("review") == "none"
@@ -3656,7 +3462,10 @@ def swarm_round(task):
             # A loop can still expose the previous iteration's evaluate.output. Never use it here.
             evaluation = {"structured": {"items": [], "assessment": "Item reviews and acceptance checks passed."}}
         use_first = skipped or evaluation.get("reviewTree") == "unchanged"
-        if use_first and "measuredGreen" in i:
+        if evaluation.get("pendingBuild"):
+            # Pending repairs skip edit validation. An earlier iteration's green is irrelevant.
+            i = {**i, "allGreen": False, "reviewedBrief": i.get("measuredBrief") or ""}
+        elif use_first and "measuredGreen" in i:
             i = {**i, "allGreen": i["measuredGreen"]}
         reports = _round_facts(run, rnd, REPORT_KIND) if run else []
         restored: list[dict] = []
@@ -3762,7 +3571,9 @@ def swarm_round(task):
             top = _ladder_top(i.get("modelResolution"), "review")
             start, round_reason = rung_policy.start_rung(ROUND_REVIEW_REPO, role="round_review", kind="round", top=top)
             round_rung = min(start + max(rnd - 1, 0), top)
-        spend = budget_gate.read_spend(run)["usd"] if run else 0.0
+        from common import run_budget
+        owner, base = run_budget.scope(run, i.get("ceilingUsd"))
+        spend = budget_gate.read_spend(owner)["usd"] if owner else 0.0
         verdict = _mapping(evaluation.get("structured"))
         # An item that declares it is no work (kind `none`) is not handed out: the lead of run R237 said delivered
         # and returned {"id": "none", "kind": "none", "title": "No further items"}, which round_rules took for work, and
@@ -3818,7 +3629,7 @@ def swarm_round(task):
                                                  team_board.REOPENED: "the architect completed it in review"}.get(
                                              it.get("state"), "the run was delivered without it"))
         from common import permissions as perm_mod
-        limit = perm_mod.ceiling(run, i.get("ceilingUsd"))
+        limit = perm_mod.ceiling(owner, base)
         over = limit > 0 and spend >= limit
         # The decision is common/round_rules.py's, from the round's facts: delivered when all is green and the lead
         # names no more work; every red answered (a lead item that names it, a retired check, or a harness item); no
@@ -3862,16 +3673,11 @@ def swarm_round(task):
                          round_no=rnd, max_rounds=max_rounds, spent=spend, ceiling=limit,
                          width=int(i.get("maxWidth") or 0) or RED_ITEMS_MAX, handed=_handed(run), carried=len(carried))
             rule = round_rules.decide(**given)
-            if run and limit > 0 and not rule["delivered"] and not rule["ask"]:
-                # Out of money before the ceiling: the room pays for none of the next round's work at its floor.
-                ahead = [_mapping(x) for x in next_items] + [_group_item(g) for g in rule["groups"]] + carried
-                if ahead and not _affordable(run, rnd + 1, limit, ahead)[0]:
-                    rule = round_rules.decide(**given, starved=True)
-            if run and limit > 0 and not rule["delivered"] and perm_mod.budget_denied(run, limit):
+            if run and limit > 0 and not rule["delivered"] and perm_mod.budget_denied(owner, limit):
                 # An approver said no to more money during the round (an item's budget step asked): the run ends with
                 # what it has, as on a no here. The request's id is the ceiling's, so the permissions step reads that no.
                 rule = {**rule, "ask": "budget"}
-            if run and rule["ask"] != "budget":
+            if run and owner == run and rule["ask"] != "budget":
                 # The round's items each asked the moment money was short, and money came (a grant, or what finished
                 # items gave back): a budget request still pending is one no work waits on. Left open, it would hold
                 # the run here, where the permissions step waits for every pending request.
@@ -3891,7 +3697,7 @@ def swarm_round(task):
                 ready = len(next_items) + len(carried)
                 left = f"{ready} item(s) ready for the next round" if ready else "nothing it can hand out"
                 if rule["ask"] == "budget":
-                    ask = perm_mod.ask_budget(run, rnd, spent=spend, limit=limit, repo_key=key, why=(
+                    ask = perm_mod.ask_budget(owner, rnd, spent=spend, limit=limit, repo_key=key, why=(
                         f"The run spent ${spend:.2f} of its ${limit:.2f} by round {rnd}, with {left}. Add money and it "
                         "carries on from here; hand over and it ends with what it has."))
                 else:
@@ -3901,7 +3707,7 @@ def swarm_round(task):
         # The verification gate: once per run, when the run would be delivered (swarm/verify.py). Its outcome decides
         # whether the run is delivered after all.
         gate, focuses, gaps = "skip", [], {}
-        if evaluation and delivered and not over and run:
+        if evaluation and delivered and run:
             from common import blackboard as bb
             from swarm import verify as verify_mod
             if note := change_note(verdict.get('changeNote')):
@@ -4111,6 +3917,7 @@ def _checks_changed_since_measured(work: str, reds: list[dict]) -> list[str]:
             pass
         return [a for a in dict.fromkeys(named) if a and not a.startswith(("-", "/")) and os.path.isfile(os.path.join(work, a))]
     files = {str(c.get("id")): scripts(c) for c in spec_mod.read_checks(work)}
+    files["spec-conformance"] = [BUILD_FILE, ".cc/conformance/adapter.mjs"]
     out = []
     for r in reds:
         rid = str(_mapping(r).get("id") or "")
@@ -4176,8 +3983,18 @@ def _group_item(g: dict) -> dict:
                  "what the design no longer says) and fix it. Do not run the checks: the harness measures as soon as the "
                  "round ends, runs a check that fails once more alone before calling it red, and a check still red comes "
                  "back with its output.")
-        title = f"Make the {len(rs)} red {name} check(s) pass"
-        iid = f"red-{_slug(name)}"
+        issue, detail = verification.diagnosis(rs[0])
+        title = "Fix " + ", ".join(str(r["id"]) for r in rs)
+        if issue and issue != "assertion":
+            title = "Recover verification for " + ", ".join(str(r["id"]) for r in rs)
+            brief = ("Resolve the shared verification problem. Preserve each requirement and every check. "
+                     "Use the permission system for missing access. " + detail[:400] + "\n" + evidence)
+        if issue == "preparation":
+            title = f"Restore shared preparation: {detail}"
+            brief = (f"The shared producer {detail} failed. Its consumers did not run. Correct the producer "
+                     "or its inputs once. Preserve all consumer checks. Leave the full build and replay to "
+                     "measurement. Do not run a standalone copy per consumer.\n" + evidence)
+        iid = f"red-{_ref(name)}"
     if before:
         brief += f"\n\nThis was handed out {before} time(s) before and is still red: find the real cause first."
     return {"id": iid[:60], "title": title, "brief": brief, "kind": "ui" if name.startswith(round_rules.SCREEN_PREFIX)
@@ -4209,7 +4026,7 @@ def swarm_verify_fork(task):
     the lead's reading), with no board feed. Marks the run as verified so the gate never runs twice."""
     i = task.input_data or {}
     try:
-        from common import budget_gate, context_pack, prompt_files, retrospective
+        from common import context_pack, prompt_files, retrospective
         from common import blackboard as bb
         from swarm import team as team_mod
         from swarm import verify as verify_mod
@@ -4222,10 +4039,6 @@ def swarm_verify_fork(task):
         by_focus = {focus: row["verifier"] for focus, row in zip(informed, handouts)}
         if run:
             bb.post_fact(run, "harness", GATE_KIND, {"round": int(i.get("round") or 0), "focuses": focuses})
-        from common import permissions as perm_mod
-        spent = budget_gate.read_spend(run)["usd"] if run else 0.0
-        ceiling = perm_mod.ceiling(run, i.get("ceilingUsd"))
-        cap = round(max((ceiling - spent) / max(3 * len(focuses), 1), 0.5), 2) if ceiling > 0 else None
         tasks, inputs, copies = [], {}, {}
         from swarm import fix_targets
         targeted = fix_targets.verification_targets(run, work) is not None
@@ -4271,7 +4084,6 @@ def swarm_verify_fork(task):
                 **{k: i.get(k) for k in ("modelProfile", "modelPolicy", "modelPolicySource", "modelPolicySha256",
                                          "modelsConfig", "modelOverrides", "modelResolution", "skills")},
                 "promptTemplate": "", "promptTemplateSource": "",
-                **({"maxBudgetUsd": cap} if cap is not None else {}),
                 "spendRunId": run, "spendAuthor": f"verify:{focus}",
                 "learningsGiven": {} if blind else by_focus[focus]["given"],
             }
@@ -4408,7 +4220,7 @@ def gate_reproduce(work: str, run: str, group: dict, lacking: dict | None = None
 
 
 def _correction_steps(i, groups, steps, targets):
-    """One bounded hand-back per verifier, in its original copy and remaining session budget.
+    """One bounded hand-back per verifier, in its original copy under the shared run budget.
     A correction may change only how to run a finding, never what it claims."""
     from common import prompt_files
     from swarm import verify
@@ -4420,19 +4232,13 @@ def _correction_steps(i, groups, steps, targets):
             pending.setdefault(first["focus"], []).append((g["id"], first, step, reasons[0]))
     result = []
     fork = _mapping(i.get("fork"))
-    reports = {re.sub(r"__\d+$", "", k): v for k, v in _mapping(i.get("results")).items()}
     for focus, rows in pending.items():
         ref = "verify_" + focus
         original = _mapping(fork.get("dynamicTasksInput")).get(ref)
         if not original:
             continue
         args = dict(original)
-        report = _mapping(reports.get(ref))
-        if args.get("maxBudgetUsd") is not None:
-            remaining = float(args["maxBudgetUsd"]) - float(report.get("costUsd") or 0)
-            if remaining <= 0:
-                continue
-            args["maxBudgetUsd"] = remaining
+        args.pop("maxBudgetUsd", None)  # Pre-upgrade verifier work.
         prompt = ("Correct only the following rejected verification probes. Keep each original claim. "
                   "Each probe must be a single self-contained file under .cc/checks/verify-*.py or .cjs. "
                   "Inline any helper you created: only this one file is copied. Use one named pytest test "
@@ -4705,11 +4511,13 @@ def swarm_gate_apply(task):
         if _list(gate.get("blocking")) or _list(gate.get("followUps")):
             verify_mod.write_ledger(work, ledger)
         from common import permissions as perm_mod
-        spend = budget_gate.read_spend(run)["usd"] if run else 0.0
-        limit = perm_mod.ceiling(run, i.get("ceilingUsd"))
+        from common import run_budget
+        owner, base = run_budget.scope(run, i.get("ceilingUsd"))
+        spend = budget_gate.read_spend(owner)["usd"] if owner else 0.0
+        limit = perm_mod.ceiling(owner, base)
         over = limit > 0 and spend >= limit
         fixes = list(fix_items)
-        reopen = bool(fixes) and not over
+        reopen = bool(fixes) and not (over and perm_mod.budget_denied(owner, limit))
         delivered = not fixes
         git.stage_all(work)
         if git.git(work, "diff", "--cached", "--quiet", check=False).code != 0:
@@ -4728,7 +4536,7 @@ def swarm_gate_apply(task):
                    + (f"; {len(not_run)} the harness could not run ("
                       + "; ".join(f"{u.get('id')}: {str(u.get('why') or '')[:120]}" for u in not_run) + ")" if not_run else "")
                    + (f"; {len(_list(gate.get('timedOut')))} verifier(s) gave no answer" if _list(gate.get("timedOut")) else "")
-                   + (". Over the ceiling: the accepted defects are not fixed in this run" if fixes and over else "."))
+                   + (". Over the ceiling: the accepted defects are not fixed in this run" if fixes and not reopen else "."))
         if followups:
             summary += "\nFollow-ups:\n" + "\n".join(f"- {x['requirement']}: expected {x['expected']}; observed "
                                                      f"{x['observed']}" for x in followups[:20])
@@ -4788,7 +4596,9 @@ def phase_times(tasks: list[dict]) -> list[dict]:
                      if m and base(t) in ("dispatch", "decide")})
     for n in rounds:
         ts = [t for t in tasks if (t.get("referenceTaskName") or "").endswith(f"__{n}")
-              and base(t) in ("dispatch", "work", "work_join", "fold", "measure", "evaluate", "remeasure", "decide")]
+              and base(t) in ("initial_dispatch", "initial_work", "initial_join", "initial_fold", "dispatch",
+                              "work", "work_join", "fold", "measure", "evaluate", "remeasure", "decide",
+                              "repair_result", "edit_result")]
         items = [t for t in tasks if base(t).startswith("item_") and base(t).endswith(f"_r{n}")]
         who, mins = slowest(items)
         out.append({"phase": f"round {n}", "minutes": round(span(ts), 1), "waitedOn": who, "waitedOnMinutes": round(mins, 1)})
@@ -4802,7 +4612,8 @@ def _run_tasks(run: str) -> list[dict]:
     with urllib.request.urlopen(f"{server}/workflow/{run}?includeTasks=true", timeout=None) as r:
         tasks = json.load(r).get("tasks") or []
     # A build round's items run inside its compiled graph (``graph_r<n>``): their tasks are the round's too.
-    for g in [t for t in tasks if str(t.get("referenceTaskName") or "").startswith(("graph_r", "design_graph_r", "gap_graph_r"))
+    for g in [t for t in tasks if (str(t.get("referenceTaskName") or "").startswith(("graph_r", "design_graph_r", "gap_graph_r"))
+                                   or t.get("taskDefName") == "product_round_graph")
               and t.get("subWorkflowId")]:
         with urllib.request.urlopen(f"{server}/workflow/{g['subWorkflowId']}?includeTasks=true", timeout=None) as r:
             tasks += json.load(r).get("tasks") or []
@@ -4862,7 +4673,9 @@ def swarm_finish(task):
                     flaky[str(_mapping(c).get("id"))] = _mapping(c)
         except Exception:  # noqa: BLE001 - a report, never a failed finish
             pass
-        return ok(task, {"branch": branch, "head": head, "delivered": delivered, "testTime": tests, "phases": phases,
+        from common import budget_gate
+        spend = {"spentUsd": budget_gate.read_spend(i["runId"])["usd"]} if i.get("runId") else {}
+        return ok(task, {**spend, "branch": branch, "head": head, "delivered": delivered, "testTime": tests, "phases": phases,
                          "reason": reason, "passedChecks": sorted(set(passed)), "requiredChecks": requested,
                          "verdict": ("LOCAL_VERIFIED" if i.get("contract") else "DELIVERED") if delivered else "INCOMPLETE",
                          "sourceHandoff": handoff,

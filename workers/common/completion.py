@@ -92,7 +92,7 @@ def _result(ok: bool, **kw) -> dict:
 
 
 def run(prompt: str, *, worktree: str, model: str, schema: dict, effort: str | None = None, usage_run: str = "",
-        author: str | None = None, max_budget_usd: float | None = None, on_turn=None, client=None) -> dict:
+        author: str | None = None, ended=None, on_turn=None, client=None) -> dict:
     """The step's answer in one completion (and up to two more when it does not match the schema), its files written."""
     from common import backend_auth, cost, usage
     client = client or backend_auth.claude_client()
@@ -101,10 +101,9 @@ def run(prompt: str, *, worktree: str, model: str, schema: dict, effort: str | N
     turns, attempts, tokens, usd, last = [], [], 0, 0.0, None
     session = uuid.uuid4().hex
     for n in range(1, ATTEMPTS + 1):
-        if max_budget_usd is not None and usd >= max_budget_usd:
-            return _result(False, error=f"the completion spent ${usd:.2f} of its ${max_budget_usd:.2f} without a valid "
-                                        f"answer", model=model, tokens=tokens, cost_usd=usd, turns=turns, num_turns=n - 1,
-                           structured_attempts=attempts, session_id=session)
+        from common.run_budget import Meter
+        meter = Meter(usage_run, author, model)
+        meter.require(ended, on_turn)
         started = time.time()
         with client.messages.stream(model=model, max_tokens=MAX_TOKENS, system=SYSTEM + json.dumps(full),
                                     thinking={"type": "adaptive"}, output_config={"effort": effort or "high"},
@@ -112,6 +111,8 @@ def run(prompt: str, *, worktree: str, model: str, schema: dict, effort: str | N
             response = stream.get_final_message()
         counts = response.usage.model_dump() if hasattr(response.usage, "model_dump") else dict(vars(response.usage))
         usage.anthropic_response(response, model, usage_run, author)
+        meter.update(cost.price_usage(counts, getattr(response, "model", None) or model),
+                     cost.usage_tokens(counts), final=True)
         tokens += cost.usage_tokens(counts)
         usd += cost.price_usage(counts, getattr(response, "model", None) or model)
         text = "".join(getattr(b, "text", "") for b in response.content if getattr(b, "type", "") == "text")

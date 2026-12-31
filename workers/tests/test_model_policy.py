@@ -67,7 +67,7 @@ def test_explicit_model_override_infers_its_backend_and_caps_are_bounded():
         role="code",
     )
     assert tier["agent"] == "claude" and tier["model"] == "claude-sonnet-5"
-    assert "maxTurns" not in tier and tier["maxBudgetUsd"] == 2.0
+    assert "maxTurns" not in tier and "maxBudgetUsd" not in tier
 
 
 def test_snapshot_hash_mismatch_fails_before_worker_can_start_an_agent():

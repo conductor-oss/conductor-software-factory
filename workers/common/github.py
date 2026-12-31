@@ -558,6 +558,11 @@ def pr_diff(repo_or_url: str, number: int, repo_path: str | None = None) -> dict
     # REST pagination is authoritative for large PRs; `gh pr view --json files`
     # may return only the first GraphQL page.
     meta = api_json_retry(f"repos/{slug}/pulls/{number}")
+    if repo_path:
+        from . import git
+        head = git.head(repo_path)
+        if not head or (meta.get("head") or {}).get("sha") != head:
+            raise ValueError("PR revision changed since checkout. Refresh the review.")
     files_data = api_json_retry(
         f"repos/{slug}/pulls/{number}/files?per_page=100", paginate=True,
     )
@@ -578,63 +583,64 @@ def pr_diff(repo_or_url: str, number: int, repo_path: str | None = None) -> dict
             f"pr_diff: gh pr diff {number} --repo {slug} exited {dr.code}: {detail}; "
             "no local checkout (repoPath) to fall back to")
 
+    if repo_path and (pr_view(slug, number)["headSha"] != head or git.head(repo_path) != head):
+        raise ValueError("PR revision changed during diff collection. Refresh the review.")
     truncated = len(diff) > _DIFF_CAP
     if truncated:
         diff = diff[:_DIFF_CAP] + "\n…[diff truncated]"
     return {"diff": diff, "changedFiles": files, "truncated": truncated, "diffSource": source}
 
 
-def submit_review(repo_or_url: str, number: int, *, summary: str,
-                  event: str = "COMMENT", comments: list | None = None) -> dict:
-    """Post a formal PR review (inline comments + summary + verdict) via the reviews
-    REST API. ``event`` is clamped to APPROVE / REQUEST_CHANGES / COMMENT.
-
-    GitHub rejects the WHOLE review (422) if any inline comment's line isn't in the
-    diff — so on failure we retry once with no inline comments, folding the findings
-    into the summary body. The review therefore always lands.
-    """
-    ensure_git_auth()
+def submit_review(repo_or_url: str, number: int, *, summary: str, head: str,
+                  event: str = "COMMENT", comments: list | None = None, marker: str) -> dict:
+    """Post once against the reviewed commit. A lost reply is not a rejected line."""
     slug = repo_slug(repo_or_url)
-    ev = (event or "COMMENT").upper()
-    if ev not in ("APPROVE", "COMMENT", "REQUEST_CHANGES"):
-        ev = "COMMENT"
-    items = comments or []
-    inline = [{"path": c["path"], "line": int(c["line"]), "side": "RIGHT",
-               "body": c.get("body", "")}
-              for c in items if c.get("path") and c.get("line")]
-
-    def _post(payload: dict) -> str:
-        fd, path = tempfile.mkstemp(suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            r = run(["gh", "api", f"repos/{slug}/pulls/{number}/reviews",
-                     "--method", "POST", "--input", path], check=True)
-            try:
-                return (json.loads(r.stdout or "{}") or {}).get("html_url", "")
-            except ValueError:
-                return ""
-        finally:
-            os.unlink(path)
-
+    ev = event.upper()
+    if ev not in ("APPROVE", "COMMENT", "REQUEST_CHANGES") or not head:
+        raise ValueError("Review requires an explicit event and checkout commit")
+    inline = [{"path": c["path"], "line": int(c["line"]), "side": "RIGHT", "body": c.get("body", "")}
+              for c in comments or [] if c.get("path") and c.get("line")]
     body = summary or "Automated review."
-    try:
-        url = _post({"body": body, "event": ev, "comments": inline})
-        return {"reviewed": True, "event": ev, "inlineCount": len(inline),
-                "inline": True, "url": url}
-    except Exception as e:  # noqa: BLE001 — inline anchoring failed; fall back
-        log.warning("inline review rejected (%s); posting summary-only",
-                    str(e)[:200])
-        folded = body
-        if inline:
-            folded += "\n\n---\n### Inline findings\n" + "\n".join(
-                f"- `{c['path']}:{c['line']}` — {c['body']}" for c in inline)
-        url = _post({"body": folded, "event": ev})
-        return {"reviewed": True, "event": ev, "inlineCount": 0,
-                "inline": False, "url": url}
+    while True:
+        if pr_view(slug, number)["headSha"] != head:
+            raise ValueError("Pull request changed after review. Refresh the review before posting.")
+        payload = {"body": body + "\n\n" + marker, "event": ev, "comments": inline, "commit_id": head}
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf8") as f:
+            json.dump(payload, f)
+            f.flush()
+            r = run(["gh", "api", f"repos/{slug}/pulls/{number}/reviews",
+                     "--method", "POST", "--input", f.name], check=False)
+        answer = json.loads(r.stdout or "{}")
+        if not r.code and answer.get("html_url") and answer.get("commit_id") == head:
+            return {"reviewed": True, "event": ev, "inlineCount": len(inline),
+                    "inline": bool(inline), "url": answer["html_url"]}
+        errors = answer.get("errors") or []
+        invalid_lines = errors and all(isinstance(e, dict) and e.get("code") == "invalid"
+                                       and e.get("field") in ("line", "position", "comments.line")
+                                       for e in errors)
+        if not (inline and r.code and str(answer.get("status")) == "422" and invalid_lines):
+            raise RuntimeError("Review has no confirmed receipt. Reconcile before any further submission.")
+        body += "\n\n### Inline findings\n" + "\n".join(
+            f"- {c['path']}:{c['line']} — {c['body']}" for c in inline)
+        inline = []
 
 
-# ─────────────────────────── work from a link: repository, fork, pull request, CI ───────────────────────────
+def find_review(repo, number, marker, head, event):
+    """Confirm only the submitting account's marked review of this exact revision."""
+    slug = repo_slug(repo)
+    author = api_json("user")["id"]
+    state = {"APPROVE": "APPROVED", "COMMENT": "COMMENTED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}[event]
+    matches = [r for r in api_json(f"repos/{slug}/pulls/{number}/reviews", paginate=True)
+               if r.get("commit_id") == head and r.get("state") == state
+               and (r.get("user") or {}).get("id") == author and (r.get("body") or "").endswith(marker)]
+    if len(matches) != 1 or not matches[0].get("html_url"):
+        return None
+    review = matches[0]
+    comments = api_json(f"repos/{slug}/pulls/{number}/reviews/{review['id']}/comments", paginate=True)
+    return {"reviewed": True, "event": event, "inlineCount": len(comments),
+            "inline": bool(comments), "url": review["html_url"], "reconciled": True}
+
+
 def repo_info(repo_or_url: str) -> dict:
     """The repository's default branch and whether the signed-in account can push to it."""
     slug = repo_slug(repo_or_url)

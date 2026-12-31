@@ -93,15 +93,13 @@ def review_event(event: str, state: str) -> tuple[str, str]:
 
 
 def review_team(inputs, diff):
-    """Divide the initial budget among parallel readers and one final reviewer."""
+    """Distribute files across parallel readers under one review budget."""
     import json
     from common import prompt_files
 
     files = sorted(set(diff["changedFiles"]))
     detailed = inputs.get("reviewMode") == "detailed"
     width = min(8, max(2, (len(files) + 5) // 6)) if detailed and files else 0
-    ceiling = float(inputs.get("maxBudgetUsd") or 0)
-    share = ceiling / (width + 1)
     tasks, assignments = [], {}
     for index in range(width):
         ref = f"reader_{index + 1}"
@@ -124,12 +122,11 @@ def review_team(inputs, diff):
         if not path:
             raise ValueError("Review checkout is unavailable")
         tasks.append({"name": "coding_agent", "type": "SIMPLE", "taskReferenceName": ref})
-        assignments[ref] = {**inputs["reviewer"], "promptPath": path, "maxBudgetUsd": share,
+        assignments[ref] = {**inputs["reviewer"], "promptPath": path,
                             "schema": {"type": "object", "required": ["coverage", "findings"],
                                        "properties": {"coverage": {"type": "string"},
                                                       "findings": {"type": "array", "items": {"type": "string"}}}}}
-    return {"readerTasks": tasks, "readerInputs": assignments, "readerCount": width,
-            "leadBudget": ceiling - width * share}
+    return {"readerTasks": tasks, "readerInputs": assignments, "readerCount": width}
 
 
 def peer_evidence(readers):

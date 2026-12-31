@@ -180,6 +180,14 @@ def retro_evidence(task):
             left = qa_tasks.run_ended(workdir)
             if left:
                 log.info("QA run %s ended: stopped %s", run, ", ".join(left))
+        if (wf.get("workflowName") or wf.get("workflowType")) == "qa":
+            rounds = bb.read_facts(run, kind="qa_round")
+            report = _mapping(_mapping(rounds[-1].get("data")).get("report")) if rounds else {}
+            verdict = i.get("verdict") or _mapping(wf.get("output")).get("verdict")
+            if (not report.get("learningAllowed") or report.get("verdict") != verdict
+                    or i.get("failureStatus") or i.get("reason")):
+                return ok(task, {"skip": "yes", "reason": "QA evidence is incomplete or inconsistent", "runId": run},
+                          [f"[retro_evidence] {run}: QA evidence cannot be used for learning"])
         ev = retrospective.evidence(run, wf, failures=task_failures(run))
         for k in ("verdict", "report"):  # the run's own last step knows its outcome before Conductor does
             if str(i.get(k) or "").strip():

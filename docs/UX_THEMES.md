@@ -110,7 +110,7 @@ text colour, so a badge in an accent band reads.
 ## How a run uses one
 
 - **Chosen when a project starts.** The build and product forms have a **UX theme** field (the `theme` input of the
-  `swarm` and `product` workflows), for new projects only, like the template: code that exists keeps the theme it
+  `swarm_coder` and `product` workflows), for new projects only, like the template: code that exists keeps the theme it
   was built in, and the console and setup refuse another.
 - **Otherwise:** the theme the tree already wears (a product hand-over's), else the app template's (web apps
   `factory-ui`, websites `editorial`, mobile apps `fluid`), else, for a product run, `material-3`.

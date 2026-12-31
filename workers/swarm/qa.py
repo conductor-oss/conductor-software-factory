@@ -30,8 +30,8 @@ import time
 
 from conductor.client.worker.worker_task import worker_task
 
-from common import check_execution, git, qa, qa_live
-from common.results import fail, ok
+from common import capabilities, check_execution, git, qa, qa_live, qa_run
+from common.results import fail, ok, wait
 from swarm import qa_runs, qa_scope
 
 from common import csf_home
@@ -79,7 +79,7 @@ def _read_json(path: str, default):
 
 def _write_json(path: str, data) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=1, sort_keys=True)
         fh.write("\n")
@@ -134,6 +134,11 @@ def install_runner(work: str) -> str:
     source = os.path.join(os.path.dirname(os.path.abspath(qa.__file__)), "qa_run.py")
     path = os.path.join(work, RUNNER_REL)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    from common import browser_service, tool_shims
+    tool_shims.install_port(work)
+    if not browser_service._copy_helper(os.path.join(os.path.dirname(source), "csf_port.py"),
+                                        os.path.join(os.path.dirname(path), "csf_port.py")):
+        raise OSError("cannot install the QA port supervisor")
     with open(source, encoding="utf-8") as fh:
         want = fh.read()
     if _read_text(path) != want:
@@ -315,7 +320,7 @@ def build_base(work: str, commit: str, prepare: list[str], env: dict) -> str:
     _prune_snapshots()
     # What the snapshot's own files were when the harness built it (after the prepare commands, which may
     # rewrite some): checked before every harness run.
-    _write_json(os.path.join(work, BASE_FILE), {"commit": commit, "prepare": prepare, "files": _content_digests(base, tracked)})
+    _write_json(os.path.join(work, BASE_FILE), {"snapshot": key, "commit": commit, "prepare": prepare, "files": _content_digests(base, tracked)})
     return problem
 
 
@@ -361,12 +366,12 @@ read_ledger, earlier_runs = qa_live.read_ledger, qa_live.earlier_runs
 def run_ended(work: str) -> list[str]:
     """A QA run is over, however it ended (finished, failed, stopped by a person): nothing it started is left
     running. Its services, which every test shared, stop here; so does anything a cut-off test left."""
-    if not (work and os.path.isfile(os.path.join(work, RUNNER_REL))):
+    if not (work and os.path.isdir(os.path.join(work, ".cc-cache"))):
         return []
     from common import check_execution
     removed = sweep_copies(work)
-    r = check_execution.execute([sys.executable, os.path.join(work, RUNNER_REL), "--stop-services"], cwd=work,
-                                env=check_execution.inherited_environment())
+    r = check_execution.execute([*qa_live.runner(), "--stop-services"], cwd=work,
+                                env=check_execution.inherited_environment({"QA_ROOT": os.path.abspath(work)}))
     try:
         removed += [str(x) for x in _list(_mapping(json.loads(r.stdout or "{}")).get("removed"))]
     except ValueError:
@@ -377,8 +382,8 @@ def run_ended(work: str) -> list[str]:
 def sweep_copies(work: str) -> list[str]:
     """Nothing of this run's tests is left running or on disk once its testers are done (qa_run.sweep)."""
     from common import check_execution
-    r = check_execution.execute([sys.executable, os.path.join(work, RUNNER_REL), "--sweep"], cwd=work,
-                                env=check_execution.inherited_environment())
+    r = check_execution.execute([*qa_live.runner(), "--sweep"], cwd=work,
+                                env=check_execution.inherited_environment({"QA_ROOT": os.path.abspath(work)}))
     try:
         return [str(x) for x in _list(_mapping(json.loads(r.stdout or "{}")).get("removed"))]
     except ValueError:
@@ -457,6 +462,11 @@ def item_prep(charter: dict, work: str, *, review_top: int) -> dict:
     kept = _mapping(_read_json(os.path.join(work, KEPT_FILE), {})) if work else {}
     gaps = _list(_read_json(os.path.join(work, GAPS_FILE), [])) if work else []
     scope_note = qa_scope.guide(qa_scope.load(work)) if work else ""
+    inputs = _mapping(_read_json(os.path.join(work, ".cc-cache", "qa-inputs.json"), {})) if work else {}
+    scope_note += ("\nPrepared once by the harness. Inside qa-run the working directory is the prepared root. "
+                   "Use the existing executable directly. Do not rebuild or search the machine. "
+                   + json.dumps({k: inputs.get(k) for k in ("kind", "executables", "runner", "kit")})
+                   + "\nLaunch settings: " + json.dumps({k: app.get(k) for k in ("start", "url", "ports", "exclusive")}))
     return {**qa.prep(charter, review_top=review_top),
             "itemGuide": qa.item_guide(charter, kept_results=str(kept.get("text") or ""), gaps=gaps,
                                        target_url=str(app.get("targetUrl") or "")) + "\n" + scope_note
@@ -515,8 +525,8 @@ def _start_shared_now(work: str, env: dict) -> str:
     app = _mapping(_read_json(os.path.join(work, qa.APP_FILE), {}))
     if not (str(app.get("start") or "").strip() and str(app.get("url") or "").strip()) or app.get("targetUrl"):
         return ""
-    r = check_execution.execute([sys.executable, os.path.join(work, qa_live.RUNNER_REL), "--start-shared"], cwd=work,
-                                env={**env, "QA_RUN_BY": "harness"}, stall_after_s=qa_live.STALL_AFTER_S)
+    r = check_execution.execute([*qa_live.runner(), "--start-shared"], cwd=work,
+                                env={**env, "QA_ROOT": os.path.abspath(work), "QA_RUN_BY": "harness"}, stall_after_s=qa_live.STALL_AFTER_S, reap_escaped=False)
     return "" if r.exit_code == 0 else ("the shared instance did not start before the testers: "
                                         + ((r.stdout or "") + (r.stderr or "")).strip()[-400:])
 
@@ -589,9 +599,6 @@ def _expectations_md(plan: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-_TEST_SCRIPT = re.compile(r"\.cc/qa/tests/\S+")
-
-
 def _screen_charters(work: str, env: dict, suites: list[str]) -> list[dict]:
     """Each page that does not match its product screen, as a visual charter with the exact differences, decided by
     code: the build's own `screens-render` check saves each page's contract (common/screen_contract.mjs) and
@@ -649,7 +656,10 @@ def plan_key(work: str, *, request, inputs) -> str:
     # The plan's own schema too: a plan made before a field existed (services.ports) is not this plan.
     scope = qa_scope.load(work)
     from common import experience
-    schema_key = memo.key(qa.PLAN_SCHEMA, scope.get("harness"), experience.history_text(work),
+    # A plan that expanded a narrow request can survive a corrected planning template in the memo.
+    from common import templating
+    template = templating.read_repo_template(work, "qa_plan") or templating.bundled_default("qa_plan")
+    schema_key = memo.key("qa-evidence-v1", template, _read_json(os.path.join(work, qa.REGISTRY), []), qa.PLAN_SCHEMA, scope.get("harness"), experience.history_text(work),
                           experience.requirements(work, "qa_plan"))
     if scope.get("mode") == "changes":
         schema_key = memo.key(schema_key, scope["base"], scope["end"], scope["files"])
@@ -664,88 +674,38 @@ def reusable_plan(work: str, *, request, inputs) -> dict:
     return _mapping(memo.get("qa-plan", plan_key(work, request=request, inputs=inputs)))
 
 
-def _passed_on_tree(work: str) -> dict[str, str]:
-    """The QA test scripts that passed on exactly the tree under test, in any measurement on this host (a build's checks
-    run QA tests as `qa-run --tree -- bash <script>`), each with where. A git tree hash names the content: run R239
-    re-ran 108 kept tests that build R037's delivery measurement had passed on the same tree an hour before (861 s)."""
-    from swarm.tasks import _measured_tree
-    tree = git.git(work, "rev-parse", "HEAD^{tree}", check=False).stdout.strip()
-    out = {}
-    for r in _measured_tree(tree) if tree else []:
-        found = _TEST_SCRIPT.findall(str(r.get("command") or ""))
-        if found and r.get("exitCode") == 0 and not r.get("stalled"):
-            out[found[0]] = f"check {r.get('id')} passed on this exact tree ({tree[:12]})"
-    # QA's own passes, by the code (without `.cc`) and the test script's own content: a QA run's committed tests and
-    # report change the full tree, and the full-tree key missed every pass on the same code.
-    code = code_tree(work)
-    for r in _measured_tree(f"code-{code}") if code else []:
-        found = _TEST_SCRIPT.findall(str(r.get("command") or ""))
-        if (found and found[0] not in out and r.get("exitCode") == 0 and not r.get("stalled")
-                and r.get("scriptSha") == _script_sha(work, found[0])):
-            out[found[0]] = f"passed in an earlier QA run on this same code, with this same test ({code[:12]})"
-    return out
-
-
-def record_failures(work: str, failures: list[tuple]) -> None:
-    """Record ``(id, command, seconds, output)`` failures that were the test's own answer (it ran to a failing exit
-    code: not stalled, not intermittent) for the code under test, beside the passes (record_passes): the same test on
-    the same code fails again, and the next QA run's kept stage reports it failing without running it. QA run
-    R173 re-ran 20 kept tests that had failed on this very code an hour before, each one twice (2026-12-04)."""
-    code = code_tree(work)
-    if not code or not failures:
-        return
+def _attempt(work, test, app):
+    command = qa.inner_command(test.get("command"))
     try:
-        from swarm.tasks import _record_on_tree
-        _record_on_tree(f"code-{code}", [
-            {"id": fid, "command": command, "exitCode": 1, "stalled": False, "seconds": seconds, "ranOn": f"code-{code}",
-             "output": str(output or "")[-1500:], "scriptSha": _script_sha(work, (_TEST_SCRIPT.findall(command) or [""])[0])}
-            for fid, command, seconds, output in failures])
-    except OSError as e:
-        import logging
-        logging.getLogger("coding-harness.workers.qa").warning("could not record the tests' failures: %s", e)
-
-
-def _failed_on_code(work: str) -> dict[str, dict]:
-    """The QA test scripts that failed, as their own answer, on exactly this code with exactly this script: script ->
-    ``{"why", "output"}`` (record_failures)."""
-    from swarm.tasks import _measured_tree
-    code = code_tree(work)
-    out = {}
-    for r in _measured_tree(f"code-{code}") if code else []:
-        found = _TEST_SCRIPT.findall(str(r.get("command") or ""))
-        if (found and r.get("exitCode") not in (0, None) and not r.get("stalled")
-                and r.get("scriptSha") == _script_sha(work, found[0])):
-            out[found[0]] = {"why": f"failed in an earlier QA run on this same code, with this same test ({code[:12]})",
-                             "output": str(r.get("output") or "")}
-    return out
-
-
-def record_passes(work: str, passes: list[tuple]) -> None:
-    """Record ``(id, command, seconds)`` passes for the code under test (``code-<code tree>``, with each test script's
-    own hash), where the next QA run's kept stage finds them (_passed_on_tree). Both the kept stage and the round's
-    measurement record: only the kept stage did, so QA run R229 re-ran 22 kept tests that run R138's
-    measurement had passed on the same code ten minutes before."""
-    code = code_tree(work)
-    if not code or not passes:
-        return
-    try:
-        from swarm.tasks import _record_on_tree
-        _record_on_tree(f"code-{code}", [
-            {"id": pid, "command": command, "exitCode": 0, "stalled": False, "seconds": seconds, "ranOn": f"code-{code}",
-             "scriptSha": _script_sha(work, (_TEST_SCRIPT.findall(command) or [""])[0])}
-            for pid, command, seconds in passes])
-    except OSError as e:
-        import logging
-        logging.getLogger("coding-harness.workers.qa").warning("could not record the tests' passes: %s", e)
-
-
-def _script_sha(work: str, rel: str) -> str:
-    import hashlib
-    try:
-        with open(os.path.join(work, rel), "rb") as fh:
-            return hashlib.sha256(fh.read()).hexdigest()[:16]
-    except OSError:
+        return qa_run.execution_key(work, check_execution.check_argv(command),
+                                    qa.is_shared(test, app) and not app.get("targetUrl"))[0]
+    except ValueError:
         return ""
+
+
+def _prior(work):
+    """A script path alone says nothing about the selector, helpers, environment or outcome."""
+    from swarm.tasks import _measured_tree
+    code = code_tree(work)
+    entries = {}
+    for row in _measured_tree(f"code-{code}") if code else []:
+        key = row.get("attempt")
+        if key and row.get("workerReceipt") == 1 and (row.get("outcome"), row.get("exitCode")) in (("PASS", 0), ("ASSERTION_FAILED", 1)):
+            entries[key] = {**row, "own": True, "out": "", "seconds": 0, "reused": True,
+                            "why": f"same QA inputs and receipt {key[:12]}"}
+    return entries
+
+
+def _remember(work, rows):
+    from swarm.tasks import _record_on_tree
+    code = code_tree(work)
+    cache = [{**{k: r.get(k) for k in ("attempt", "purpose", "outcome", "kind", "sha", "exitCode", "seconds")},
+              "workerReceipt": 1, "id": "qa:" + r["attempt"], "command": command, "output": str(output or "")[-1500:],
+              "stalled": False, "ranOn": f"code-{code}"}
+             for command, r, output in rows if r.get("attempt") and r.get("purpose") == "primary"
+             and r.get("outcome") in ("PASS", "ASSERTION_FAILED") and not r.get("reused")]
+    if code and cache:
+        _record_on_tree(f"code-{code}", cache)
 
 
 def kept_key(run: str, workflow_id: str) -> str:
@@ -758,6 +718,8 @@ def _kept_line(test: dict, r: dict | None, reused: str = "") -> str:
     if reused:
         return head + f"passes ({reused}; not run again)"
     red = r["exitCode"] not in (0, None)
+    if r.get("outcome") and not qa._ran([r]):
+        return head + "unresolved: " + str(r.get("output") or r.get("outcome"))[-400:]
     if r.get("intermittent"):
         return (head + "INTERMITTENT: failed once, passed when run again alone; its failure:\n  "
                 + check_execution.failure_output(str(r.get("firstFailure") or ""), True, 400).strip())
@@ -780,21 +742,16 @@ def plan_kept(work: str, *, key: str, exclusive: bool = False, suites=None) -> d
     if scope.get("mode") == "changes":
         changed = set(scope["files"])
         registry = [(n, t) for n, t in registry if changed.intersection(t.get("coversFiles", []))]
-    todo = [(n, t) for n, t in registry if qa.in_scope(t, suites)
-            and not qa.script_problem(t, str(t.get("item") or ""), work)]
-    # A kept test that already passed on this exact tree is not run again (a pass on this tree is kept, from any run:
-    # docs/MEASUREMENT.md rule 3). A failure is never taken from elsewhere: it runs, and this run sees it for itself.
-    proven = _passed_on_tree(work)
-    reused = {n: proven[s[0]] for n, t in todo for s in [_TEST_SCRIPT.findall(str(t.get("command") or ""))]
-              if s and s[0] in proven}
-    # A failure on this same code with this same test is kept too: it fails again (the build's rule 3b, measure_plan).
-    failed = _failed_on_code(work)
-    kept_failing = {n: failed[s[0]] for n, t in todo for s in [_TEST_SCRIPT.findall(str(t.get("command") or ""))]
-                    if s and s[0] in failed and n not in reused}
+    todo = [(n, t) for n, t in registry if qa.in_scope(t, suites)]
+    invalid = {n for n, t in todo if qa.script_problem(t, str(t.get("item") or ""), work)}
     app = _mapping(_read_json(os.path.join(work, qa.APP_FILE), {}))
+    prior = {} if app.get("targetUrl") else _prior(work)
+    matches = {n: prior.get(_attempt(work, t, app), {}) for n, t in todo if n not in invalid}
+    reused = {n: r["why"] for n, r in matches.items() if r.get("outcome") == "PASS"}
+    kept_failing = {n: r for n, r in matches.items() if r.get("outcome") == "ASSERTION_FAILED"}
     jobs = [{"key": f"k{n}", "n": n, "id": str(t.get("id") or f"kept-{n}"), "label": f"kept-{n}",
              "command": str(t.get("command")), "shared": qa.is_shared(t, app)}
-            for n, t in todo if n not in reused and n not in kept_failing]
+            for n, t in todo if n not in invalid and n not in reused and n not in kept_failing]
     side, chained = qa_runs.split(jobs, one_at_a_time=exclusive)
     tasks, inputs = qa_runs.fork(work, key, side, chained, prefix="kept")
     out = {"keptRun": key, "count": len(todo), "runs": len(jobs), "reused": len(reused) + len(kept_failing),
@@ -819,7 +776,7 @@ def kept_again(work: str, key: str) -> dict:
     again = []
     for job in _list(state.get("jobs")):
         r = qa_runs.read_result(work, key, str(job["key"]))
-        if (r and r.get("exitCode") not in (0, None) and not r.get("stalled")
+        if (r and r.get("outcome") == "ASSERTION_FAILED" and not r.get("stalled")
                 and str(tests.get(int(job["n"]), {}).get("status") or "passed") == "passed"):
             again.append({**job, "key": f"{job['key']}a", "label": f"kept-{job['n']}-again", "again": True})
     tasks, inputs = qa_runs.fork(work, key, [], again, prefix="kept_again")
@@ -845,24 +802,32 @@ def fold_kept(work: str, key: str, *, run: str = "") -> dict:
     for job in _list(state.get("again")):
         r = qa_runs.read_result(work, key, str(job["key"]))
         n = int(job["n"])
-        if r is None or n not in results:
+        if n not in results:
             continue
-        if r.get("exitCode") == 0 and not r.get("stalled"):
+        r = r or qa_runs.not_run("Confirmation did not finish")
+        r = {**r, "primary": results[n]}
+        if r.get("outcome") == "PASS":
             r = {**r, "intermittent": True, "firstFailure": results[n].get("output"), 'failureOut': results[n].get('out')}
         results[n] = r
     todo = [(int(n), _mapping(t)) for n, t in _list(state.get("todo"))]
     reused = {int(n): str(why) for n, why in _list(state.get("reused"))}
     kept_failing = {int(n): _mapping(f) for n, f in _list(state.get("keptFailing"))}
-    record_failures(work, [(f"qa-kept:{t.get('id') or n}", str(t.get("command")), results[n].get("seconds"),
-                            results[n].get("output")) for n, t in todo
-                           if n in results and results[n].get("exitCode") not in (0, None) and not results[n].get("stalled")
-                           and not results[n].get("intermittent")])
-    # Its passes are recorded for this tree like a measurement's, so the next run on the same code keeps them: QA
-    # recorded nothing of its own, and a second QA run on one commit re-ran every kept test it had passed.
-    record_passes(work, [(f"qa-kept:{t.get('id') or n}", str(t.get("command")), results[n].get("seconds"))
-                         for n, t in todo if n in results and results[n]["exitCode"] == 0 and not results[n].get("stalled")])
+    app = _mapping(_read_json(os.path.join(work, qa.APP_FILE), {}))
+    if not app.get("targetUrl"):
+        _remember(work, [(t.get("command"), results[n], results[n].get("output")) for n, t in todo
+                         if n in results and not results[n].get("primary")])
+    decisions = []
     lines, failed, evidence = [], 0, []
     for n, test in todo:
+        row = results.get(n) or kept_failing.get(n)
+        if n in reused:
+            row = {"exitCode": 0, "outcome": "PASS", "kind": "pass", "reused": True, "attempt": _attempt(work, test, app)}
+        row = row or qa_runs.not_run("Missing kept result")
+        observations = [r for r in (row.get("primary"), row) if r]
+        decisions.append({**test, "runs": [{k: r.get(k) for k in ("exitCode", "outcome", "kind", "attempt", "purpose", "stalled", "reused")}
+                                           for r in observations],
+                          "status": qa.classify({}, observations), "runsText": qa.runs_text(observations),
+                          "output": str(row.get("firstFailure") or row.get("output") or "")[-1200:]})
         if n in reused:
             lines.append(_kept_line(test, None, reused[n]))
             continue
@@ -872,7 +837,8 @@ def fold_kept(work: str, key: str, *, run: str = "") -> dict:
                          + f"\n  ({kept_failing[n].get('why')}; not run again)")
             continue
         r = results.get(n)
-        if r is None:   # its task never finished (an optional branch that failed every retry): nothing to say of it
+        if r is None:
+            lines.append(f"- {test.get('id')} missing kept evidence")
             continue
         failed += 1 if r["exitCode"] not in (0, None) else 0
         source = r.get('failureOut') or (r.get('out') if r['exitCode'] not in (0,None) else None)
@@ -885,7 +851,7 @@ def fold_kept(work: str, key: str, *, run: str = "") -> dict:
                 shutil.copyfile(shot, os.path.join(dest, 'browser-failure.png'))
                 evidence.append(f'{qa.EVIDENCE}/{label}/browser-failure.png')
         lines.append(_kept_line(test, r))
-    kept = {"count": len(lines), "failed": failed, "text": "\n".join(lines)}
+    kept = {"results": decisions, "count": len(lines), "failed": failed, "text": "\n".join(lines)}
     if evidence:
         kept['evidence'] = evidence
     _write_json(os.path.join(work, KEPT_FILE), kept)
@@ -936,6 +902,16 @@ def qa_prepare(task):
         target = str(i.get("targetUrl") or "").strip()
         app = _mapping(plan.get("app"))
         original_commands = [str(c) for c in _list(app.get("prepare"))]
+        launch_problem = ""
+        if not target and app.get("kind") != "source" and app.get("start"):
+            from common import csf_port
+            try:
+                app = csf_port.normalize(app, work)
+                original_plan = {**original_plan, "app": app}
+            except ValueError as exc:
+                # Retrying prepare with immutable plan inputs cannot fix an
+                # ambiguous endpoint. Report it like other startup failures.
+                launch_problem = f"Invalid launch plan: {exc}"
         if not target and original_commands:
             app = {**app, "prepare": _prepare_commands(work, original_commands)}
         if app.get("kind") == "source" and not target:
@@ -979,7 +955,16 @@ def qa_prepare(task):
         if not target and suites:
             say("snapshot")
             commit = str(i.get("base") or git.head(work))
-            problem = build_base(work, commit, [str(c) for c in _list(app.get("prepare"))], env)
+            commands = [str(c) for c in _list(app.get("prepare"))]
+            if run:
+                try:
+                    capabilities.require_repositories(run, work, commands=commands, repo=i.get("repoPath"))
+                except capabilities.RepositoryPermission as exc:
+                    if exc.pending:
+                        raise
+                    not_run.extend({"suite": s, "why": str(exc), "blocked": True} for s in suites)
+                    suites = []
+            problem = build_base(work, commit, commands, env) if suites else ""
             if problem and "functional" in suites and app.get("prepare"):
                 # R045 lost every charter to one failed linker. Discard partial outputs.
                 why = f"Shared preparation failed: {problem}"
@@ -997,7 +982,7 @@ def qa_prepare(task):
                            "url": "", "services": {}, "exclusive": False, "coverage": "none"}
                     _write_json(os.path.join(work, qa.APP_FILE), {**app, "targetUrl": "", "performance": perf,
                                 "requestedSuites": suites})
-            if not problem and not _mapping(_mapping(_read_json(os.path.join(work, BASE_FILE), {})).get("files")):
+            if suites and not problem and not _mapping(_mapping(_read_json(os.path.join(work, BASE_FILE), {})).get("files")):
                 # Run R256 planned and worked ten charters against a commit that held no file at all.
                 problem = "the commit under test holds no file: there is no code to test"
             if problem:
@@ -1006,7 +991,7 @@ def qa_prepare(task):
         if suites and not target and not fallback:
             install_runner(work)
             say("app")
-            how, problem = probe_app(work, env, app)
+            how, problem = ("", launch_problem) if launch_problem else probe_app(work, env, app)
             if not problem:
                 # The shared instance is up before any tester asks for it: a tester's first `qa-run --shared` used to
                 # start it, cold, and waited minutes for a build (QA run R089). Not fatal: a test that needs it asks
@@ -1025,10 +1010,31 @@ def qa_prepare(task):
                 how = (f"THE APP DID NOT START when the harness tried it: {problem}\nA test that needs it running cannot "
                        "pass here. Test the code in-process (import its modules and call them), and when you find how "
                        "it really starts, say so on the board (`board lesson`).") if suites else ""
-        if any(n.get("blocked") for n in not_run):
+        if launch_problem or any(n.get("blocked") for n in not_run):
             memo.forget("qa-plan", key)
         elif _structured(i.get("plan")):
             memo.put("qa-plan", key, original_plan, source=run)
+        # Seal the inputs before the kept fork. All consumers use this manifest, including agents.
+        from pathlib import Path
+        inherited = Path(work, ".cc-cache", "qa-inherited.json")
+        if not inherited.exists():
+            _write_json(str(inherited), {path.parent.name: qa.read_manifest(work, path.parent.name)
+                                         for path in Path(work, qa.TESTS).glob("*/" + qa.MANIFEST)})
+        base = Path(work, qa.BASE)
+        binaries = [str(path.relative_to(base)) for mode in ("release", "debug")
+                    for path in sorted((base / "target" / mode).glob("*"))
+                    if path.is_file() and os.access(path, os.X_OK)]
+        kit = Path(qa_tools.KIT)
+        inputs = {"cwd": ".", "runner": RUNNER_REL, "kit": "QA_KIT", "kind": app.get("kind"),
+                  "adapter": hashlib.sha256(kit.read_bytes()).hexdigest() if kit.is_file() else "",
+                  "executables": binaries, "platform": sys.platform, "targetGeneration": run if target else "",
+                  "baselineMode": i.get("baselines") or "", "baselines": {
+                      str(f.relative_to(work)): hashlib.sha256(f.read_bytes()).hexdigest()
+                      for f in sorted(Path(work, qa.BASELINES).rglob("*")) if f.is_file() and not f.is_symlink()}}
+        _write_json(os.path.join(work, ".cc-cache", "qa-inputs.json"), inputs)
+        _write_json(os.path.join(work, ".cc-cache", "qa-request.json"), {"request": str(i.get("request") or "")})
+        with open(os.path.join(work, HEAD_FILE), "w", encoding="utf-8") as fh:
+            fh.write(git.head(work))
         # The kept tests are planned here and run as tasks of their own after this step (qa_runs: kept, kept_again,
         # kept); how many there are is known now, what they found once ``qa_kept`` folds them.
         kept = {"count": 0, "failed": 0, "text": "", "runs": 0, "reused": 0, "keptRun": "", "keptTasks": [], "keptInputs": {}}
@@ -1045,31 +1051,22 @@ def qa_prepare(task):
         if not target and not scoped:
             say("screens")
             items += [c for c in _screen_charters(work, env, suites) if c["id"] not in {x["id"] for x in items}]
-        # The round takes on as many charters as its share of the ceiling pays for; the others wait for a later round.
-        from common import budget_gate, permissions
-        ceiling = permissions.ceiling(run, i.get("ceilingUsd"))  # with any money an approver added
-        spent = budget_gate.read_spend(run)["usd"] if run else 0.0
-        budget = qa.round_budget(ceiling, spent, int(i.get("maxRounds") or 1))
-        items, later = qa.fit(items, budget)
-        if later:
-            notes.append(f"this round's share of the ${ceiling:g} ceiling (${budget:.0f}) pays for {len(items)} charter(s); "
-                         + (f"{len(later)} wait for a later round" if int(i.get("maxRounds") or 1) > 1 else
-                            f"the other {len(later)} are listed as leads for a next QA run"))
-        with open(os.path.join(work, HEAD_FILE), "w", encoding="utf-8") as fh:
-            fh.write(git.head(work))
+        later = []
+        # Preserve the charter for a targeted correction. Only previously missing IDs can be re-assigned.
+        _write_json(os.path.join(work, ".cc-cache", "qa-charters.json"), items)
         if scope:
             notes.insert(0, scope["label"])
         record = {"scope": scope.get("label", ""), "suitesRun": suites, "suitesNotRun": not_run, "risks": _list(plan.get("risks")), "app": app,
                   "target": target, "performance": perf, "summary": str(plan.get("summary") or ""),
                   "kept": {"count": kept["count"], "failed": 0}, "notes": notes,
-                  "charters": [{"id": c["id"], "title": c["title"], "risk": c["risk"], "from": c["from"], "risks": c["risks"]} for c in items],
+                  "charters": [{"id": c["id"], "title": c["title"], "risk": c["risk"], "from": c["from"], "risks": c["risks"], "requiredChecks": c.get("requiredChecks", [])} for c in items],
                   "deferred": later}
         if run:
             bb.post_fact(run, "harness", PLAN_KIND, record)
         return ok(task, {"items": items, "suites": suites, "notRun": not_run,
                          "specBrief": qa_scope.guide(scope) + "\n" + _spec_brief(work, plan) + ("\n\n" + how if how else ""),
                          "kept": kept["count"], "hasWork": "true" if items else "false", "notes": notes,
-                         "roundCeiling": round(spent + budget, 2) if ceiling else 0, "deferred": [c["id"] for c in later],
+                         "roundCeiling": i.get("ceilingUsd") or 0, "deferred": [c["id"] for c in later],
                          "schemas": {"evaluate": qa.EVALUATE_SCHEMA}, "stageSeconds": stages,
                          "keptRun": kept["keptRun"], "keptTasks": kept["keptTasks"], "keptInputs": kept["keptInputs"],
                          "keptRuns": kept["runs"], "keptReused": kept["reused"]},
@@ -1078,6 +1075,8 @@ def qa_prepare(task):
                    + f"; {len(items)} charter(s); {kept['count']} kept test(s): {kept['runs']} run as tasks of their own "
                    + f"next, {kept['reused']} passed on this code already; "
                    + "stages: " + ", ".join(f"{k} {v:.0f} s" for k, v in stages.items())])
+    except capabilities.RepositoryPermission as exc:
+        return wait(task, 10, {"progress": str(exc), "reason": str(exc)}, [str(exc)])
     except Exception as e:  # noqa: BLE001
         return fail(task, "qa_prepare", e)
     finally:
@@ -1168,6 +1167,25 @@ def _tail_file(path: str, keep: int = 3000) -> str:
         return ""
 
 
+def _contract(work, test):
+    """A plan or a test cannot cite itself as authority for a product defect."""
+    from pathlib import Path
+    ref, quote = (str(test.get(k) or "").strip() for k in ("contract", "quote"))
+    if not ref or not quote or test.get("source") == "inferred":
+        return False
+    if ref == "request":
+        text = _mapping(_read_json(os.path.join(work, ".cc-cache", "qa-request.json"), {})).get("request", "")
+    else:
+        base = Path(work, qa.BASE).resolve()
+        path = (base / ref).resolve()
+        if (not path.is_relative_to(base) or not path.is_file()
+                or path.relative_to(base).as_posix().startswith((".cc/qa/", ".cc-cache/", ".git/"))
+                or path.suffix.lower() not in (".md", ".txt", ".rst", ".adoc", ".feature", ".yaml", ".json", ".yml", ".tla")):
+            return False
+        text = path.read_text(errors="replace")
+    return " ".join(quote.split()) in " ".join(str(text).split())
+
+
 def plan_measure(i: dict, *, measurement: str) -> dict:
     """Everything before a run: the snapshot checked, what the testers left removed, and every run of every test the
     round's testers wrote decided, as two dynamic forks of ``qa_test_run`` tasks (swarm/qa_runs.py). The first is every
@@ -1194,15 +1212,12 @@ def plan_measure(i: dict, *, measurement: str) -> dict:
     reports = _round_reports(run, rnd) if run else [_mapping(r) for r in _list(i.get("reports"))]
     if app.get('requestedSuites') is not None:
         reports = [{**report, 'tests':[test for test in _list(report.get('tests')) if qa.in_scope(_mapping(test), app['requestedSuites'])]} for report in reports]
-    repeats = TARGET_RUNS if target else qa.EXCLUSIVE_RUNS if app.get("exclusive") else qa.RUNS_PER_NEW_TEST
+    for rep in reports:
+        rep["tests"] = [qa.submitted_test(_mapping(t), str(rep.get("item")), work) for t in _list(rep.get("tests"))]
     jobs, perf_jobs = [], []
-    ledger = read_ledger(work) if not target else []
-    # What this very test already answered on this very code, in any QA run on this host: it answers the same.
-    known_pass = _passed_on_tree(work) if not target else {}
-    known_fail = _failed_on_code(work) if not target else {}
+    ledger = read_ledger(work)
+    prior = {} if target else _prior(work)
     before: dict[str, list] = {}
-    checks: dict[str, dict] = {}
-    checked: dict[str, list] = {}
     for rep in reports:
         for n, test in enumerate(_list(rep.get("tests"))[:qa.MAX_TESTS_PER_CHARTER]):
             raw = _mapping(test)
@@ -1218,32 +1233,16 @@ def plan_measure(i: dict, *, measurement: str) -> dict:
                                "baselinesUpdate": update}
                               for k in range(1 if soak else qa.PERF_RUNS)]
                 continue
-            # The runs its tester and challenger already made through the runner, of this very version of the test,
-            # are its result: the harness runs a test only when nobody has. It used to add runs up to RUNS_PER_NEW_TEST
-            # and always one of its own, and checked each finding again the moment it was listed (qa_live): QA on QA
-            # (the person, 2026-12-04).
+            # A terminal worker receipt for these inputs is reusable. Agent trials
+            # and files in the checkout are diagnostic only.
             earlier = earlier_runs(ledger, work, str(rep.get("item")), str(test.get("command")), shared)
-            # A finding the harness already checked the moment its tester listed it (common/qa_live.py) is not run
-            # again: its runs are the check's.
-            live = _mapping(checks.setdefault(str(rep.get("item")), qa_live.read_checks(work, str(rep.get("item"))))
-                            .get(str(raw.get("id"))))
-            if qa_live.current(live, work, str(rep.get("item")), str(test.get("command")), shared):
-                before[tid] = [r for r in earlier if not r["own"]][:int(live.get("before") or 0)]
-                checked[tid] = [_mapping(r) for r in _list(live.get("runs"))]
-                continue
-            if not earlier:
-                script = (_TEST_SCRIPT.findall(str(test.get("command") or "")) or [""])[0]
-                if script in known_pass:
-                    earlier = [{"exitCode": 0, "stalled": False, "seconds": 0.0, "own": True, "out": "",
-                                "output": known_pass[script]}]
-                elif script in known_fail:
-                    earlier = [{"exitCode": 1, "stalled": False, "seconds": 0.0, "own": True, "out": "",
-                                "output": f"{known_fail[script]['why']}:\n{known_fail[script]['output']}"}]
+            if not earlier and (match := prior.get(_attempt(work, raw, app))):
+                earlier = [match]
             before[tid] = earlier
-            want = qa.RUNS_PER_NEW_TEST if shared else repeats
-            jobs += [{"key": f"j{len(jobs) + k}", "id": tid, "label": f"{qa._slug(tid, 60)}-{k}",
-                      "command": str(test.get("command")), "shared": shared, "baselinesUpdate": update}
-                     for k in range(0 if earlier else want)]
+            if earlier:
+                continue
+            jobs += [{"key": f"j{len(jobs)}", "id": tid, "label": qa._slug(tid, 60),
+                      "command": str(test.get("command")), "shared": shared, "baselinesUpdate": update}]
     side, chained = qa_runs.split(jobs, one_at_a_time=bool(target or app.get("exclusive")))
     # The round is in every reference name, as in the swarm's round graph (graph_r<n>): the forks run once per round of
     # the same DO_WHILE, and a reference names one task of the run.
@@ -1255,7 +1254,7 @@ def plan_measure(i: dict, *, measurement: str) -> dict:
            "summary": (f"{len(jobs)} run(s) of {len({j['id'] for j in jobs})} test(s): {len(side)} side by side, "
                        f"{len(chained)} one at a time; {len(perf_jobs)} load run(s) after them, alone")}
     qa_runs.write_state(work, measurement, {"run": run, "round": rnd, "target": target, "reports": reports, "jobs": jobs,
-                                            "perfJobs": perf_jobs, "before": before, "checked": checked, "notes": notes,
+                                            "perfJobs": perf_jobs, "before": before, "notes": notes,
                                             "fork": out})
     return out
 
@@ -1285,7 +1284,7 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
         for job in _list(jobs_of):
             r = qa_runs.read_result(work, measurement, str(job["key"])) or qa_runs.not_run("its task did not finish")
             into.setdefault(str(job["id"]), []).append(r)
-    results, survivors, candidates, signals, outs = [], [], [], [], []
+    results, survivors, candidates, signals, outs, issues = [], [], [], [], [], []
     for rep in reports:
         charter = str(rep.get("item"))
         if _list(rep.get("overflow")):
@@ -1293,7 +1292,12 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
             notes.append(f"charter {charter} listed {qa.MAX_TESTS_PER_CHARTER + len(over)} tests; the harness runs "
                          f"{qa.MAX_TESTS_PER_CHARTER} per charter, so {len(over)} did not run: {', '.join(over[:10])}. "
                          f"Give them a charter of their own.")
+        ids = [str(t.get("id") or "") for t in _list(rep.get("tests"))]
+        issues += [f"{charter}/{tid}" for tid in _list(rep.get("overflow")) + ids[qa.MAX_TESTS_PER_CHARTER:]]
+        issues += [f"{charter}/{issue}" for issue in _list(rep.get("idIssues"))]
+        issues += [f"{charter}/{tid} invalid test ID" for tid in ids if tid != qa._slug(tid) or ids.count(tid) != 1]
         verdicts = {str(v.get("test")): _mapping(v) for v in _list(rep.get("verdicts"))}
+        issues += [f"{charter}/{key} unknown challenge ID" for key in verdicts if key not in ids]
         for text in _list(rep.get("survivors")):
             survivors.append({"item": charter, "text": str(text), "suite": str(rep.get("kind") or "").removeprefix(qa.KIND_PREFIX)})
         candidates += [f"{charter}: {c}" for c in _list(rep.get("candidates")) if str(c).strip()]
@@ -1301,9 +1305,10 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
             test = {**_mapping(test), "shared": qa.is_shared(_mapping(test), app) and not target,
                     "command": qa.inner_command(_mapping(test).get("command"))}
             tid = f"{charter}/{qa._slug(test.get('id') or n)}"
-            entry = {**{k: test.get(k) for k in ("suite", "technique", "requirement", "source", "file", "command",
+            entry = {**{k: test.get(k) for k in ("suite", "technique", "requirement", "source", "contract", "quote", "file", "command",
                                                  "shared", "result", "expected", "observed", "minimal", "rootCause")},
                      "id": tid, "item": charter, "round": rnd, "runs": [], "evidence": []}
+            entry["supported"] = _contract(work, test)
             challenge = verdicts.get(str(test.get("id"))) or {}
             entry["verdict"], entry["challenge"] = str(challenge.get("verdict") or ""), str(challenge.get("why") or "")
             problem = qa.script_problem(test, charter, work)
@@ -1324,20 +1329,27 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
             else:
                 ran = checked.get(tid) or prerun.get(tid) or []
                 entry["runsBefore"] = len(before.get(tid) or [])
-            entry["runs"] = ([{"outcome": r.get("outcome"), "exitCode": r["exitCode"], "stalled": False, "seconds": r["seconds"],
+            entry["runs"] = ([{**{k: r.get(k) for k in ("attempt", "purpose", "sha", "kind", "reused", "outcome")}, "exitCode": r["exitCode"], "stalled": False, "seconds": r["seconds"],
                                "by": "the harness" if r.get("own") else "its tester or challenger"} for r in before.get(tid) or []]
-                             + [{"outcome": r.get("outcome"), "exitCode": r["exitCode"], "stalled": r.get("stalled", False), "seconds": r.get("seconds")}
+                             + [{**{k: r.get(k) for k in ("attempt", "purpose", "sha", "kind", "reused", "outcome")}, "exitCode": r["exitCode"], "stalled": r.get("stalled", False), "seconds": r.get("seconds")}
                                 for r in ran])
             entry["status"] = qa.classify(test, entry["runs"], entry["verdict"])
             measured_numbers = _mapping(entry.get("performance")).get("numbers") or {}
             if any(v is not None for v in measured_numbers.values()):
                 # A load test is a finding by the harness's own rule (every run past a stated limit, or a regression on
                 # this machine), not by one run's exit code: one slow run is a measurement.
-                entry["runs"] = [{**r, "exitCode": 1 if entry["performance"]["finding"] else 0} for r in entry["runs"]]
+                # Preserve missing samples. A threshold can only be applied to a real measurement.
+                entry["runs"] = [({**r, "exitCode": 1, "kind": "assertion", "outcome": "ASSERTION_FAILED"}
+                                  if entry["performance"]["finding"] and qa._ran([r]) else r)
+                                 for r in entry["runs"]]
                 entry["status"] = qa.classify({**test, "result": "fail" if entry["performance"]["finding"] else "pass"},
                                               entry["runs"], entry["verdict"])
+            if not _is_perf(test):
+                current = _attempt(work, test, app)
+                if any(row.get("attempt") != current for row in entry["runs"]):
+                    entry.update(status="unrunnable", problem="Missing or changed test inputs")
             entry["runsText"] = qa.runs_text(entry["runs"])
-            outs += [r["out"] for r in ran if r.get("out")]
+            outs += [r["out"] for r in (ran or before.get(tid, [])) if r.get("out")]
             if not ran:
                 # Decided by its tester's runs alone: what the last of them printed, and its evidence, are what is shown.
                 ran_by_tester = [{**r, "output": _tail_file(os.path.join(str(r.get("out") or ""), "output.txt"))
@@ -1352,19 +1364,19 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
             if entry["status"] == "unrunnable":
                 lines = entry["output"].strip().splitlines() or ["no output"]
                 said = [x for x in lines if x.startswith(("NOT RUN:", "qa-run:"))]  # the kit's or the runner's own line
-                entry["problem"] = f"it never ran in the harness's own {len(ran)} run(s): " + (said or lines)[-1][:400]
+                entry["problem"] = "Missing or invalid adapter evidence: " + (said or lines)[-1][:400]
             entry["evidence"] = (_keep(os.path.join(shown["out"], "evidence"), os.path.join(work, PENDING_EVIDENCE, label))
                                  if shown.get("out") else [])
             entry["evidence"] = [f"{qa.EVIDENCE}/{label}/{rel}" for rel in entry["evidence"]]
             for r in ran:
                 if r.get("out"):
                     _keep(os.path.join(r["out"], "baselines-new"), os.path.join(work, PENDING_BASELINES))
-            if entry["status"] in ("confirmed", "intermittent", "disputed"):
+            if entry["status"] in ("confirmed", "intermittent", "partial", "disputed"):
                 cause_problem = _root_cause_problem(work, _mapping(test.get("rootCause"))) if not target else ""
                 if cause_problem:
                     entry["rootCauseProblem"] = cause_problem
             else:
-                signals += list(dict.fromkeys(_signal_lines(tid, [s for r in ran for s in _list(r.get("signals"))])))
+                signals += list(dict.fromkeys(_signal_lines(tid, [s for r in (ran or ran_by_tester) for s in _list(r.get("signals"))])))
             results.append(entry)
     # A plan under which no test could run at all (the app or its services never started) is not kept for reuse: QA run
     # R104's plan published its database on a port this host already used, and reusing it would have made the next
@@ -1375,12 +1387,8 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
     # A test the harness passed on this code is kept for the next QA run on the same code (a deployed target is not the
     # code under test, so its reads are never kept).
     if not target:
-        record_passes(work, [(f"qa:{r['id']}", str(r.get("command") or ""),
-                              sum(float(x.get("seconds") or 0) for x in r.get("runs") or []))
-                             for r in results if r.get("status") == "passed" and r.get("command")])
-        record_failures(work, [(f"qa:{r['id']}", str(r.get("command") or ""),
-                                sum(float(x.get("seconds") or 0) for x in r.get("runs") or []), r.get("output"))
-                               for r in results if r.get("status") == "confirmed" and r.get("command")])
+        _remember(work, [(r["command"], r["runs"][0], r.get("output")) for r in results
+                         if r.get("status") in ("passed", "confirmed") and len(r.get("runs", [])) == 1])
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
@@ -1398,11 +1406,14 @@ def fold_measure(i: dict, *, measurement: str) -> dict:
                                    rung=int(rep.get("reviewRung") or 0), ok=held, item=charter, run=run)
     gaps = update_gaps(work, outs)
     brief = _brief(results, survivors, candidates, signals, gaps, notes)
-    record = {"round": rnd, "results": results, "survivors": survivors, "candidates": candidates[:30],
+    record = {"round": rnd, "results": results, "idIssues": issues, "survivors": survivors, "candidates": candidates[:30],
               "signals": signals[:40], "counts": counts, "notes": notes}
     if run:
         bb.post_fact(run, "harness", MEASURE_KIND, record)
     out = {**record, "brief": brief, "gaps": gaps[:20],
+           "testIds": list(dict.fromkeys(r["id"] for r in results)),
+           "charterSummaries": [{"item": rep.get("item"), "summary": str(rep.get("summary") or "")[:500],
+                                 "blockers": rep.get("blockers", [])} for rep in reports],
            "summary": ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "no test to run"}
     qa_runs.write_state(work, measurement, {**state, "final": out})   # a retry answers the same, running nothing again
     return out
@@ -1442,10 +1453,18 @@ def _brief(results, survivors, candidates, signals, gaps, notes) -> str:
         line = f"- {r['id']} [{r.get('suite')}/{r.get('technique')}] {r['status'].upper()}"
         if r.get("runsText"):
             line += f" (failed {r['runsText']})"
+        if r.get("status") == "passed":
+            line += (f" | requirement {str(r.get('requirement'))[:180]} | expected {str(r.get('expected'))[:160]}"
+                     f" | observed {str(r.get('observed'))[:160]}")
+        else:
+            line += (f" | expected {str(r.get('expected') or '')[:400]} | receipt {str(r.get('output') or '')[-500:]}"
+                     f" | verified quote={r.get('supported')} {r.get('contract')}: {str(r.get('quote') or '')[:400]}")
         if r.get("problem"):
             line += f": {r['problem']}"
         elif r["status"] != "passed":
             line += f": {str(r.get('observed') or '')[:300]}"
+            if r.get("rootCause"):
+                line += f" | cause {str(r['rootCause'])[:350]}"
             if r.get("verdict"):
                 line += f" | challenger: {r['verdict']} ({str(r.get('challenge') or '')[:200]})"
             if r.get("rootCauseProblem"):
@@ -1561,6 +1580,32 @@ def _perf_baselines(work: str, results: list[dict], update: bool, *, host: str) 
     return notes
 
 
+def _publish(task, directory, run, revision):
+    """Retry from the same frozen revision, including a crash after the commit or board write."""
+    from common import blackboard as bb
+    record, registry = revision["record"], revision["registry"]
+    report, rnd, stop = record["report"], record["round"], record["stop"]
+    posted = next((r for r in _facts(run, DECIDE_KIND) if r.get("round") == rnd), None)
+    if posted:
+        if posted.get("report") != report:
+            raise ValueError("Conflicting QA decision for this round")
+        head = posted["commit"]
+    else:
+        _write_json(os.path.join(directory, qa.REGISTRY), registry)
+        _write_json(os.path.join(directory, qa.REPORT_JSON), report)
+        with open(os.path.join(directory, qa.REPORT_MD), "w", encoding="utf-8") as fh:
+            fh.write(qa.render(report))
+        head = commit_qa(directory, f"QA round {rnd}: {qa.summary_line(report)}"[:200])
+        if run:
+            bb.post_fact(run, "harness", DECIDE_KIND, {**record, "commit": head})
+    nxt = [] if stop else record["next"]
+    return ok(task, {"stop": stop, "items": nxt, "verdict": report["verdict"], "report": qa.summary_line(report),
+                     "roundCeiling": task.input_data.get("ceilingUsd") or 0,
+                     "assessment": report["assessment"], "qa": report, "spentUsd": report["spendUsd"],
+                     "delivered": "true" if report["complete"] else "false", "commit": head},
+              [f"[qa_round] round {rnd}: {qa.summary_line(report)}; next: {len(nxt)} charter(s)"])
+
+
 @worker_task(task_definition_name="qa_round")
 def qa_round(task):
     """Settle a round after the lead's review: what stands, what the next round digs into, whether to stop,
@@ -1569,16 +1614,30 @@ def qa_round(task):
     try:
         from common import blackboard as bb, budget_gate, retrospective
         work, run, rnd = str(i["workdir"]), str(i.get("runId") or ""), int(i.get("round") or 0)
+        revision_path = os.path.join(work, ".cc-cache", f"qa-publication-{rnd}.json")
+        if os.path.isfile(revision_path):
+            return _publish(task, work, run, _read_json(revision_path, {}))
         review = _structured(i.get("evaluation"))
         measured = _mapping(i.get("measure"))
         plan = (_facts(run, PLAN_KIND) or [_mapping(i.get("plan"))])[-1]
         app = _mapping(_read_json(os.path.join(work, qa.APP_FILE), {}))
         target = str(app.get("targetUrl") or "")
-        rulings = {str(r.get("test")): _mapping(r) for r in _list(review.get("rulings"))}
+        rows = _list(measured.get("results"))
+        ids = [str(r.get("id")) for r in rows]
+        issues = list(_list(measured.get("idIssues")))
+        rulings = {}
+        for ruling in _list(review.get("rulings")):
+            tid = str(ruling.get("test") or "")
+            if tid not in ids or tid in rulings:
+                issues.append(f"{tid} unknown or duplicate ruling ID")
+                continue
+            rulings[tid] = ruling
+        for defect in _list(review.get("defects")):
+            issues += [f"{tid} unknown defect ID" for tid in _list(defect.get("tests")) if tid not in ids]
         results = []
-        for r in _list(measured.get("results")):
+        for r in rows:
             r = dict(_mapping(r))
-            ruling = rulings.get(str(r.get("id"))) or rulings.get(str(r.get("id")).split("/", 1)[-1]) or {}
+            ruling = rulings.get(str(r.get("id"))) or {}
             if r.get("status") not in ("unrunnable",):
                 # A load test is judged by the harness's own rule (qa_measure), never by its tester's claim: reclassified
                 # from the tester's "p95 under 200 ms: fail" against the harness's passing measurement, QA run R090's
@@ -1587,13 +1646,29 @@ def qa_round(task):
                 judged = ({**r, "result": "fail" if perf.get("finding") else "pass"}
                           if any(v is not None for v in _mapping(perf.get("numbers")).values()) else r)
                 r["status"] = qa.classify(judged, _list(r.get("runs")), str(r.get("verdict") or ""), str(ruling.get("ruling") or ""))
+            if r.get("status") in ("confirmed", "intermittent", "partial") and not (
+                    r.get("supported") and ruling.get("ruling") == "stands" and str(ruling.get("why") or "").strip()):
+                r["status"] = "disputed"
             if ruling:
                 r["ruling"] = f"{ruling.get('ruling')}: {ruling.get('why')}"
             results.append(r)
         earlier = [r for d in _facts(run, DECIDE_KIND) for r in _list(d.get("results"))]
-        everything = {str(r.get("id")): r for r in earlier + results}  # a reworked test replaces its earlier self
-        findings = [r for r in everything.values() if r.get("status") in ("confirmed", "intermittent", "disputed")]
-        new_findings = [r for r in results if r.get("status") in ("confirmed", "disputed")]
+        kept = _list(_mapping(_read_json(os.path.join(work, KEPT_FILE), {})).get("results"))
+        for entry in kept:
+            if entry.get("status") in ("confirmed", "intermittent", "partial") and not _contract(work, entry):
+                entry["status"] = "disputed"
+        everything = {}
+        for row in kept + earlier + results:
+            tid = str(row.get("id"))
+            previous = everything.get(tid, {})
+            if (previous.get("status") in ("confirmed", "partial", "intermittent") and row.get("status") == "passed"
+                    and {r.get("attempt") for r in previous.get("runs", [])}
+                    & {r.get("attempt") for r in row.get("runs", [])}):
+                issues.append(f"{tid} conflicting observations for one attempt")
+                continue
+            everything[tid] = row
+        findings = [r for r in everything.values() if r.get("status") in ("confirmed", "intermittent", "partial", "disputed")]
+        new_findings = [r for r in results if r.get("status") in ("confirmed", "partial", "disputed")]
         new_intermittent = [{**r, "runs": r.get("runsText")} for r in results if r.get("status") == "intermittent"]
         scope = qa_scope.load(work)
         review = qa_scope.restrict(review, scope, known=_list(plan.get("risks")))
@@ -1626,6 +1701,23 @@ def qa_round(task):
         have = {str(c.get("id")) for c in nxt}
         nxt += [c for c in waited if suites and str(c.get("id")) not in have and not have.add(str(c.get("id")))]
         last = rnd >= int(i.get("maxRounds") or 1)
+        if not last and not target:
+            original = _list(_read_json(os.path.join(work, ".cc-cache", "qa-charters.json"), []))
+            corrections = []
+            for charter in original + [c for d in _facts(run, DECIDE_KIND) for c in _list(d.get("next"))]:
+                cid = str(charter.get("id"))
+                if cid in {c.get("id") for c in corrections + waited}:
+                    continue
+                missing = [name for name in _list(charter.get("requiredChecks"))
+                           if everything.get(f"{cid}/{name}", {}).get("status") in (None, "withdrawn", "unrunnable")]
+                if missing:
+                    corrections.append({**charter, "requiredChecks": missing, "dependsOn": [],
+                                        "brief": "Only correct missing evidence for " + ", ".join(missing)
+                                        + ". All other checks are already recorded. Original scope: " + charter["brief"]})
+            if corrections:
+                nxt = corrections + [c for c in nxt if not any(
+                    set(c.get("requiredChecks", [])) & set(fix["requiredChecks"]) and
+                    set(c.get("risks", [])) & set(fix.get("risks", [])) for fix in corrections)]
         # A person may ask a running QA run to finish with the round it is in: it then reports, hands its branch
         # back and has its retrospective, like a run that reached its last round. Stopping the run instead keeps
         # the report on the board and loses the branch (a five-round run, an hour and a half in, QA run R249).
@@ -1641,17 +1733,14 @@ def qa_round(task):
             from swarm.approval import repo_key as approval_repo_key
             money_ask = permissions.ask_budget(
                 run, rnd, spent=spent, limit=ceiling, repo_key=approval_repo_key(i.get("target"), str(i.get("repoPath") or work)),
-                need_usd=2 * qa.MIN_SESSION_USD * len(nxt), why=(
+                why=(
                     f"The QA run spent ${spent:.2f} of its ${ceiling:.2f} with {len(nxt)} charter(s) still to work. Add money "
                     "and it carries on from here; hand over and it reports what it has."))
             out_of_money = (permissions.decisions(run).get(money_ask["id"]) or {}).get("decision") == "deny"
         elif run:
             permissions.withdraw_budget(run, note=f"QA round {rnd} ended with no work waiting for money")
         stop = out_of_money or not nxt or last or asked
-        budget = qa.round_budget(ceiling, spent, int(i.get("maxRounds") or 1) - rnd)
         later: list[dict] = []
-        if not stop and not money_ask:
-            nxt, later = qa.fit(nxt, budget)
         # What this run could have worked and did not: the charters a round deferred, and, when the ceiling stopped
         # it with rounds left, the round it could not pay for. Charters a LAST round proposes are leads for a next QA
         # run, never part of this one: counted as "never worked", they made every one-round report read as 80-odd
@@ -1666,14 +1755,14 @@ def qa_round(task):
         lead_ids = [str(c.get("id")) for c in leads]
         # The registry: every test worth running again. A test its lead rejected, or that cannot run, is not kept.
         registry = {str(_mapping(t).get("id")): _mapping(t) for t in _list(_read_json(os.path.join(work, qa.REGISTRY), []))}
-        for r in results:
-            if r.get("status") in ("passed", "confirmed", "intermittent", "disputed"):
+        for r in everything.values():
+            if r.get("status") in ("passed", "confirmed", "intermittent"):
                 # Its status as this run left it: a kept test that passed here and fails in a later run is confirmed
                 # once before it counts as failing (kept_again).
                 charter = next((c for c in tried if c.get("id") == r.get("item")), {})
                 covered = {path for risk in risks if risk.get("id") in charter.get("risks", []) for path in risk.get("files", [])}
                 entry = {k: r.get(k) for k in ("id", "item", "suite", "technique", "requirement",
-                                               "source", "file", "command", "shared", "status")}
+                                               "source", "contract", "quote", "file", "command", "shared", "status")}
                 entry["coversFiles"] = sorted(covered) or registry.get(str(r["id"]), {}).get("coversFiles", [])
                 registry[str(r["id"])] = entry
             else:
@@ -1684,7 +1773,7 @@ def qa_round(task):
         # The same holds for the report of a round that is not the last: with one test run in one suite, the report
         # of QA run R051's first round read "QA_PASSED ... suites run: functional, browser, visual, a11y,
         # chaos, performance".
-        counted = ("passed", "confirmed", "intermittent", "disputed")
+        counted = ("passed", "confirmed", "intermittent", "partial", "disputed")
         for suite in suites:
             mine = [r for r in everything.values() if r.get("suite") == suite]
             if not any(r.get("status") in counted for r in mine):
@@ -1721,42 +1810,57 @@ def qa_round(task):
         for r in everything.values():
             counts[str(r.get("status"))] = counts.get(str(r.get("status")), 0) + 1
         defects = qa.group_defects(findings, [_mapping(d) for d in _list(review.get("defects"))] + _earlier_defects(run))
-        # Delivered: every suite the plan chose ran and no charter this run could have worked was left. Findings are
-        # what QA delivers, not a failure to deliver.
-        complete = not any(_mapping(n).get("blocked") for n in not_run) and not (stop and unworked)
-        no_changes = scope.get("files") == []
+        no_changes = (scope.get("mode") == "changes" and scope.get("files") == []
+                      and bool(scope.get("end")) and not tried and not everything and not suites)
+        required = set(everything)
+        for charter in tried:
+            cid = str(charter.get("id"))
+            names = _list(charter.get("requiredChecks"))
+            required.update(f"{cid}/{name}" for name in names)
+            if not names and not any(r.get("item") == cid for r in everything.values()):
+                required.add(f"{cid}/(no test)")
+        issues += [f"{tid} duplicate measurement" for tid in set(ids) if ids.count(tid) > 1]
+        if not no_changes and not required:
+            issues.append("no required test produced evidence")
+        if rnd and not isinstance(review.get("done"), bool):
+            issues.append("missing lead decision")
+        if stop and unworked:
+            issues.extend(unworked)
+        gap_ids = sorted({tid for tid in required if everything.get(tid, {}).get("status")
+                          not in ("passed", "confirmed", "intermittent")} | set(issues))
+        if gap_ids:
+            not_run.append({"suite": "coverage", "blocked": True, "why": "Unresolved: " + ", ".join(gap_ids)})
+        complete = not any(n.get("blocked") for n in not_run)
+        verdict = "NO_CHANGES" if no_changes and complete else qa.verdict(findings, not_run)
+        assessment = (f"{verdict}. {counts.get('passed', 0)} passed, {len(findings)} findings, "
+                      f"{len(gap_ids)} unresolved checks or decisions.")
+        if gap_ids:
+            assessment += " Unresolved: " + ", ".join(gap_ids)
         # Keep enough to rebuild the selection after checkout cleanup without sending every path to Conductor.
         report = {"scope": {k: v for k, v in scope.items() if k != "files"},
                   "testedCommit": scope.get("head") or str(i.get("base") or ""),
-                  "verdict": "NO_CHANGES" if no_changes else qa.verdict(findings, not_run), "complete": complete, "round": rnd, "target": target,
+                  "verdict": verdict, "complete": complete, "required": sorted(required), "gaps": gap_ids,
+                  "decisions": {tid: {"status": r.get("status"), "runs": r.get("runs", [])}
+                                for tid, r in everything.items()},
+                  "learningAllowed": complete and bool(required) and not issues, "round": rnd, "target": target,
                   'keptEvidence': _mapping(_read_json(os.path.join(work, KEPT_FILE), {})).get('evidence', []),
                   "leads": [{"id": c.get("id"), "title": c.get("title"), "from": c.get("from"), "why": c.get("why")}
                             for c in leads][:40],
                   "suitesRun": suites, "suitesNotRun": not_run, "counts": counts,
                   "suiteCounts": qa.suite_counts(list(everything.values()), defects),
-                  "findings": sorted(findings, key=lambda f: ("confirmed", "intermittent", "disputed").index(f["status"])),
+                  "findings": sorted(findings, key=lambda f: ("confirmed", "intermittent", "partial", "disputed").index(f["status"])),
                   "defects": defects,
                   "tests": len(everything), "performance": perf, "signals": list(dict.fromkeys(_list(measured.get("signals")))),
-                  "notes": notes, "assessment": str(review.get("assessment") or ""), "spendUsd": round(spent, 2),
+                  "notes": notes, "assessment": assessment, "spendUsd": round(spent, 2),
                   "host": retrospective.host(), "stopped": ("the spend ceiling was reached" if out_of_money else
                                                             "a person asked it to finish with this round" if asked and not last
                                                             else "the last round" if last and nxt else "")}
-        _write_json(os.path.join(work, qa.REGISTRY), sorted(registry.values(), key=lambda t: str(t.get("id"))))
-        _write_json(os.path.join(work, qa.REPORT_JSON), report)
-        with open(os.path.join(work, qa.REPORT_MD), "w", encoding="utf-8") as fh:
-            fh.write(qa.render(report))
-        head = commit_qa(work, f"QA round {rnd}: {qa.summary_line(report)}"[:200])
         record = {"round": rnd, "results": results, "next": nxt, "stop": stop, "verdict": report["verdict"],
-                  "counts": counts, "commit": head, "report": report, "defects": _list(review.get("defects")),
-                  "deferred": later}
-        if run:
-            bb.post_fact(run, "harness", DECIDE_KIND, record)
-        nxt = [] if stop else nxt
-        return ok(task, {"stop": stop, "items": nxt, "verdict": report["verdict"], "report": qa.summary_line(report),
-                         "roundCeiling": round(spent + budget, 2) if ceiling and not stop else 0,
-                         "assessment": report["assessment"], "qa": report, "spentUsd": report["spendUsd"],
-                         "delivered": "true" if complete else "false", "commit": head},
-                  [f"[qa_round] round {rnd}: {qa.summary_line(report)}; next: {len(nxt)} charter(s); "
-                   + ("stopping" if stop else "going on")])
+                  "counts": counts, "report": report, "defects": defects, "deferred": later}
+        revision = {"record": record, "registry": sorted(registry.values(), key=lambda t: str(t.get("id")))}
+        _write_json(revision_path, revision)
+        # Publish the persisted representation on both paths. A retry after a
+        # commit must produce identical bytes even if field order changed.
+        return _publish(task, work, run, _read_json(revision_path, {}))
     except Exception as e:  # noqa: BLE001
         return fail(task, "qa_round", e)

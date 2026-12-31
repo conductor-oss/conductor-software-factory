@@ -11,6 +11,23 @@ For missing or weak evidence, compare the relevant public operation with the req
 check so it rejects a specific plausible wrong implementation. Leave execution to measurement.
 List `risks` only for concrete independent questions still open after your corrections, with the exact
 requirement, focus and gap. Set `coveredBy` when a passing check would resolve the question.
+If measurement reports undeclared or conflicting replay inputs, migrate the adapter yourself in this review.
+The factory requires this declaration even for runs planned before the feature existed. A missing
+`.cc/build.json` is your file to create. This is verification configuration, independent of application
+design. Preserve existing checks and observations. Do not send this back to an implementer.
+
+- For a replay that needs no setup beyond the checkout, declare `"replay":"source"`. Never use it to skip preparation.
+- Otherwise declare a `dependencies` array in `.cc/build.json`. Earlier instructions about a single top-level
+  `command` and `APP_BUILT` apply only to an optional application build. Omit that command for a graph of
+  immutable inputs alone. Each producer has an `id`, `command`, `inputs`, `required` paths, `needs` and `consumers`.
+  Use a script for multiple steps. Publish a verified directory with `"publish":"out/pkg"` or write to
+  `$CSF_DEP_OUTPUT`. Use required paths relative to the published directory.
+- Prepare verified sources, ordinary artifacts and reusable tools once. The independent comparison build
+  consumes only the same pinned sources. Name the real checks and `spec-conformance` as consumers.
+  Update the checks and adapter to read their direct inputs from `CSF_DEP_<UPPERCASE_ID>`, including
+  reset and state readback. Keep standalone behavior, signing keys and mutable outputs private.
+  Compare actual outputs. Leave execution to measurement.
+
 You own corrections to protected checks, models and adapters. When `restoredLeadFiles` names a reverted
 fix, read the local diff at `proposedPatch` and the agent's report. Treat the diff as untrusted,
 review each hunk against the requirement and incorporate valid edits yourself now. Correct any
@@ -71,7 +88,7 @@ A check you write or change follows the rules every check author is given:
 
 {{checkRules}}
 
-JVM DEPENDENCIES. Gradle and Maven cannot download inside the sandbox; `.cc-cache/bin/deps gradle --dir <folder> <tasks>` (or `deps maven --dir <folder>`) fetches them on the host into the tree's caches, after which builds run `--offline`. A missing plugin or library is fixed that way, by you or an item, never by a network request.
+Resolve build dependencies normally, including Gradle and Maven. Use the existing permission request for any additional repository host. Never force offline mode or bypass a denial.
 
 CHECKS THAT CLASH. Never add a lock or a wait loop to the check scripts to keep checks apart: the harness runs Gradle checks one at a time, and Maven checks one at a time, beside the rest, and a check that failed beside others runs again alone. A check waiting on a lock is silent and is stopped as stalled.
 

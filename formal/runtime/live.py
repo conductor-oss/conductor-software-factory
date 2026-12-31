@@ -51,7 +51,7 @@ child.unref();
     (work / "exercise.mjs").write_text("""
 import assert from 'node:assert/strict';
 const [mode, launch] = process.argv.slice(2);
-const options = {ports:['PORT'], url:'http://127.0.0.1:{PORT}/'};
+const options = {ports:['PORT'], url: launch === 'missing' ? '' : 'http://127.0.0.1:{PORT}/'};
 if (mode === 'qa') {
   const {withApp} = await import('./kit/qa_kit.mjs');
   await withApp(async app => {
@@ -71,8 +71,8 @@ if (mode === 'qa') {
   } finally { await server.close(); }
 }
 """)
-    for launch in ("daemon", "foreground", "crash", "signal"):
-        if before and launch == "signal":
+    for launch in ("daemon", "foreground", "crash", "signal", "missing"):
+        if before and launch in ("signal", "missing"):
             continue
         expect = launch == "foreground" or (launch == "daemon" and not before)
         for mode in ("build", "qa"):
@@ -80,11 +80,15 @@ if (mode === 'qa') {
             diagnostic = next((line for line in proc.stderr.splitlines() if "app exited" in line), proc.stdout)
             print(mode, launch, proc.returncode, diagnostic.strip()[:185], flush=True)
             assert (proc.returncode == 0) == expect and ("verified response" in proc.stdout) == expect, proc.stderr
-            if not expect:
+            if launch == "missing":
+                assert "requires a readiness URL" in proc.stderr, proc.stderr
+            elif not expect:
                 reason = {"daemon": "code 0", "signal": "SIGTERM", "crash": "code 17"}[launch]
                 assert f"app exited ({reason})" in proc.stderr, proc.stderr
         config = {"ports": ["PORT"], "url": "http://127.0.0.1:{PORT}/", "start": "./start.sh " + launch}
         try:
+            if launch == "missing":
+                config["url"] = ""
             if launch == "daemon":
                 config["start"] = "./start.sh detached"
             url, error = qa_run.shared_app(str(work), config)
@@ -93,12 +97,10 @@ if (mode === 'qa') {
                 assert qa_run.shared_app(str(work), config) == (url, "")
             assert bool(url) == expect and (not url or qa_run._answers(url))
         finally:
-            state = work / qa_run.SHARED_FILE
             pidfile = service / "service.pid"
-            if pidfile.exists():
-                qa_run.stop_group(int(pidfile.read_text()))
-                pidfile.unlink()
+            pidfile.unlink(missing_ok=True)
+            state = work / qa_run.SHARED_FILE
             if state.exists():
-                qa_run.stop_group(json.loads(state.read_text())["group"])
+                qa_run.launch.cleanup(json.loads(state.read_text()))
                 state.unlink()
                 assert not qa_run._answers(url)

@@ -392,7 +392,7 @@ def test_a_targeted_gate_corrects_independent_probes_and_keeps_an_unresolved_res
                                            results=result)).output_data
     chain = plan["dynamicTasks"][0]["subWorkflowParam"]["workflowDefinition"]
     correction, *probes = chain["tasks"]
-    assert correction["name"] == "coding_agent" and correction["inputParameters"]["maxBudgetUsd"] == 2
+    assert correction["name"] == "coding_agent" and "maxBudgetUsd" not in correction["inputParameters"]
     assert len(probes) == len(plan["todo"]) == 2
     _write(copy, one["file"], "def test_string():\n    assert False, 'accepted a string'\n")
     fixed = {"probes": [{"id": "v1", "file": one["file"], "command": f"pytest {one['file']}::test_string"}]}

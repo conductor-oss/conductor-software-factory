@@ -26,7 +26,10 @@ from __future__ import annotations
 import glob
 import json
 import os
+from pathlib import Path
+import re
 import shutil
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 
 FILE = os.path.join(".cc", "stacks.json")
@@ -57,10 +60,10 @@ PACKS: dict[str, Pack] = {p.id: p for p in [
          "start the server, one request, one expected answer", "one owner for package.json, tsconfig and the lockfile"),
     Pack("jvm", "Java / Kotlin (Spring; Maven or Gradle)", ("pom.xml", "build.gradle", "build.gradle.kts"),
          (("java", ("java", "-version"), "a JDK"),), {"GRADLE_USER_HOME": "gradle"},
-         ("repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "services.gradle.org"), "",
+         ("repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "services.gradle.org",
+          "plugins-artifacts.gradle.org", "repo.gradle.org", "downloads.gradle.org"), "",
          "start the service, one request", "one owner for pom.xml / build.gradle and settings.gradle; one package per subsystem; "
-         "dependencies are fetched on the host with `.cc-cache/bin/deps gradle|maven --dir <folder>` (the sandbox's JVM "
-         "cannot download) and builds and checks run offline"),
+         "use normal online dependency resolution and request access for additional repository hosts"),
     Pack("go", "Go services and CLIs", ("go.mod",), (("go", ("go", "version"), "Go"),),
          {"GOCACHE": "go-build", "GOMODCACHE": "go-mod"}, ("proxy.golang.org", "sum.golang.org", "storage.googleapis.com"), "",
          "build and start the binary, one request", "one owner for go.mod; one package per subsystem; a registry of "
@@ -102,8 +105,8 @@ PACKS: dict[str, Pack] = {p.id: p for p in [
                                                                           "repo.maven.apache.org", "plugins.gradle.org"),
          "`.cc-cache/bin/device android [--dir <project folder>] [--module app] [--avd <name>]`: the harness starts an emulator of the "
          "check's own on the host and runs the instrumented tests against it",
-         "assemble the debug APK and install it once", "one Gradle module per feature; one owner for settings.gradle and the manifest; dependencies are fetched on the "
-         "host with `.cc-cache/bin/deps gradle --dir <folder> <tasks>` (the sandbox's JVM cannot download)"),
+         "assemble the debug APK and install it once", "one Gradle module per feature; one owner for settings.gradle and the manifest; "
+         "use normal online dependency resolution and request access for additional repository hosts"),
     Pack("flutter", "Flutter", ("pubspec.yaml",), (("flutter", ("flutter", "--version"), "the Flutter SDK"),),
          {"PUB_CACHE": "pub"},
          # pub and Flutter's engine; Gradle and the Android libraries an Android build fetches; CocoaPods' specs for iOS.
@@ -258,9 +261,19 @@ def _build_tools(work: str) -> tuple:
 
 
 def missing_tools(packs: list[str], env: dict | None = None, work: str = "") -> list[str]:
-    """What the host lacks for these packs, each as "<pack>: <what to install> (<probe> failed)". With ``work``, also
-    the build tool the tree's JVM build files call for (``_build_tools``)."""
-    out = []
+    return list(host_gaps(packs, env, work).values())
+
+
+# Only package-backed prerequisites. Never derive an installer from a
+# project-supplied string or confuse a simulator, SDK or daemon with a CLI.
+HOST_INSTALLERS = frozenset({"node", "go", "python3", "cargo", "dotnet", "cmake", "ruby",
+                             "php", "composer", "mix", "mvn", "gradle", "terraform", "docker"})
+
+
+def host_gaps(packs: list[str], env: dict | None = None, work: str = "") -> dict[str, str]:
+    from .check_execution import inherited_environment
+    env = inherited_environment(env)
+    out = {}
     for pid in packs:
         for name, probe, how in (PACKS[pid].tools + (_build_tools(work) if pid == "jvm" else ())) if pid in PACKS else ():
             ok = shutil.which(probe[0], path=(env or os.environ).get("PATH")) is not None
@@ -271,12 +284,12 @@ def missing_tools(packs: list[str], env: dict | None = None, work: str = "") -> 
                 except OSError:
                     ok = False
             if not ok:
-                out.append(f"{PACKS[pid].title}: needs {how} (`{' '.join(probe)}` did not work on this host)")
+                out[name] = (f"{PACKS[pid].title}: needs {how} (`{' '.join(probe)}` did not work on this host)")
         if pid == "jvm" and work:
             from .jvm_profile import java_needed
             need = java_needed(work)
             if need and not need["home"]:
-                out.append(f"{PACKS[pid].title}: needs a JDK {need['release']} (the build declares Java "
+                out["jdk"] = (f"{PACKS[pid].title}: needs a JDK {need['release']} (the build declares Java "
                            f"{need['release']}; its Gradle {need['gradle']} runs on Java {need['runsOn']} at most, and "
                            f"this host's JDK is {need['fleet']}): Homebrew's openjdk@{need['release']}")
     return out
@@ -367,6 +380,69 @@ def hosts(packs: list[str]) -> list[str]:
     return sorted({h for pid in packs if pid in PACKS for h in PACKS[pid].hosts})
 
 
+# Direct checks can start before a new project has recorded its stacks.
+_BUILD_TOOLS = {
+    "node": ("node", "npm", "npx", "pnpm", "yarn", "bun"),
+    "jvm": ("gradle", "gradlew", "mvn", "mvnw"),
+    "python": ("python", "python3", "pip", "pip3", "uv", "poetry", "pipenv"),
+    "go": ("go",), "rust": ("cargo", "rustup"), "ruby": ("gem", "bundle", "bundler"),
+    "dotnet": ("dotnet", "nuget"), "php": ("composer",), "elixir": ("mix",),
+    "ios": ("swift", "pod"), "flutter": ("flutter", "dart"), "iac": ("terraform", "helm"),
+    "docker": ("docker",),
+}
+
+# Only repository declarations are permission targets. Never send a URL, token,
+# arbitrary source link or a project's configuration contents to the board.
+_REGISTRY_SETTINGS = {
+    ".npmrc": r"^(?:@[\w.-]+:)?registry\s*=",
+    ".yarnrc.yml": r"npmRegistryServer\s*:",
+    ".cargo/config.toml": r"(?:index|registry)\s*=",
+    ".cargo/config": r"(?:index|registry)\s*=",
+    "Gemfile": r"^\s*source\s+",
+    "requirements*.txt": r"^\s*(?:--(?:extra-)?index-url|-i)\b",
+    "pip.conf": r"^\s*(?:extra-)?index-url\s*=",
+    "pom.xml": r"<url>\s*",
+    "build.gradle*": r"\burl\s*[=( ]",
+    "settings.gradle*": r"\burl\s*[=( ]",
+    "gradle/wrapper/gradle-wrapper.properties": r"^distributionUrl=",
+    ".mvn/wrapper/maven-wrapper.properties": r"^distributionUrl=",
+}
+
+
+def repository_hosts(work, commands=()):
+    """Stack defaults and concrete registry hosts for a build in this checkout."""
+    packs = set(chosen(work)) | set(detect(work))
+    sources = []
+    for command in commands:
+        words = command.split()
+        if not words:
+            continue
+        launcher = Path(words[0]).name
+        packs.update(pack for pack, tools in _BUILD_TOOLS.items() if launcher in tools)
+        sources.extend(re.findall(r"--(?:registry|(?:extra-)?index-url|source)(?:=|\s+)(\S+)", command))
+    root = Path(work).resolve()
+    for pattern, setting in _REGISTRY_SETTINGS.items():
+        for file in root.glob(pattern):
+            if file.resolve() != file or not file.is_file() or file.stat().st_size > 1024 * 1024:
+                continue
+            content = file.read_text(errors="replace").replace(r"\:", ":")
+            if file.name == "pom.xml":
+                content = "\n".join(re.findall(r"<(?:pluginR|r)epository\b[^>]*>(.*?)</(?:pluginR|r)epository>", content, re.S))
+            for line in content.splitlines():
+                if not line.lstrip().startswith(("#", "//")) and (match := re.search(setting, line)):
+                    sources.append(line[match.end():])
+    result = set(hosts(packs))
+    for source in sources:
+        for url in re.findall(r"""https?://[^\s'"<>]+""", source):
+            try:
+                host = urlsplit(url).hostname
+            except ValueError:
+                continue
+            if host and "." in host and host.rsplit(".", 1)[1].isalpha():
+                result.add(host.rstrip("."))
+    return result
+
+
 MOBILE_FRAMEWORKS = ("flutter", "native")
 MOBILE_PLATFORMS = ("ios", "android", "both")
 
@@ -444,10 +520,3 @@ def guide(detected: list[str] | None = None, platform: str | None = None, only: 
             "Compose file alone imposes no packaging or smoke check. Follow each declared pack's split rule, and name its smoke check."
             + (f" The tree already shows: {', '.join(detected)}." if detected else "") + "\n" + mobile
             + "\n".join(lines))
-
-
-def setup_request(missing: list[str]) -> dict:
-    """The approver's request for a host that lacks a pack's toolchain: someone installs it and grants."""
-    return {"kind": "decision", "target": "host setup: " + "; ".join(missing),
-            "why": "This run's platform needs tools this host does not have. Install them on the worker host, then "
-                   "grant this request (the harness checks again); deny it to build without them."}

@@ -106,6 +106,21 @@ a{color:var(--accent)}
 .rail-actions{padding:0 18px 12px;display:flex;flex-direction:column;gap:10px}
 .rail-actions .btn.primary{width:100%;padding:10px 14px}
 .search{width:100%;border:1px solid var(--surface-line);background:var(--wash);border-radius:var(--control-radius);padding:8px 10px}
+.repo-picker{position:relative;font-size:13px}
+.repo-picker::after{content:"";position:absolute;right:14px;top:calc(50% - 5px);width:6px;height:6px;
+  border:solid var(--ink-2);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+#repositoryFilter{min-width:0;text-overflow:ellipsis;padding-right:32px}
+#repositoryFilter::placeholder{color:var(--ink-2)}
+#repositoryFilter.active[aria-expanded="false"]{background:var(--accent-soft);color:var(--accent)}
+#repositoryList{position:absolute;z-index:10;top:calc(100% + 5px);left:0;width:100%;max-height:min(340px,42dvh);
+  overflow:auto;overscroll-behavior:contain;background:var(--sheet);border:1px solid var(--rule-strong);
+  border-radius:var(--surface-radius);box-shadow:var(--shadow);padding:4px;overflow-wrap:anywhere}
+#repositoryList > div{padding:8px;border-radius:var(--control-radius)}
+#repositoryList [role=option]{cursor:pointer;font-weight:500}
+#repositoryList [aria-selected=true]::before{content:"✓";float:right;margin-left:6px;color:var(--accent)}
+#repositoryList small{display:block;font-size:12px;color:var(--ink-2);font-weight:400}
+#repositoryList [role=option]:hover{background:var(--wash)}
+#repositoryList [role=option].highlight{color:var(--accent);background:var(--accent-soft)}
 .seg{display:flex;background:transparent;border-bottom:1px solid var(--surface-line);gap:4px}
 .seg button{flex:1;border:0;border-bottom:2px solid transparent;background:transparent;padding:5px 0;cursor:pointer;color:var(--ink-2);font-size:13px;font-weight:500}
 .seg button[aria-pressed="true"]{border-bottom-color:var(--accent);color:var(--accent)}
@@ -142,7 +157,6 @@ details.brief{margin-top:12px;max-width:52em}
 details.brief summary{cursor:pointer;color:var(--ink-2);font-size:14px}
 details.brief div{white-space:pre-wrap;margin-top:8px;color:var(--ink-2);font-size:14px;line-height:1.6}
 .strip-wrap ol.dsteps{margin:8px 0 0;padding-left:20px;font-size:13px;color:var(--ink-2)}
-ol.deploylog{padding-left:20px;font-size:13.5px;line-height:1.55}ol.deploylog li{margin:5px 0;overflow-wrap:anywhere}
 a.btn{text-decoration:none}
 .result.branches{border-left-color:var(--accent)}
 .result.superseded{border-left-color:var(--working)}
@@ -199,8 +213,8 @@ button.cell:hover{transform:scale(1.25)}
 .legend .cell{width:10px;height:10px}
 
 /* ── tabs ────────────────────────────────────────────── */
-.tabs{display:flex;gap:4px;margin-top:30px;border-bottom:1px solid var(--rule)}
-.tabs button{border:0;background:none;padding:10px 12px;cursor:pointer;color:var(--ink-2);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 2px;margin-top:30px;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;background:none;padding:10px clamp(6px,calc(3vw - 32px),12px);cursor:pointer;color:var(--ink-2);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--sunk);font-size:12px;margin-left:6px;text-align:center}
 .tabs .n.hot{background:var(--blocked);color:var(--on-accent)}
@@ -276,14 +290,6 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .result h3{margin:0;font-size:16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .result h3 code{font-family:var(--mono);font-size:14px;font-weight:500;background:var(--sunk);border-radius:6px;padding:2px 8px;overflow-wrap:anywhere}
 .result .d{color:var(--ink-2);font-size:14px;margin-top:6px}
-.result.deploy{border-left-color:var(--accent,var(--done))}
-.result.deploy .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
-.result.deploy .row input:not([type=checkbox]){font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);min-width:0;flex:1 1 160px}
-.result.deploy table.rel{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;display:block;overflow-x:auto}
-.result.deploy table.rel th,.result.deploy table.rel td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
-.result.deploy table.rel tr.live td{font-weight:600}
-.result.deploy ol.dsteps{margin:8px 0 0;padding-left:20px;font-size:13px;color:var(--ink-2)}
-.result.deploy ol.dsteps li{margin:3px 0;overflow-wrap:anywhere}
 .result .d .add{color:var(--done)}.result .d .del{color:var(--blocked)}
 .result .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center}
 .result .pr a{color:var(--accent);font-weight:500}
@@ -400,7 +406,26 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .rnums{display:flex;flex-wrap:wrap;gap:26px;margin:4px 0 14px}
 .rnum b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}.rnum b small{font-size:13px;font-weight:400;color:var(--ink-3)}
 .rnum span{font-size:12.5px;color:var(--ink-3)}.rnum.bad b{color:var(--blocked)}
-.rsvg{overflow-x:auto;padding-bottom:4px}
+.rsvg{padding-bottom:4px}
+.rsvg>svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.rgraph{container-type:inline-size}
+@container (max-width:480px){
+  .rtable thead{display:none}
+  .rtable tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 0;border-top:1px solid var(--rule)}
+  .rtable td{border:none;padding:0;overflow-wrap:anywhere}
+  .rtable td::before{content:attr(data-label);display:block;font-size:12px;font-weight:400;color:var(--ink-3)}
+  .rnums{gap:12px}
+}
+.run-path{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:6px 0 14px}
+.run-path button{color:var(--ink-2);background:var(--sunk);font:600 13px var(--sans);padding:7px 9px;border:1px solid var(--rule);border-radius:6px;cursor:pointer;text-align:left}
+.run-path button:hover{border-color:var(--ink-3)}
+.run-path button[data-state]{background:var(--phase-bg);border-color:var(--phase-border);color:var(--ink)}
+.run-path button[data-state="done"]::before{content:"✓ ";color:var(--done)}
+.run-path small{display:block;margin-top:3px;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.rsvg .node:focus rect{stroke-width:2.6}
+.rsvg .phase-name{font:600 10px var(--sans);fill:var(--ink-3);letter-spacing:.07em}
+.card .stage-name{font:600 11px var(--sans);color:var(--ink-3);margin-bottom:3px}
+.flow-detail{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .rsvg .edge{fill:none;stroke:var(--ink-3);stroke-width:1.5}.rsvg .edge.met{stroke:var(--done)}
 .rsvg .hub{fill:var(--ink-3)}.rsvg .hub.met{fill:var(--done)}
 .rnote{margin:8px 0 0;font-size:12.5px;color:var(--ink-3);max-width:90ch}
@@ -410,13 +435,17 @@ h3{font-size:14px;font-weight:600;margin:0 0 10px}
 .rtable{border-collapse:collapse;font-size:13px;margin-top:12px;width:100%;max-width:760px;font-variant-numeric:tabular-nums}
 .rtable th,.rtable td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--rule)}.rtable th{font-weight:500;color:var(--ink-3)}
 .rtable tr{cursor:pointer}.rtable tr:hover td{background:var(--sunk)}.rtable tr.on td{font-weight:600}
-.kanban{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;align-items:start;padding-bottom:12px}
+.kanban{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(204px,1fr);gap:14px;align-items:start;padding-bottom:12px;overflow-x:auto}
 .col h4{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
 .col h4 .c{color:var(--ink-3);font-weight:400}
 .col h4 i{width:8px;height:8px;border-radius:2px;display:inline-block}
 .card{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px 11px;margin-bottom:8px;cursor:pointer;display:block;width:100%;text-align:left;color:inherit}
 .card:hover{border-color:var(--rule-strong)}
-.card .id{font-weight:600;font-size:14px}
+.card .id{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.card.test-card .id{display:flex;align-items:center;gap:7px}
+.card.test-card .id::before{content:"";width:7px;height:7px;border:1.5px solid currentColor;border-radius:2px;transform:rotate(45deg)}
+.rsvg .node.test-node .nid{font-style:italic}
+.test-command{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 var(--mono)}
 .card .d{font-size:13px;color:var(--ink-2);margin-top:3px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .card .f{font-size:12px;color:var(--ink-3);margin-top:6px;display:flex;gap:8px}
 .card.compact{padding:7px 11px;margin-bottom:6px}.card.compact .d{-webkit-line-clamp:1}.card.compact .f{margin-top:3px}
@@ -599,8 +628,9 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
 .filegroup .k{font-size:13px;font-weight:600;color:var(--ink-2);margin-bottom:2px}
 .filegroup .k.add{color:var(--done)}.filegroup .k.del{color:var(--blocked)}
 .filegroup .files a{color:inherit;text-decoration:none}.filegroup .files a:hover{text-decoration:underline}
-.seg.area{margin-bottom:2px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-.seg.area button{padding:7px 2px;font-size:13px;font-weight:600;min-width:0}
+.seg.area{margin-bottom:2px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.seg.area button:nth-child(n+4){grid-column:span 3}
+.seg.area button{grid-column:span 2;padding:7px 2px;font-size:13px;font-weight:600;min-width:0}
 .qaform{max-width:46em;padding-bottom:60px}
 .qaform h1{font-size:28px;font-weight:600;letter-spacing:-.03em;margin:8px 0 4px}
 .qaform .lede{color:var(--ink-2);margin:0 0 8px}
@@ -712,6 +742,30 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
 .console-footer .who{margin-left:auto;flex:0 1 auto;white-space:normal;overflow-wrap:anywhere;text-align:right;line-height:1.35}
 .console-footer .who small{display:block;color:var(--ink-2)}
 .console-footer a[aria-current="page"]{background:var(--wash);color:var(--accent)}
+#permissionsLink[hidden]{display:none}
+.permission-head,.permission-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.permission-head h1{margin:0 auto 0 0}
+.permission-head{margin-bottom:12px}
+#permissionDesk .seg{margin-bottom:14px}
+#permissionDesk .seg button{font-size:14px;min-height:42px;padding:6px 12px;white-space:nowrap}
+.permission-filters{margin:14px 0}
+.permission-filters input{flex:2 1 220px;min-width:0}
+.permission-filters select{flex:1 1 126px;min-width:0}
+.permission-filters :is(input,select){border:1px solid var(--rule-strong);border-radius:6px;font:inherit;font-size:14px;padding:9px 10px;background:var(--sheet);color:var(--ink)}
+#permissionList{padding:0;list-style:none;border:1px solid var(--rule);border-radius:var(--surface-radius);background:var(--sheet)}
+#permissionList li{display:grid;align-items:center;gap:12px;padding:14px 16px;grid-template-columns:minmax(0,1fr) 112px 60px}
+#permissionList li+li{border-top:1px solid var(--rule)}
+#permissionList li>div{min-width:0;overflow-wrap:anywhere}
+#permissionList small{display:block;color:var(--ink-2);font-size:13px;margin-top:4px}
+#permissionList .chip{justify-self:start;font-weight:550;padding:4px 10px}
+#permissionList .grant{color:var(--done);background:var(--done-soft)}
+#permissionList .deny{color:var(--blocked);background:var(--blocked-soft)}
+#permissionList :is(.ask,.pending){color:var(--working);background:var(--working-soft)}
+@media(max-width:620px){
+  #permissionList li{grid-template-columns:1fr auto;padding:12px;gap:6px}
+  #permissionList li>div{grid-column:1/-1}
+  #permissionDesk .seg button{white-space:normal;padding-inline:6px}
+}
 .learning-search{display:grid;gap:6px;margin:20px 0 14px;max-width:38rem}
 .learning-search label{font-weight:600}
 .learning-search input{width:100%;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;font:inherit;color:var(--ink);background:var(--sheet)}
@@ -757,13 +811,18 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
         <button type="button" data-area="build" aria-pressed="true">Build</button>
         <button type="button" data-area="qa" aria-pressed="false">QA</button>
         <button type="button" data-area="product" aria-pressed="false">Product</button>
-        <button type="button" data-area="deploy" aria-pressed="false">Deploy</button>
         <button type="button" data-area="chore" aria-pressed="false">Chores</button>
         <button type="button" data-area="review" aria-pressed="false">Review</button>
       </div>
       <button class="btn primary" id="newRun" type="button">
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span id="newRunLabel">New run</span></button>
+      <div class="repo-picker">
+        <input class="search" id="repositoryFilter" role="combobox" placeholder="All repositories"
+          aria-label="Filter by repository location" aria-controls="repositoryList" aria-expanded="false"
+          aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="repositoryList" role="listbox" aria-label="Repositories" hidden></div>
+      </div>
       <input class="search" id="search" type="search" placeholder="Find a run" aria-label="Find a run">
       <div class="seg" role="group" aria-label="Show">
         <button type="button" data-filter="active" aria-pressed="true">Active</button>
@@ -772,7 +831,7 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
     </div>
     <div class="runlist" id="runlist" aria-live="polite"></div>
     <div class="workers-foot" id="workersFoot" style="display:none" aria-live="polite"></div>
-    <footer class="me" aria-label="Console account and navigation"><a class="btn quiet" href="#/learnings" id="learningsLink">Learnings</a><a class="btn quiet sm" href="#/settings/models" id="settingsLink">Settings</a><span class="who" id="who">Local operator</span></footer>
+    <footer class="me" aria-label="Console account and navigation"><a class="btn quiet" href="#/learnings" id="learningsLink">Learnings</a><a class="btn quiet sm" href="#/settings/models" id="settingsLink">Settings</a><a class="btn quiet sm" href="#/permissions" id="permissionsLink" hidden>Permissions</a><span class="who" id="who">Local operator</span></footer>
   </nav>
 
   <button class="rail-shade" tabindex="-1" aria-label="Close navigation" onclick="setRail(false)"></button>
@@ -783,6 +842,21 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
 <aside class="drawer" id="drawer" aria-label="Work item" aria-hidden="true"></aside>
 
 <dialog id="launchDlg"><form method="dialog" id="launchForm" novalidate></form></dialog>
+<dialog id="budgetDlg" aria-labelledby="budgetTitle">
+  <form id="budgetForm">
+    <header><h2 id="budgetTitle">Add budget</h2><p id="budgetRun"></p></header>
+    <div class="body">
+      <div class="field"><label for="addBudgetUsd">Amount to add ($)</label>
+        <input id="addBudgetUsd" type="number" min="0.01" step="0.01" required autofocus></div>
+      <div class="field"><label for="addBudgetNote">Note (optional)</label>
+        <input type="text" id="addBudgetNote"></div>
+      <p role="alert" id="budgetError"></p>
+    </div>
+    <footer><button class="btn" type="button" id="budgetCancel">Cancel</button>
+      <button class="btn primary" type="submit" id="budgetSave">Add</button></footer>
+  </form>
+</dialog>
+
 <dialog id="stopDlg">
   <form method="dialog" id="stopForm">
     <header><h2>Stop this run?</h2>
@@ -804,13 +878,6 @@ details.adv summary{cursor:pointer;color:var(--ink-2);font-weight:500}
     <div class="body" id="chBody"><div class="empty">Comparing the two lines…</div></div>
     <footer><span class="formerr" id="chErr" role="alert"></span><button class="btn quiet" type="submit" value="cancel">Cancel</button>
       <button class="btn" type="submit" value="base" id="chBase" disabled>Keep base</button><button class="btn" type="submit" value="branch" id="chBranch" disabled>Keep branch</button></footer>
-  </form>
-</dialog>
-<dialog id="teardownDlg">
-  <form method="dialog" id="teardownForm">
-    <header><h2 id="tdTitle">Tear down</h2><p id="tdText"></p></header>
-    <div class="body" id="tdBody"></div>
-    <footer><span class="formerr" id="tdErr" role="alert"></span><button class="btn quiet" type="submit" value="cancel">Cancel</button><button class="btn danger" type="submit" value="go" id="tdGo" disabled>Tear down</button></footer>
   </form>
 </dialog>
 <dialog id="overDlg">
@@ -837,19 +904,23 @@ const STATES = [
   ["backlog","Queued"],["budget","Waits for budget"],["blocked","Blocked"],["done","Done"]];
 const STATE_LABEL = Object.fromEntries(STATES);
 const CELL_ORDER = ["done","review","in_progress","reopened","ready","backlog","budget","blocked"];
-const BOARD_ORDER = ["in_progress","review","reopened","done","blocked","ready","backlog","budget"];
+const BOARD_ORDER = ["backlog","ready","in_progress","review","reopened","blocked","budget","done"];
 
 try { localStorage.removeItem("swarmToken"); } catch {}
 const ui = window.factoryView || {};
 let READY = false;
 let RUNS = [], FILTER = "active", QUERY = "", CURRENT = null, VIEW = null, TAB = "activity", TIMER = null;
-let GRAPH_ROUND = null;   // the round the Board tab draws as a graph (null: the latest)
-// The console's areas, each with its own runs: Build (the swarm), QA (docs/QA.md), Product (docs/PRODUCT.md), Deploy
-// (docs/DEPLOY.md) and Review (docs/REVIEW.md).
-const AREAS = ["chore", "build", "qa", "product", "deploy", "review"];
+let GRAPH_ROUND = null;   // null follows the latest round
+const graphObserver = new ResizeObserver(entries=>{
+  for(const {target} of entries) if(target.isConnected) drawGraph(target);
+});
+// Backend workflows can remain available to API clients without a console area.
+const consoleWorkflow = name => name !== "deploy";
+const BUILD_WORKFLOW = "swarm_coder_v3";  // new builds; runs of swarm_coder and swarm stay readable
+const AREAS = ["chore", "build", "qa", "product", "review"];
 let AREA = "build", QA_NEW = null; try { const a = localStorage.getItem("swarmArea"); AREA = AREAS.includes(a) ? a : "build"; } catch (e) {}
-const AREA_PREFIX = {chore:"/chore", build: "", qa: "/qa", product: "/product", deploy: "/deploy", review: "/review"};
-const runHref = id => "#" + AREA_PREFIX[ui.aggregate ? ui.area(RUNS.find(run=>run.id===id)?.workflow || VIEW?.run?.workflow || "swarm") : AREA] + "/run/" + encodeURIComponent(id);
+const AREA_PREFIX = {chore:"/chore", build: "", qa: "/qa", product: "/product", review: "/review"};
+const runHref = id => "#" + AREA_PREFIX[ui.aggregate ? ui.area(RUNS.find(run=>run.id===id)?.workflow || VIEW?.run?.workflow || BUILD_WORKFLOW) : AREA] + "/run/" + encodeURIComponent(id);
 let LAUNCHERS = null, DRAWER_ITEM = null;
 const THREADS = {};  // run id -> [{q, a, pending, error}]: the conversation survives every refresh
 
@@ -882,11 +953,6 @@ function runState(r){
     if(v==="DELIVERED_UNTESTED") return ["incomplete","Not tested"];
     if(v==="TESTS_FAILED") return ["incomplete","Tests failed"];
     if(v==="PROGRAM_NEEDS") return ["needs","Needs input"];
-    // A deploy run (docs/DEPLOY.md): live, rolled back after its watch, or not sent out (its reason is on its page).
-    if(v==="DEPLOYED") return ["delivered","Deployed"];
-    if(v==="DEPLOYED_UNHEALTHY") return ["needs","Deployed, unhealthy"];
-    if(v==="ROLLED_BACK") return ["needs","Rolled back"];
-    if(v==="NOT_DEPLOYED") return ["incomplete","Not deployed"];
     // A pull request review (docs/REVIEW.md): what was posted on GitHub, or that nothing was.
     if(v==="REVIEW_APPROVED") return ["delivered","Approved"];
     if(v==="REVIEW_CHANGES_REQUESTED") return ["needs","Changes requested"];
@@ -917,6 +983,8 @@ async function write(path, payload){
 function renderWho(who){ $("#who").innerHTML = who ? `<a href="#/settings/user" title="User settings"><b>${esc(who.name||who.email)}</b></a>${who.email && who.email!==who.name && who.name ? `<small>${esc(who.email)}</small>` : ""}` : "Local operator";
   if(ADMIN !== (who?.role === 'ADMIN')){ SETTINGS=null; SUP=null; DRAFT=null; DIRTY=false; if($("#settingsBody")) $("#page").replaceChildren(); }
   ADMIN = who?.role === 'ADMIN'; $("#settingsLink").href = ADMIN ? '#/settings/models' : '#/settings/user';
+  $("#permissionsLink").hidden=!ADMIN || !!ui.readOnly;
+  if(!ADMIN && $("#permissionDesk")){ $("#page").replaceChildren(); location.hash="/"; }
   if(!ADMIN && SETTINGS_TAB && !['user','skills'].includes(SETTINGS_TAB)) location.hash='/settings/user';
 }
 /* ── workers ─────────────────────────────── */
@@ -966,23 +1034,115 @@ async function loadWho(){
 
 /* ── run list ────────────────────────────── */
 let runListMessage = "Loading runs…";
+const repoByArea = new Map();
+const repositoryOf = run => run.repository || run.repoName || "";
+const repoInput = $("#repositoryFilter"), repoList = $("#repositoryList");
+const repoName = path => path.split("/").filter(Boolean).pop() || path;
+let repoOptions = [], visibleRepos = [], listGeneration = 0;
+function highlightRepo(option){
+  repoList.querySelector(".highlight")?.classList.remove("highlight");
+  if(!option){ repoInput.removeAttribute("aria-activedescendant"); return; }
+  option.classList.add("highlight");
+  repoInput.setAttribute("aria-activedescendant",option.id);
+  option.scrollIntoView({block:"nearest"});
+}
+function showRepositories(typing=false){
+  const value = repoByArea.get(AREA) || "";
+  repoInput.classList.toggle("active",!!value);
+  repoInput.title=value || "Filter by repository location";
+  if(repoList.hidden){
+    const name=repoName(value);
+    repoInput.value=name===value ? name : name+" — "+value;
+    return;
+  }
+  // Polling can add repositories while someone types. Keep the query and highlighted path.
+  const query = repoInput.value.trim().toLowerCase();
+  const locations = new Set(ui.readOnly ? RUNS.map(repositoryOf).filter(Boolean) : repoOptions);
+  if(value) locations.add(value);
+  const paths = [...locations].filter(path=>path.toLowerCase().includes(query))
+    .sort((a,b)=>repoName(a).localeCompare(repoName(b)) || a.localeCompare(b));
+  if(!query) paths.unshift("");
+  const previous = typing ? null : repoList.querySelector(".highlight")?.dataset.path;
+  if(!typing && repoList.childElementCount && paths.length===visibleRepos.length && paths.every((p,i)=>p===visibleRepos[i])) return;
+  visibleRepos=paths;
+  repoList.innerHTML=paths.map((path,i)=>{
+    const name=repoName(path);
+    const detail = name===path ? "" : `<small>${esc(path)}</small>`;
+    return `<div role="option" id="repo-option-${i}" aria-selected="${path===value}" data-path="${esc(path)}">${esc(name || "All repositories")}${detail}</div>`;
+  }).join("") || '<div role="status" class="dim">No matching repositories</div>';
+  highlightRepo(paths.length ? repoList.children[Math.max(0,paths.indexOf(previous))] : null);
+}
+function openRepositories(event){
+  if(event.type!=="input"){
+    if(!repoList.hidden) return;
+    repoInput.value="";
+  }
+  repoInput.placeholder="Type a name or path";
+  repoInput.setAttribute("aria-expanded","true");
+  repoList.hidden=false;
+  showRepositories(event.type==="input");
+}
+function closeRepositories(){
+  repoList.hidden=true;
+  visibleRepos=[];
+  repoList.replaceChildren();
+  repoInput.setAttribute("aria-expanded","false");
+  repoInput.removeAttribute("aria-activedescendant");
+  repoInput.placeholder="All repositories";
+  showRepositories();
+  if(document.activeElement===repoInput) repoInput.select();
+  repoInput.scrollLeft=0;
+}
+function chooseRepository(option){
+  if(!option) return;
+  repoByArea.set(AREA,option.dataset.path);
+  closeRepositories();
+  renderRuns();
+  if(!CURRENT && !SETTINGS_TAB && !QA_NEW) renderHome();
+  if(!ui.readOnly) loadRuns();
+}
+repoInput.addEventListener("focus",openRepositories);
+repoInput.addEventListener("click",openRepositories);
+repoInput.addEventListener("blur",closeRepositories);
+repoInput.addEventListener("input",openRepositories);
+repoInput.addEventListener("keydown",event=>{
+  if(event.isComposing) return;
+  const key=event.key;
+  if(!["ArrowDown","ArrowUp","Enter","Escape"].includes(key)) return;
+  if(key==="Escape" && repoList.hidden) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if(key==="Escape") return closeRepositories();
+  if(repoList.hidden) return openRepositories(event);
+  const current=repoList.querySelector(".highlight");
+  if(key==="Enter") return chooseRepository(current);
+  if(current) highlightRepo((key==="ArrowDown" ? current.nextElementSibling : current.previousElementSibling) || current);
+});
+repoList.addEventListener("mousedown",event=>event.preventDefault());
+repoList.addEventListener("click",event=>chooseRepository(event.target.closest('[role="option"]')));
 async function loadRuns(){
   const area = AREA;
-  const kind=({build:"swarm",review:"pr_review"}[area]||area);
+  const kind=({build:BUILD_WORKFLOW,review:"pr_review"}[area]||area);
   if(ui.readOnly) return ui.loadLists(kind);
-  const r=await api("/api/swarm-runs" + (area==="build" ? "" : "?area=" + area)).catch(()=>null);
-  if(area!==AREA) return;
-  RUNS = r?.body.items || [];
+  const generation = ++listGeneration;
+  const query = new URLSearchParams({area, repositories:"1", repository:repoByArea.get(area)||""});
+  const r=await api("/api/swarm-runs?" + query).catch(()=>null);
+  if(area!==AREA || generation!==listGeneration) return;
+  if(r?.body.repositories) repoOptions = r.body.repositories;
+  RUNS = (r?.body.items || []).filter(run=>consoleWorkflow(run.workflow));
   runListMessage = r?.body.error || (!r?.ok || !Array.isArray(r.body.items) ? "Run history is unavailable. Retrying automatically." : "");
   renderRuns(runListMessage);
   if(!CURRENT && !SETTINGS_TAB && !QA_NEW) renderHome(runListMessage);
 }
-function matches(x){ if(!QUERY) return true; const q=QUERY.toLowerCase();
-  return [x.title,x.repoName,x.id,x.subsystem,ui.aggregate && ui.area(x.workflow)].some(v=>String(v||"").toLowerCase().includes(q)); }
+function matchesRepo(x){ const selected=repoByArea.get(AREA); return !selected || repositoryOf(x)===selected; }
+function matches(x){ if(!matchesRepo(x)) return false; if(!QUERY) return true; const q=QUERY.toLowerCase();
+  return [x.title,x.repoName,x.repository,x.id,x.subsystem,ui.aggregate && ui.area(x.workflow)].some(v=>String(v||"").toLowerCase().includes(q)); }
 function renderRuns(error=runListMessage){
-  const byId = Object.fromEntries(RUNS.map(r=>[r.id,r]));
-  const tops = RUNS.filter(r => !r.parent || !byId[r.parent]);
-  const kids = {}; RUNS.filter(r=>r.parent && byId[r.parent]).forEach(r=>(kids[r.parent] ||= []).push(r));
+  showRepositories();
+  const filtered = RUNS.filter(matchesRepo);
+  const byId = Object.fromEntries(filtered.map(r=>[r.id,r]));
+  const tops = filtered.filter(r => !r.parent || !byId[r.parent]);
+  const kids = {}; filtered.filter(r=>r.parent && byId[r.parent]).forEach(r=>(kids[r.parent] ||= []).push(r));
   let shown = tops.filter(r => FILTER==="all" || runState(r)[0]==="running" || r.id===CURRENT || (kids[r.id]||[]).some(k=>k.id===CURRENT));
   shown = shown.filter(r => matches(r) || (kids[r.id]||[]).some(matches));
   const row = (r, child) => { const [cls,label] = runState(r);
@@ -990,18 +1150,18 @@ function renderRuns(error=runListMessage){
     return `<a class="runrow${child?" child":""}" href="${runHref(r.id)}" aria-current="${r.id===CURRENT}">
       <span class="dot ${cls}" title="${label}"></span>
       <span class="t">${esc(child ? (r.subsystem||r.title) : r.title)}</span><span class="s">${spend}</span>
-      ${child ? "" : `<span class="m"><span>${r.workflow==="deploy" ? esc(deployShort(r)) : r.workflow==="pr_review" ? "review" : r.continues ? "Follow-up" : esc(r.workflow==="qa" ? qaShort(r) : r.workflow)}</span>${r.repoName?`<span>${esc(r.repoName)}</span>`:""}${WORKERS.enabled && r.worker?`<span class="mono" title="The worker it runs on">${esc(r.worker)}</span>`:""}<span>${waitingFor(r) ? "waiting for "+esc(r.worker)+" to come online" : label==="Running"?"started "+ago(r.startTime):ago(r.endTime||r.startTime)}</span></span>`}
+      ${child ? "" : `<span class="m"><span>${r.workflow==="pr_review" ? "review" : r.continues ? "Follow-up" : /^swarm/.test(r.workflow) ? "Build" : esc(r.workflow==="qa" ? qaShort(r) : r.workflow)}</span>${r.repoName?`<span>${esc(r.repoName)}</span>`:""}${WORKERS.enabled && r.worker?`<span class="mono" title="The worker it runs on">${esc(r.worker)}</span>`:""}<span>${waitingFor(r) ? "waiting for "+esc(r.worker)+" to come online" : label==="Running"?"started "+ago(r.startTime):ago(r.endTime||r.startTime)}</span></span>`}
     </a>`; };
   let html = error ? `<div class="banner">${esc(error)}</div>` : "";
   if(!shown.length && ui.readOnly){ if(!error) html += `<div class="empty">${FILTER==="active" ? "No ongoing runs match in this area. Choose All to browse finished runs." : "No runs match."}</div>`; }
-  else if(!shown.length) html += `<div class="empty" style="padding:16px 10px">${FILTER==="active" ? (AREA==="qa" ? "No QA run is active. Start one with New QA run, or show all." : AREA==="deploy" ? "No deploy is running. Start one with New deploy, or show all deploys." : AREA==="review" ? "No review is open. Start one with New review, or show all reviews." : "No run is active. Start one with New run, or show all runs.") : "No runs match."}</div>`;
+  else if(!shown.length) html += `<div class="empty" style="padding:16px 10px">${FILTER==="active" ? (AREA==="qa" ? "No QA run is active. Start one with New QA run, or show all." : AREA==="review" ? "No review is open. Start one with New review, or show all reviews." : "No run is active. Start one with New run, or show all runs.") : "No runs match."}</div>`;
   for(const r of shown){
     html += row(r,false);
     const ks = (kids[r.id]||[]); const open = r.id===CURRENT || ks.some(k=>k.id===CURRENT);
     if(open) html += ks.slice().sort((a,b)=>toMs(a.startTime)-toMs(b.startTime)).map(k=>row(k,true)).join("");
   }
   html += ui.more?.() || "";
-  $("#runlist").innerHTML = html;
+  patchMarkup($("#runlist"),html);
 }
 $("#search").addEventListener("input", e => { QUERY = e.target.value.trim(); renderRuns(); if(ui.aggregate && !CURRENT) renderHome(); });
 function setRunFilter(value){
@@ -1015,22 +1175,20 @@ const DESKS = {
   build:["Build floor", "Turn a brief into working software. Follow the team's changes, checks and handover in one run.", "Start a run"],
   qa:["Test bench", "Put an existing project through its paces. Get reproducible findings without changing the code.", "Start a QA run"],
   product:["Product studio", "Start with an idea. Get a product brief, screen designs and a roadmap the build team can use.", "Shape a product"],
-  deploy:["Release desk", "Deploy a finished build to Cloud Run. Inspect the revision, traffic switch and rollback from its run.", "New deploy"],
   chore:["Chores", "Run a repository tool or describe the work you need.", "Start a chore"],
   review:["Review desk", "Get a draft review of a pull request. Nothing is posted to GitHub until you choose to send it.", "Review a pull request"]
 };
 const deskLogo = `<svg class="desk-logo" viewBox="0 0 695 435" aria-hidden="true"><use href="#factoryKet"/></svg>`;
 function renderHome(error=runListMessage){
-  if(onLearningsPage()) return;
+  if(onLearningsPage() || onPermissionsPage()) return;
   if(ui.home?.()) return;
-  if(AREA==="deploy" && !ui.readOnly) return renderDeployHome(error);
   paintDesk(error);
 }
 let lastDesk = "";
 function paintDesk(error, services=""){
   const [name, description, action] = DESKS[AREA];
-  const rows = RUNS.filter(run=>AREA==="qa" || AREA==="deploy" || !run.parent);
-  const active = ui.readOnly ? ui.ongoing : rows.filter(run=>runState(run)[0]==="running");
+  const rows = RUNS.filter(run=>(AREA==="qa" || !run.parent) && matchesRepo(run));
+  const active = ui.readOnly ? ui.ongoing.filter(matchesRepo) : rows.filter(run=>runState(run)[0]==="running");
   const recent = rows.filter(run=>runState(run)[0]!=="running").sort((left,right)=>toMs(right.endTime||right.startTime)-toMs(left.endTime||left.startTime)).slice(0,5);
   const list = (title, runs) => `<section class="ledger"><h2>${title}</h2>${runs.map(run=>{
     const [state, label] = runState(run);
@@ -1051,12 +1209,15 @@ function paintDesk(error, services=""){
 }
 
 /* ── run page ────────────────────────────── */
+let runRequest = 0;
 async function loadRun(){
   if(!CURRENT) return;
   const id = CURRENT;
   if(ui.readOnly) return ui.loadRun(id);
+  const request = ++runRequest;
   const [r, d] = await Promise.all([api("/api/run?run="+encodeURIComponent(id)), api("/api/discussion?run="+encodeURIComponent(id))]);
-  if(id!==CURRENT) return;
+  if(id!==CURRENT || request!==runRequest) return;
+  if(!r.ok && r.status>=500 && VIEW && TAB==="graph") return;
   if(!r.ok){ VIEW=null; $("#page").innerHTML=`<div class="banner">${esc(r.body.error||'Run details unavailable.')}</div>`; return; }
   if(r.body.canEdit===false && !READ_TABS.includes(TAB)) TAB='activity';
   VIEW = r.body; VIEW.discussion = (d.body && d.body.posts) || []; renderRun();
@@ -1071,14 +1232,66 @@ function tickLive(){
   document.querySelectorAll("[data-since]").forEach(el=>{ const since=Number(el.dataset.since); if(!since) return;
     el.textContent = (el.dataset.prefix||"") + (el.dataset.fmt==="dur" ? dur(since*1000) : elapsedText(since)) + (el.dataset.suffix||""); });
 }
+// Keep interactive nodes mounted as live data changes. Graph tasks are keyed by their
+// stable work IDs even when a new dependency changes the order of the SVG nodes.
+function patchMarkup(root, html, {keepGraph=false}={}){
+  const template=document.createElement("template");
+  template.innerHTML=html;
+  function identity(node){
+    if(node.nodeType!==Node.ELEMENT_NODE) return "";
+    const key=node.id || node.getAttribute("data-item") || node.getAttribute("data-phase") ||
+      (node.localName==="a" && node.getAttribute("href")) || node.getAttribute("role") || node.classList[0] || "";
+    return node.localName+"|"+key;
+  }
+  function patch(parent, next){
+    const available=new Map();
+    for(const child of parent.childNodes){
+      const key=identity(child) || child.nodeName;
+      if(!available.has(key)) available.set(key,[]);
+      available.get(key).push(child);
+    }
+    let cursor=parent.firstChild;
+    for(const wanted of [...next.childNodes]){
+      const key=identity(wanted) || wanted.nodeName;
+      const old=available.get(key)?.shift();
+      if(!old){
+        parent.insertBefore(wanted,cursor);
+        continue;
+      }
+      if(old!==cursor){
+        if(parent.moveBefore && old.nodeType===Node.ELEMENT_NODE) parent.moveBefore(old,cursor);
+        else parent.insertBefore(old,cursor);
+      }
+      cursor=old.nextSibling;
+      if(old.isEqualNode(wanted)) continue;
+      if(old.nodeType!==Node.ELEMENT_NODE){
+        old.nodeValue=wanted.nodeValue;
+        continue;
+      }
+      if(keepGraph && old.classList.contains("rgraph")) continue;
+      for(const name of old.getAttributeNames()){
+        if(!wanted.hasAttribute(name)) old.removeAttribute(name);
+      }
+      for(const {name,value} of wanted.attributes){
+        if(old.getAttribute(name)!==value) old.setAttribute(name,value);
+      }
+      patch(old,wanted);
+    }
+    for(const unused of available.values()) for(const child of unused) child.remove();
+  }
+  patch(root,template.content);
+}
+function rerenderRun(){ $("#page").dataset.key = ""; renderRun(); }
 function renderRun(){
   const v = VIEW; if(!v) return;
+  if(!consoleWorkflow(v.run?.workflow) || v.deploy){ location.replace("#/"); return; }
   const page = $("#page");
   // A poll that changed nothing the reader can see re-renders nothing: the refresh used to rebuild the
   // page every four seconds, collapsing every open panel and resetting the scroll position.
   // The Files tab's own state (a folder listed, a file opened) is part of what the reader sees: left out,
   // a loaded folder never drew and the tab sat on "Loading the run's files…".
-  const key = viewKey(v) + (TAB==="board" ? "|round:" + GRAPH_ROUND : "") + (TAB==="files" ? "|files:" + [FILES.run, FILES.at, FILES.dir, FILES.folder?FILES.folder.dir+":"+(FILES.folder.entries||[]).length:"",
+  if(page.dataset.run!==CURRENT) GRAPH_ROUND=null;
+  const key = viewKey(v) + (TAB==="graph" ? "|round:" + GRAPH_ROUND : "") + (TAB==="files" ? "|files:" + [FILES.run, FILES.at, FILES.dir, FILES.folder?FILES.folder.dir+":"+(FILES.folder.entries||[]).length:"",
     FILES.open, FILES.source?"src":"", FILES.file?(FILES.file.path||"")+":"+((FILES.file.content||"").length):"",
     FILES_MODE, FILES.changesAt||"", FILES.diff?(FILES.diff.path||"")+":"+((FILES.diff.diff||"").length):"",
     // the changed view's own state: folders opened or shut, the filter and the statuses shown
@@ -1087,9 +1300,14 @@ function renderRun(){
   const openDetails = new Set([...page.querySelectorAll("details[open]")].map(d=>d.querySelector("summary")?.textContent.trim()).filter(Boolean));
   const openClamps = new Set([...page.querySelectorAll(".open")].map(e=>e.textContent.trim().slice(0,120)).filter(Boolean));
   const scrollY = page.dataset.run===CURRENT ? window.scrollY : 0;
+  const previousBoard = page.dataset.run===CURRENT && page.dataset.tab===TAB ? page.querySelector(".kanban") : null;
+  const sameGraph = page.dataset.run===CURRENT && page.dataset.tab==="graph" && TAB==="graph";
+  const mainScroll = sameGraph ? $("#main").scrollTop : null;
+  if(!sameGraph) graphObserver.disconnect();
   const run = v.run, snap = v.snapshot||{}, board = v.board||{}, roll = board.rollup||{};
   const [cls,label] = runState(run);
   const running = cls==="running";
+  if($("#budgetDlg").open && (!running || readOnlyRun() || $("#budgetDlg").dataset.run!==CURRENT)) $("#budgetDlg").close();
   const parent = v.parent ? RUNS.find(r=>r.id===v.parent) : null;
   // A product run's spend is its own sessions and every build and QA it started (product_view).
   const spend = v.product?.spentUsd ?? snap.spend?.usd ?? run.spendUsd ?? 0, ceil = snap.spend?.ceilingUsd ?? run.ceilingUsd;
@@ -1101,9 +1319,8 @@ function renderRun(){
   const agents = snap.activeAgents||[], escs = board.exceptions||[], cons = board.constraints||[];
   const brief = v.input?.description || v.input?.request || "";
   const keepComposer = page.querySelector("#msg")?.value || "";
-  const keepBudget = page.querySelector("#addBudgetUsd")?.value || "", keepBudgetNote = page.querySelector("#addBudgetNote")?.value || "";
   const focusMsg = document.activeElement?.id === "msg";
-  page.innerHTML = `
+  const html = `
     ${v.parent ? `<div class="crumb"><a href="#/run/${encodeURIComponent(v.parent)}">${esc(parent ? parent.title : "Parent program")}</a> / ${esc(run.subsystem||"team")}</div>` : ""}
     ${v.conductor ? `<div class="banner">${esc(v.conductor)}</div>` : ""}
     <div class="head">
@@ -1140,12 +1357,8 @@ function renderRun(){
       <div><div class="k">Run spend</div><div class="v">${money(spend)} <small>${ceil ? "of "+money(ceil)+" ceiling" : "no ceiling set"}</small></div>
         <div class="meter spend ${pctSpend>=100?"over":pctSpend>=80?"warn":""}"><i style="width:${pctSpend}%"></i></div>
         ${v.profile ? `<div class="dim profile-line" title="The model profile this run was started with: which models each role (plan, code, review) runs on">Model profile <span class="mono">${esc(v.profile.name)}</span>${v.profile.default ? " (default)" : ""}${v.profile.agents?.length ? `, on ${esc(v.profile.agents.join(", "))}` : ""}</div>` : ""}
-        ${!readOnlyRun() && running && ceil ? `<div class="row" style="margin-top:6px">${BUDGET_OPEN
-          ? `<label>Add $ <input id="addBudgetUsd" type="number" min="1" step="1" value="${esc(keepBudget || Math.max(10, Math.round(Number(ceil)/2)))}" style="width:6em"></label>
-             <input id="addBudgetNote" placeholder="Why (optional)" value="${esc(keepBudgetNote)}" style="width:12em">
-             <button class="btn primary sm" type="button" onclick="addBudget()">Add</button>
-             <button class="btn sm" type="button" onclick="BUDGET_OPEN=false; loadRun()">Cancel</button>`
-          : `<button class="btn sm" type="button" onclick="BUDGET_OPEN=true; loadRun()" title="Raise this run's ceiling now, before it runs out. Its next step uses the new ceiling; a run already waiting for budget carries on.">Add budget</button>`}</div>` : ""}</div>
+        ${!readOnlyRun() && running && ceil ? `<div class="row" style="margin-top:6px">
+          <button class="btn sm" type="button" onclick="openBudget()" title="Raise this run’s budget ceiling">Add budget</button></div>` : ""}</div>
       ${projectMetric}
       <div><div class="k">Agents working</div><div class="v">${agents.length}</div></div>
       <div class="${escs.length?"alert":""}"><div class="k">Escalations</div><div class="v">${roll.openExceptions ?? escs.length}</div></div>
@@ -1156,7 +1369,6 @@ function renderRun(){
     ${v.historyPage?.offset?`<button class="btn sm" onclick="pageRunHistory(-30)">Newer project runs</button>`:''}${v.historyPage?.more?`<button class="btn sm" onclick="pageRunHistory(30)">Older project runs</button>`:''}
     ${supersededPanel(v.latestWork)}
     ${permissionPanel(v.permissions)}
-    ${deployPanel(v)}
     ${chorePanel(v.chore)}
     ${failurePanel(snap.failure, readOnlyRun() ? {} : v.actions)}
     ${running ? "" : whyNotPanel(v.whyNot)}
@@ -1167,16 +1379,22 @@ function renderRun(){
     ${checksStrip(v)}
     ${skillReviewPanel(v.skillReview)}
     <div class="tabs" role="tablist">
-      ${v.review ? tab("review","Review", (v.review.draft?.comments||[]).length || null, !!v.review.waiting) : ""}${v.deploy ? tab("deploy","Deploy", (v.deploy.steps||[]).length || null) : ""}${v.product ? tab("product","Product", (v.product.rounds||[]).length || null) : ""}${v.qa ? tab("report","Report", qaFound(v.qa) || null, qaFound(v.qa)>0) + tab("risks","Risk map", (v.qa.plan?.risks||[]).length || null) : ""}${tab("activity","Activity", (v.live?.running||[]).length || null, (v.live?.running||[]).length>0)}${tab("timeline","Timeline", (v.live?.steps||[]).length || null)}${tab("board","Board", (board.items||[]).length)}
+      ${v.review ? tab("review","Review", (v.review.draft?.comments||[]).length || null, !!v.review.waiting) : ""}${v.product ? tab("product","Product", (v.product.rounds||[]).length || null) : ""}${v.qa ? tab("report","Report", qaFound(v.qa) || null, qaFound(v.qa)>0) + tab("risks","Risk map", (v.qa.plan?.risks||[]).length || null) : ""}${tab("activity","Activity", (v.live?.running||[]).length || null, (v.live?.running||[]).length>0)}${tab("timeline","Timeline", (v.live?.steps||[]).length || null)}${tab("board","Board", boardStages(board).length)}${tab("graph","Dependency graph",null)}
       ${tab("escalations","Escalations", escs.length, escs.length>0)}${tab("constraints","Constraints", cons.length)}${tab("learnings","Lessons", (board.lessons||[]).length)}${tab("files","Files", FILES.run===CURRENT && FILES.overview ? FILES.overview.changedTotal || null : null)}${ui.aggregate ? "" : tab("ask", runState(v.run)[0]==="running" ? "Tell or ask" : "Ask", null)}
     </div>
     <div class="panel" role="tabpanel">${renderTab(v)}</div>`;
+  if(sameGraph) patchMarkup(page,html,{keepGraph:true});
+  else page.innerHTML=html;
   if(page.querySelector("#msg")){ page.querySelector("#msg").value = keepComposer; if(focusMsg) page.querySelector("#msg").focus(); }
   // What the reader had opened stays open; where they were stays where they were.
   page.querySelectorAll("details").forEach(d=>{ if(openDetails.has(d.querySelector("summary")?.textContent.trim())) d.open = true; });
   page.querySelectorAll(".clamp, .feed li>div").forEach(e=>{ if(openClamps.has(e.textContent.trim().slice(0,120))) e.classList.add("open"); });
+  const graph = page.querySelector(".panel > .rgraph");
+  if(previousBoard && page.querySelector(".kanban")) page.querySelector(".kanban").scrollLeft=previousBoard.scrollLeft;
+  if(graph){ drawGraph(graph,true); graphObserver.observe(graph); }
   page.dataset.run = CURRENT; page.dataset.tab = TAB; page.dataset.key = key;
   ui.afterRun?.();
+  if(mainScroll!==null && $("#main").scrollTop!==mainScroll) $("#main").scrollTop=mainScroll;
   if(scrollY) window.scrollTo(0, scrollY);
   document.title = run.title + " · Conductor Software Factory";
 }
@@ -1184,7 +1402,7 @@ const capital = s => s ? s[0].toUpperCase()+s.slice(1) : s;
 const plural = (n, w) => `${Number(n||0).toLocaleString()} ${w}${n===1?"":"s"}`;
 /* What the agents were refused and could not resolve: the run waits for an approver (a person here, or an
    agent through POST /api/permissions/decide). docs/PERMISSIONS.md */
-const PERM_KIND = {write:"Write", network:"Reach", decision:"Decide", harness:"Harness problem", deploy:"Deploy", budget:"Budget", rounds:"Rounds", tool:"Missing tool"};
+const PERM_KIND = {host:"Worker setup", write:"Write", network:"Reach", decision:"Decide", harness:"Harness problem", budget:"Budget", rounds:"Rounds", tool:"Missing tool"};
 /* Work that waits for money asks here, the moment it waits (an item's budget step, or a round out of money): money
    added, the waiting work starts at once and the run carries on; "Hand over now" ends it with what it has. The amount
    offered is what the waiting work lacks (needUsd), when the request says. */
@@ -1225,9 +1443,18 @@ function toolRequest(r){
         <button class="btn danger sm" type="button" onclick="decidePerm('${esc(r.id)}','deny','run')">Go on without it</button>
       </div></div>`;
 }
+function hostRequest(r){
+  return `<div class="req"><div><b>Worker setup</b> <code>${esc(r.target)}</code> · Attempt ${esc(r.attempt)}</div>
+    <div class="d why">${esc(r.why)}</div>
+    <div class="d">The worker checks every five seconds and continues when the required software works.</div>
+    <div class="row">
+      <button class="btn primary sm" type="button" onclick="decidePerm('${esc(r.id)}','grant','run')">${r.formula?(r.attempt>1?"Retry installation":"Install and verify"):"Recheck setup"}</button>
+      <button class="btn danger sm" type="button" onclick="decidePerm('${esc(r.id)}','deny','run')">Go on without it</button>
+    </div></div>`;
+}
 function permissionPanel(p){
   if(!p || !((p.pending||[]).length || (p.decided||[]).length)) return "";
-  const pend = (p.pending||[]).map(r=> r.kind==="budget" ? budgetRequest(r) : r.kind==="rounds" ? roundsRequest(r) : r.kind==="tool" ? toolRequest(r) : `<div class="req">
+  const pend = (p.pending||[]).map(r=> r.kind==="host" ? hostRequest(r) : r.kind==="budget" ? budgetRequest(r) : r.kind==="rounds" ? roundsRequest(r) : r.kind==="tool" ? toolRequest(r) : `<div class="req">
       <div><b>${PERM_KIND[r.kind]||esc(r.kind)}</b> <code>${esc(r.target)}</code> <span class="faint">asked by ${esc(r.byLabel||"the architect")}, round ${esc(r.round)}</span></div>
       <div class="d why">${esc(r.why||"")}</div>
       <textarea id="note-${esc(r.id)}" placeholder="Note for the team (optional)"></textarea>
@@ -1243,7 +1470,7 @@ function permissionPanel(p){
     : `<div>${d.decision==="grant"?"Allowed":d.decision==="noted"?"Noted (no wait)":d.decision==="answered"?"Answered":"Denied"} ${esc(PERM_KIND[d.kind]||d.kind).toLowerCase()} <code>${esc(d.target)}</code> by ${esc(d.byLabel)}${d.note?": "+esc(d.note):""}</div>`).join("");
   return `<div class="perm">
     <h3>${(p.pending||[]).length ? `Waiting for approval (${p.pending.length})` : "Permission decisions"}</h3>
-    ${(p.pending||[]).length ? `<div class="d">The agents need something they are not allowed to do and stopped asking for it instead of retrying. The run continues once each request is decided.</div>` : ""}
+    ${(p.pending||[]).length ? `<div class="d">Review the requests below. The factory verifies worker setup before continuing.</div>` : ""}
     ${pend}${past ? `<div class="past faint">${past}</div>` : ""}</div>`;
 }
 async function decidePerm(id, decision, scope){
@@ -1251,7 +1478,9 @@ async function decidePerm(id, decision, scope){
   const add = document.getElementById("add-"+id), addr = document.getElementById("addr-"+id);
   const r = await write("/api/permissions/decide", {run: CURRENT, id, decision, scope, note, ...(add ? {addUsd: Number(add.value)} : {}),
                                                     ...(addr ? {addRounds: Number(addr.value)} : {})});
-  toast(r.ok ? (addr ? (decision==="grant" ? `Added ${addr.value} round(s); the run carries on` : "The run hands over what it has")
+  const host=VIEW?.permissions?.pending?.some(req=>req.id===id && req.kind==="host");
+  toast(r.ok ? (host ? (decision==="grant" ? "Worker setup requested. Waiting for verification." : "The run will proceed without this tool.")
+             : addr ? (decision==="grant" ? `Added ${addr.value} round(s); the run carries on` : "The run hands over what it has")
              : add ? (decision==="grant" ? `Added $${add.value}; the run carries on` : "The run hands over what it has")
                     : (decision==="grant" ? "Allowed; the run continues" : "Denied; the team finds another way"))
              : (r.body.error || "Could not record the decision"));
@@ -1277,6 +1506,7 @@ function whyNotPanel(w){
   return `<div class="result none"><h3>Why it is not delivered</h3>
     <div class="d">It ended because ${esc(w.ended)}. ${w.checks ? `${w.green} of ${w.checks} checks pass.` : ""}</div>
     ${(w.red||[]).length ? `<ul class="list">${w.red.slice(0,12).map(r=>`<li><span class="mono">${esc(r.id)}</span><div class="faint mono" style="font-size:12px">${esc(r.said)}</div></li>`).join("")}</ul>` : ""}
+    ${w.passes ? `<details><summary>Pass history and remaining work</summary><pre style="white-space:pre-wrap">${esc(JSON.stringify(w.passes,null,2))}</pre></details>` : ""}
     ${w.lead ? `<details><summary>The lead's last review</summary><p>${esc(w.lead)}</p></details>` : ""}
     <div class="d faint">Continue this work starts a follow-up on this branch for what is left.</div></div>`;
 }
@@ -1320,7 +1550,9 @@ function resultPanel(r){
   if(r.error) return `<div class="result none"><h3>Where the work is</h3><div class="d">${esc(r.error)}</div></div>`;
   const a = r.actions||{}, pr = r.pullRequest||{};
   // A QA run that found defects: a build run can be started from its report to fix them.
-  const fixable = VIEW && VIEW.qa ? (((VIEW.qa.report||{}).defects)||[]).length : 0;
+  const qaReport = VIEW?.qa?.report || {};
+  const repairable = new Set((qaReport.findings||[]).filter(f=>!["partial","disputed"].includes(f.status)).map(f=>f.id));
+  const fixable = (qaReport.defects||[]).filter(d=>(d.tests||[]).some(id=>repairable.has(id))).length;
   const branch = branchLabel(r.branch);
   if(!r.exists) return `<div class="result none"><h3>Branch ${branch} is gone</h3><div class="d">It was deleted or renamed in ${esc(r.repo)}.</div></div>`;
   const delta = r.inPlace ? `Committed straight onto your branch in ${esc(r.repo)}.`
@@ -1334,14 +1566,12 @@ function resultPanel(r){
   // Commands that work whether or not a checkout still holds the branch (a branch is checked out in one place only).
   const cmds = r.inPlace ? "" : [`cd ${r.repo}`, `git log --oneline ${r.base}..${r.branch}`, `git diff ${r.base}...${r.branch}`,
     `git merge ${r.branch}`, ...(r.remote ? [`git push ${r.remote.name} ${r.branch}`] : [])].join("\n");
-  // Any finished build (or QA run) can be deployed (docs/DEPLOY.md); a product hand-over and a deploy cannot.
-  const deployable = !!(VIEW && !VIEW.product && !VIEW.deploy && r.branch && r.exists && VIEW.run && VIEW.run.status==="COMPLETED");
   return `<div class="result${r.merged?" merged":r.commits||r.inPlace?"":" none"}">
     <h3>${r.merged ? "Merged into <span class=\"mono\">"+esc(r.base)+"</span> from" : "The work is on"} ${branch}</h3>
     <div class="d">${r.merged ? `Everything on the branch is in <span class="mono">${esc(r.base)}</span>.` : delta}</div>
     ${VIEW && VIEW.latestWork ? "" : whereLine(r.location)}
     ${prLine}
-    ${a.continue || a.pullRequest || a.merge || fixable || (VIEW && !VIEW.qa && r.branch) || deployable ? `<div class="row">
+    ${a.continue || a.pullRequest || a.merge || fixable || (VIEW && !VIEW.qa && r.branch) ? `<div class="row">
       ${VIEW && VIEW.allSteps ? `<span class="faint" style="font-size:12.5px" title="Started with “Build every remaining step of the roadmap”">${VIEW.allSteps.stopped ? `Building every step: stopped, ${esc(VIEW.allSteps.stopped)}.` : VIEW.nextStep ? `Building every step: step ${VIEW.nextStep.step} of ${VIEW.nextStep.of} starts within a minute.` : "Building every step: the next one starts when this one is delivered."}</span>` : ""}
       ${VIEW && VIEW.nextStep ? `<button class="btn primary sm" type="button" onclick="buildNextStep()" title="Start a build run on this branch for the next step of the product team's roadmap">Build step ${VIEW.nextStep.step} of ${VIEW.nextStep.of}: ${esc(VIEW.nextStep.title)}</button>` : ""}
       ${VIEW && VIEW.product && !VIEW.product.review && r.branch ? `<button class="btn primary sm" type="button" onclick="buildProduct()" title="Start a build run that builds what this team handed over: its roadmap's first step, to its bar and its mocks">Build this</button>` : ""}
@@ -1351,9 +1581,8 @@ function resultPanel(r){
       ${a.pullRequest ? `<button class="btn sm" type="button" onclick="openPullRequest()">Open pull request into ${esc(r.prBase)}</button>` : ""}
       ${pr.url ? `<button class="btn sm" type="button" onclick="reviewPullRequest('${esc(pr.url)}')" title="A reviewer agent drafts a review of this pull request; nothing is posted until you decide">Review this pull request</button>` : ""}
       ${a.merge ? `<span class="merge-pick"><label for="mergeInto" class="sr">Merge into</label><input id="mergeInto" list="mergeTargets" aria-label="Branch to merge into: pick one or type it" spellcheck="false" autocomplete="off" value="${esc(MERGE_PICK || (r.mergeTargets||[])[0] || "")}" oninput="MERGE_PICK=this.value; const n=document.getElementById('mergeNote'); if(n) n.innerHTML=mergeNote(VIEW.result)" onfocus="this.select()"><datalist id="mergeTargets">${(r.mergeTargets||[]).map((b,i)=>`<option value="${esc(b)}">${esc((r.mergeNotes||{})[b]||"")}</option>`).join("")}</datalist><button class="btn sm" type="button" onclick="askMerge()">Merge</button></span>` : ""}
-      ${VIEW && !VIEW.qa && !VIEW.product && !VIEW.deploy && r.branch ? `<button class="btn sm" type="button" onclick="runQa()" title="Start a QA run that tests this branch and reports; it changes nothing">Run QA</button>` : ""}
-      ${VIEW && !VIEW.qa && !VIEW.product && !VIEW.deploy && r.branch ? `<button class="btn sm" type="button" onclick="productReview()" title="Start a product review: the product team runs every journey, reviews the UX, UI and API against the product's hand-over, and gives findings a build can fix">Product review</button>` : ""}
-      ${deployable ? `<button class="btn sm" type="button" onclick="deployRun()" title="Deploy this branch to Cloud Run: a new revision, health-checked before it takes traffic, watched after">Deploy</button>` : ""}
+      ${VIEW && !VIEW.qa && !VIEW.product && r.branch ? `<button class="btn sm" type="button" onclick="runQa()" title="Start a QA run that tests this branch and reports; it changes nothing">Run QA</button>` : ""}
+      ${VIEW && !VIEW.qa && !VIEW.product && r.branch ? `<button class="btn sm" type="button" onclick="productReview()" title="Start a product review: the product team runs every journey, reviews the UX, UI and API against the product's hand-over, and gives findings a build can fix">Product review</button>` : ""}
       ${!r.remote && !r.merged && !r.inPlace ? `<span class="faint" style="font-size:13px">No remote is configured, so the branch stays local.</span>` : ""}</div>
       ${a.merge && (r.mergeTargets||[]).length ? `<div class="merge-note faint" id="mergeNote" style="font-size:13px;margin-top:6px">${mergeNote(r)}</div>` : ""}` : ""}
     ${cmds ? `<details><summary>Work with the branch yourself</summary><pre>${esc(cmds)}</pre></details>` : ""}
@@ -1466,7 +1695,7 @@ function failurePanel(f, actions){
       ${actions.startOver ? `<button class="btn sm" type="button" onclick="askStartOver()">Start over</button>` : ""}
       ${actions.editAndRun ? `<button class="btn sm" type="button" onclick="editAndRun()">Edit and run again</button>` : ""}</div>` : ""}</div>`;
 }
-const READ_TABS=["activity","timeline","board","files"];
+const READ_TABS=["activity","timeline","board","graph","files"];
 function visibleReadTab(id){return READ_TABS.includes(id) || ui.tab?.(id);}
 function tab(id, label, n, hot){ if(readOnlyRun() && !visibleReadTab(id)) return ""; return `<button role="tab" type="button" aria-selected="${TAB===id}" onclick="setTab('${id}')">${label}${n!=null?`<span class="n${hot?" hot":""}">${n}</span>`:""}</button>`; }
 function setTab(id){ if(readOnlyRun() && !visibleReadTab(id)) return; TAB=id; history.replaceState(null,"",`${runHref(CURRENT)}/${id}`); ui.beforeRoute?.(); renderRun(); }
@@ -1507,12 +1736,73 @@ function checksStrip(v){
     ${bad.length ? `<details class="brief"><summary>${bad.length} failed check${bad.length===1?"":"s"}${m.running ? " so far" : ""}</summary><ol class="dsteps">${bad.map(c=>`<li><b>${esc(c.id)}</b> <span class="mono">${esc(c.command||"")}</span>${c.exitCode!=null ? ` exit ${esc(String(c.exitCode))}` : ""}${c.alone ? ", run again alone" : ""}<pre>${esc(c.tail||"")}</pre></li>`).join("")}</ol></details>` : ""}
   </div>`;
 }
+function itemActivity(it){
+  const waiting = {assignment:"Queued for reassignment", architect:"Awaiting architect review",
+    permission:"Awaiting permission", verification:"Verification blocked", budget:"Awaiting budget"};
+  if(it.state==="reopened" && !it.waitingFor && it.by==="review"){
+    return / — (INVALID_CHECK|DEPENDENCY_BLOCKED|PERMISSION_BLOCKED|INFRA_FAILURE|UNRESOLVED) /.test(it.reason||"")
+      ? "Verification blocked" : "Awaiting architect review";
+  }
+  return waiting[it.waitingFor] || ({in_progress:"Executing",review:"In review",ready:"Queued for execution",
+    budget:"Awaiting budget",reopened:"Awaiting reassignment"})[it.state] || "";
+}
 function legend(){ return `<div class="legend">${["done","review","in_progress","reopened","blocked","budget"].map(s=>`<span><i class="cell ${s}"></i>${STATE_LABEL[s]}</span>`).join("")}<span><i class="cell"></i>Not started</span></div>`; }
+
+function boardStages(board){
+  if(board.runGraph){
+    const cards = new Map((board.items||[]).map(item=>[item.id,item]));
+    const graph = board.runGraph.items.filter(node=>!node.historical).map(node=>{
+      const item = cards.get(node.id);
+      cards.delete(node.id);
+      return item ? {...item, ...node} : node;
+    });
+    return [...graph,...cards.values()];
+  }
+  if(!board.rounds?.some(r=>r.numbers?.tests)) return board.items || [];
+  const cards = new Map((board.items||[]).map(item=>[item.id,item]));
+  const stages = new Map();
+  for(const round of board.rounds||[]){
+    if(!round.numbers?.tests) continue;
+    for(const node of round.items){
+      if(node.testId) stages.set(node.owner, [...(stages.get(node.owner)||[]), node]);
+      else {
+        stages.set(node.id, []);
+        if(cards.has(node.id)) cards.set(node.id, {...cards.get(node.id), ...node});
+      }
+    }
+  }
+  return [...cards.values()].flatMap(card=>[card, ...(stages.get(card.id)||[])]);
+}
+function flowNode(id){ return VIEW?.board?.runGraph?.items.find(node=>node.flowStage && node.id===id); }
+function stageCard(node){
+  return `<button class="card compact stage-card" type="button" data-item="${esc(node.id)}" onclick="openItem(this.dataset.item)">
+    <div class="stage-name">${esc(node.phase)}</div><div class="id">${esc(node.title)}</div>
+    <div class="f">${esc(testLabel({...node,result:node.result||STATE_LABEL[node.state]||""}))}</div></button>`;
+}
+function showPhase(button){
+  const box=document.querySelector(".rsvg");
+  const el=[...box.querySelectorAll(".node")].find(el=>el.dataset.item===button.dataset.target);
+  if(!el) return;
+  el.scrollIntoView({block:"center",inline:"nearest"});
+  el.focus({preventScroll:true});
+}
+function testNode(id){
+  return VIEW?.board?.rounds?.flatMap(r=>r.items).find(node=>node.testId && node.id===id);
+}
+function testLabel(node){
+  if(node.seconds == null) return node.result;
+  const time = node.seconds < 1 ? Math.round(node.seconds*1000)+" ms" : span(node.seconds);
+  return node.result+" · "+time;
+}
+function testCard(node){
+  return `<button class="card test-card compact" type="button" data-item="${esc(node.id)}" onclick="openItem(this.dataset.item)">
+    <div class="id">${esc(node.title)}</div><div class="d">${esc(node.testId)}</div>
+    <div class="f">${esc(testLabel(node))}${node.attempt>1 ? " · attempt "+Number(node.attempt) : ""}</div></button>`;
+}
 
 function renderTab(v){
   const snap=v.snapshot||{}, board=v.board||{};
   if(TAB==="product") return productHtml(v);
-  if(TAB==="deploy") return deployHtml(v);
   if(TAB==="review") return reviewHtml(v);
   if(TAB==="report") return qaReportHtml(v);
   if(TAB==="risks") return qaRisksHtml(v);
@@ -1627,18 +1917,20 @@ function renderTab(v){
         <h4>Browse</h4><div class="dim mono" style="padding:0 12px 6px;font-size:12px;overflow-wrap:anywhere">${crumbs}</div>${browse}
       </div><div class="view">${view}</div></div>`;
   }
+  if(TAB==="graph") return board.runGraph || board.rounds?.length
+    ? '<section class="rgraph" aria-label="Dependency graph"></section>'
+    : '<div class="empty">No dependencies to display yet. The graph appears when the plan is ready.</div>';
   if(TAB==="board"){
-    const items = board.items||[];
+    const items = boardStages(board), byId = new Map(items.map(it=>[it.id, it]));
     if(!items.length) return `<div class="empty">The board fills in once the plan is cut into work items.</div>`;
     const by = {}; items.forEach(it=>(by[it.state] ||= []).push(it));
     const live = runState(v.run)[0]==="running";
-    // Done comes right after the active columns, not last behind the queue, and empty columns are left out (Working
-    // stays while the run is live): Done was the column nobody could find (run R065).
-    return roundGraph(board.rounds||[]) + `<div class="kanban">${BOARD_ORDER.map(s=>[s, STATE_LABEL[s]]).filter(([s])=>by[s]?.length || (live && s==="in_progress")).map(([s,label])=>`
+    return `<div class="kanban">${BOARD_ORDER.map(s=>[s, STATE_LABEL[s]]).filter(([s])=>by[s]?.length || (live && ["backlog","in_progress","done"].includes(s))).map(([s,label])=>`
       <div class="col"><h4><i style="background:var(--${{in_progress:"working",review:"review",reopened:"reopened",ready:"queued",backlog:"queued",budget:"budget",blocked:"blocked",done:"done"}[s]})"></i>${label}<span class="c">${(by[s]||[]).length}</span></h4>
-        ${(by[s]||[]).map(it=>`<button class="card${s==="done"?" compact":""}" type="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)"><div class="id">${esc(it.id)}</div>
+        ${(by[s]||[]).map(it=>it.flowStage ? stageCard(it) : it.testId ? testCard(it) : `<button class="card${s==="done"?" compact":""}" type="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)">${it.phase?`<div class="stage-name">${esc(it.phase)}</div>`:""}<div class="id">${esc(it.id)}</div>
           <div class="d">${esc(it.title||it.description||"")}</div>
-          <div class="f">${it.deliverable==="docs"?"<span>documents</span>":""}${it.attempt ? (VIEW && VIEW.qa ? `<span>round ${esc(it.attempt)}</span>` : `<span>attempt ${Number(it.attempt)+1}</span>`) : ""}${cardTime(it)}${it.rung!=null?`<span title="${esc(it.rungReason||"")}">rung ${esc(String(it.rung))}</span>`:""}${(it.files||[]).length?`<span>${it.files.length} file${it.files.length>1?"s":""}</span>`:""}${pendingDeps(it).length && !/starts when/.test(it.reason||"")?`<span title="${esc(pendingDeps(it).join(", "))}">waits for ${esc(pendingDeps(it).join(", "))}</span>`:""}</div>${["backlog","budget","blocked","reopened"].includes(it.state)&&it.reason?`<div class="d faint" style="font-size:12.5px">${esc(it.reason)}</div>`:""}</button>`).join("")}
+          ${itemActivity(it)?`<div class="f"><strong>${esc(itemActivity(it))}</strong></div>`:""}
+          <div class="f">${it.deliverable==="docs"?"<span>documents</span>":""}${it.attempt ? (VIEW && VIEW.qa && it.round ? `<span>round ${esc(it.round)}</span>` : `<span>attempt ${Number(it.attempt)}</span>`) : ""}${cardTime(it)}${it.rung!=null?`<span title="${esc(it.rungReason||"")}">rung ${esc(String(it.rung))}</span>`:""}${(it.files||[]).length?`<span>${it.files.length} file${it.files.length>1?"s":""}</span>`:""}${pendingDeps(it, byId)}</div>${["backlog","budget","blocked","reopened"].includes(it.state)&&it.reason?`<div class="d faint" style="font-size:12.5px">${esc(it.reason)}</div>`:""}</button>`).join("")}
       </div>`).join("")}</div>`;
   }
   if(TAB==="escalations"){
@@ -1680,8 +1972,10 @@ function pickRound(n){ GRAPH_ROUND = n; renderRun(); }
 // their own, and each group of items joined to one another has a band of its own, so two groups' lines never share
 // the space between two columns. Each column once listed its items in plan order: run R134's round 1 drew eight lines up to
 // `server-wiring` across the six coming down from `console-foundation` (2026-12-04).
-function graphLayout(items, waves){
-  const W = 270, H = 60, GX = 128, GY = 14, PAD = 8, THIN = 16, BAND = 34;
+function graphLayout(items, waves, available=Infinity){
+  const lifecycle = items.some(it=>it.flowStage), hasTests = items.some(it=>it.testId || it.flowStage);
+  const minWidth = Math.min(lifecycle ? 176 : hasTests ? 192 : 270, Math.max(176,available-56));
+  const H = lifecycle ? 76 : 60, GX = lifecycle ? 34 : hasTests ? 48 : 128, GY = 14, PAD = 8, THIN = 16, BAND = 34;
   const col = {}; (waves||[]).forEach((ids, c)=>ids.forEach(id=>{ col[id] = c; }));
   const deps = {}; (items||[]).forEach(it=>{ if(col[it.id] !== undefined)
     deps[it.id] = [...new Set(it.dependsOn||[])].filter(d=>col[d] !== undefined && col[d] < col[it.id]); });
@@ -1769,81 +2063,155 @@ function graphLayout(items, waves){
     ids.forEach(id=>{ y[id] += cursor - top; });
     cursor = Math.max(...ids.map(id=>y[id] + tall(id)/2)) + BAND;
   }
-  const pos = {}, x = c=>PAD + c*(W+GX);
-  order.forEach((ids, c)=>ids.forEach(id=>{ y[id] += PAD; if(!thin.has(id)) pos[id] = {x: x(c), y: y[id] - H/2}; }));
-  let width = order.length ? PAD*2 + order.length*W + (order.length-1)*GX : 0;
-  let height = order.length ? Math.max(...Object.keys(y).map(id=>y[id] + tall(id)/2)) + PAD : 0;
-  // 3. Lines: out of the right side of the item waited for, into the left side of the one that waits, level at both
-  // ends; through a stand-in a line runs straight across that column. `pts` are each line's turning points.
-  const bend = (x1, y1, x2, y2)=>{ const m = (x1+x2)/2; return `C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
+  // Fold only between dependency columns. Alternate direction so an edge that crosses a
+  // fold can turn in the outer gutter, without crossing the cards in either row.
+  const margin = order.length*(minWidth+GX)-GX+2*PAD > available ? 28 : PAD;
+  const fit = Math.max(1, Math.floor((available-2*margin+GX)/(minWidth+GX)));
+  const rows = Math.max(1, Math.ceil(order.length/fit));
+  const columns = Math.max(1, Math.ceil(order.length/rows));
+  const room = Math.floor((available-2*margin-(columns-1)*GX)/columns);
+  const W = rows>1 ? Math.max(minWidth,Math.min(minWidth+44,room)) : minWidth;
+  const row = c=>Math.floor(c/columns), dir = c=>row(c)%2 ? -1 : 1;
+  const x = c=>margin + (dir(c)>0 ? c%columns : columns-1-c%columns)*(W+GX);
+  const exit = c=>x(c)+(dir(c)>0 ? W : 0), entry = c=>x(c)+(dir(c)>0 ? 0 : W);
+  const pos = {}, turns = [];
+  let width = order.length ? 2*margin+columns*W+(columns-1)*GX : 0, height = 0;
+  for(let c=0; c<order.length; c+=columns){
+    const ids = order.slice(c,c+columns).flat();
+    if(!ids.length) continue;
+    const top = Math.min(...ids.map(id=>y[id]-tall(id)/2));
+    const offset = (c ? height+30 : PAD)-top;
+    turns[row(c)] = height+15;
+    for(const id of ids){
+      y[id] += offset;
+      if(!thin.has(id)) pos[id] = {x:x(col[id]), y:y[id]-H/2};
+    }
+    height = Math.max(...ids.map(id=>y[id]+tall(id)/2));
+  }
+  if(height) height += PAD;
+  const bend = (x1,y1,x2,y2,m=(x1+x2)/2)=>`C${m} ${y1} ${m} ${y2} ${x2} ${y2}`;
   const edges = chains.map(chain=>{
-    const a = chain[0], b = chain[chain.length-1], pts = [[x(col[a]) + W, y[a]]];
-    let d = `M${pts[0][0]} ${pts[0][1]}`, px = pts[0][0], py = pts[0][1];
-    chain.slice(1).forEach(id=>{ const last = id === b, tx = x(col[id]) - (last ? 7 : 0);
-      d += " " + bend(px, py, tx, y[id]); px = tx; py = y[id]; pts.push([px, py]);
-      if(!last){ px = x(col[id]) + W; d += ` L${px} ${py}`; pts.push([px, py]); } });
-    return {from: [a], to: b, d, pts, arrow: true};
+    const a=chain[0], b=chain[chain.length-1], pts=[[exit(col[a]),y[a]]];
+    let d=`M${pts[0][0]} ${y[a]}`;
+    for(const id of chain.slice(1)){
+      const c=col[id], last=id===b, tx=entry(c)-(last ? 6*dir(c) : 0);
+      const [px,py]=pts[pts.length-1];
+      const turn=row(c)!==row(c-1) ? px+dir(c-1)*(margin+2) : undefined;
+      d += " "+bend(px,py,tx,y[id],turn);
+      pts.push([tx,y[id]]);
+      if(!last){
+        d += ` L${exit(c)} ${y[id]}`;
+        pts.push([exit(c),y[id]]);
+      }
+    }
+    return {from:[a], to:b, d, pts, arrow:true};
   });
-  const mean = ids=>ids.reduce((s, id)=>s + y[id], 0) / ids.length, dots = [];
+  const mean = ids=>ids.reduce((s,id)=>s+y[id],0)/ids.length, dots=[];
   bundles.forEach(g=>{
-    const c = col[g.to[0]], hx = x(c) - GX/2, hy = (mean(g.from) + mean(g.to)) / 2;
-    dots.push({x: hx, y: hy, from: g.from});
-    g.from.forEach(a=>{ const sx = x(col[a]) + W;
-      edges.push({from: [a], to: null, d: `M${sx} ${y[a]} ${bend(sx, y[a], hx, hy)}`, pts: [[sx, y[a]], [hx, hy]], arrow: false}); });
-    g.to.forEach(b=>{ const tx = x(c) - 7;
-      edges.push({from: g.from, to: b, d: `M${hx} ${hy} ${bend(hx, hy, tx, y[b])}`, pts: [[hx, hy], [tx, y[b]]], arrow: true}); });
+    const c=col[g.to[0]], fold=row(c)!==row(c-1);
+    const hx=entry(c)-dir(c)*(fold ? margin-5 : GX/2);
+    const hy=fold ? turns[row(c)] : (mean(g.from)+mean(g.to))/2;
+    dots.push({x:hx, y:hy, from:g.from});
+    g.from.forEach(a=>{ const sx=exit(c-1);
+      edges.push({from:[a], to:null, d:`M${sx} ${y[a]} ${bend(sx,y[a],hx,hy)}`, pts:[[sx,y[a]],[hx,hy]], arrow:false}); });
+    g.to.forEach(b=>{ const tx=entry(c)-dir(c)*6;
+      edges.push({from:g.from, to:b, d:`M${hx} ${hy} ${bend(hx,hy,tx,y[b])}`, pts:[[hx,hy],[tx,y[b]]], arrow:true}); });
   });
-  // 4. The items joined to nothing: a grid of their own, under the rest.
+  // Items without dependencies have no arrows and can use all the available space.
   let caption = null;
   if(loose.length){
-    const fit = Math.max(order.length, loose.length <= 6 ? 1 : Math.min(4, Math.ceil(loose.length/6)));
-    const rows = Math.ceil(loose.length / fit), gap = 22, y0 = height ? height + 38 : PAD;
-    if(height) caption = {x: PAD, y: height + 22};
-    loose.forEach((id, k)=>{ pos[id] = {x: PAD + Math.floor(k/rows)*(W+gap), y: y0 + (k%rows)*(H+GY)}; });
-    width = Math.max(width, PAD*2 + fit*W + (fit-1)*gap);
-    height = y0 + rows*H + (rows-1)*GY + PAD;
+    const gap=22, y0=height ? height+38 : PAD;
+    const count=Math.min(loose.length, Math.max(1, Math.floor((available-2*PAD+gap)/(W+gap))));
+    const rows=Math.ceil(loose.length/count);
+    if(height) caption = {x:PAD, y:height+22};
+    loose.forEach((id,k)=>{ pos[id]={x:PAD+(k%count)*(W+gap), y:y0+Math.floor(k/count)*(H+GY)}; });
+    width=Math.max(width, PAD*2+count*W+(count-1)*gap);
+    height=y0+rows*H+(rows-1)*GY+PAD;
   }
   const left = pairs.length, implied = Object.keys(deps).reduce((n, b)=>n + deps[b].length, 0) - left;
   return {pos, edges, dots, width, height, W, H, caption, implied};
 }
 const GRAPH_COLOR = {in_progress:"working", review:"review", reopened:"reopened", done:"done", blocked:"blocked", ready:"queued", backlog:"queued", budget:"budget"};
-function roundGraph(rounds){
+function phaseButton(phase,items){
+  // Parallel branches can be in different phases. Count current checks once
+  // and link to actual work, never an old failed attempt on the same path.
+  const steps=items.filter(it=>it.phase===phase && !it.historical);
+  if(!steps.length) return "";
+  const order=["in_progress","review","blocked","budget","reopened","ready","backlog","done"];
+  const counts=new Map(order.map(s=>[s,steps.filter(it=>it.state===s).length]));
+  const target=order.map(s=>steps.find(it=>it.state===s)).find(Boolean) || steps[0];
+  const state=target.state, color=GRAPH_COLOR[state]||"queued", done=counts.get("done");
+  const progress=steps.length>1 ? done+"/"+steps.length+" "+(phase==="Test"?"passed":"done") : "";
+  const states=order.filter(s=>s!=="done" && counts.get(s)).map(s=>
+    (steps.length>1 ? counts.get(s)+" " : "")+(steps.length>1 ? STATE_LABEL[s].toLowerCase() : STATE_LABEL[s]));
+  const details=[progress,...states].filter(Boolean).join(" · ") || (phase==="Test"?"Passed":"Done");
+  return `<button type="button" data-phase="${phase}" data-state="${esc(state)}" data-target="${esc(target.id)}"
+    style="--phase-bg:var(--${color}-soft);--phase-border:var(--${color})"
+    onclick="showPhase(this)">${phase}<small>${esc(details)}</small></button>`;
+}
+const graphMarkup = new WeakMap();
+function drawGraph(container, dataChanged=false){
+  const style=getComputedStyle(container);
+  const width=Math.floor(container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight));
+  if(width<=0 || (!dataChanged && width===Number(container.dataset.width))) return;
+  container.dataset.width=width;
+  const board=VIEW.board;
+  const html=roundGraph(board.rounds||[],board.runGraph,width);
+  if(graphMarkup.get(container)===html) return;
+  graphMarkup.set(container,html);
+  patchMarkup(container,html);
+  const headers=[...container.querySelectorAll(".rtable th")];
+  for(const row of container.querySelectorAll(".rtable tbody tr")){
+    [...row.cells].forEach((cell,i)=>cell.dataset.label=headers[i].textContent);
+  }
+}
+function roundGraph(rounds, flow, available){
+  if(flow) rounds = [...rounds.filter(r=>r.round!==flow.round),flow];
   if(!rounds.length) return "";
   const r = rounds.find(x=>x.round===GRAPH_ROUND) || rounds[rounds.length-1], n = r.numbers||{};
-  // An id is wrapped over two lines at its hyphens, never cut: "repair-native-registration-af…" said nothing.
-  const lines = id => { if(id.length <= 34) return [id, ""];
-    const cut = id.lastIndexOf("-", 34) > 12 ? id.lastIndexOf("-", 34) + 1 : 34;
-    const rest = id.slice(cut); return [id.slice(0, cut), rest.length > 34 ? rest.slice(0, 33) + "…" : rest]; };
-  const g = graphLayout(r.items||[], r.waves||[]), pos = g.pos, W = g.W, H = g.H, width = Math.ceil(g.width), height = Math.ceil(g.height);
-  const stateOf = {}; (r.items||[]).forEach(it=>{ stateOf[it.id] = it.state; });
+  const g = graphLayout(r.items||[], r.waves||[], available), pos = g.pos, W = g.W, H = g.H, width = Math.ceil(g.width), height = Math.ceil(g.height);
+  const limit = Math.floor((W-24)/8);
+  const lines = id => { if(id.length <= limit) return [id, ""];
+    const at = Math.max(id.lastIndexOf("-",limit-1),id.lastIndexOf(" ",limit-1));
+    const cut = at>=6 ? at+1 : limit;
+    const rest = id.slice(cut); return [id.slice(0, cut), rest.length > limit ? rest.slice(0, limit-1) + "…" : rest]; };
+  const stateOf = {}, names = {};
+  (r.items||[]).forEach(it=>{ stateOf[it.id] = it.state; names[it.id] = it.testId || it.flowStage ? it.title : it.id; });
   // A line is green once every item it comes from is done: what still holds an item back stays dark.
   const met = from => from.every(a=>stateOf[a]==="done");
   const edges = g.edges.map(e=>`<path d="${e.d}" class="edge${met(e.from)?" met":""}"${e.arrow?` marker-end="url(#${met(e.from)?"arrow-met":"arrow"})"`:""}/>`).join("")
     + g.dots.map(d=>`<circle cx="${d.x}" cy="${d.y}" r="3" class="hub${met(d.from)?" met":""}"/>`).join("")
-    + (g.caption ? `<text x="${g.caption.x}" y="${g.caption.y}" class="nst">Independent items: they need no other item, and no other item needs them</text>` : "");
+    + (g.caption ? `<text x="${g.caption.x}" y="${g.caption.y}" class="nst">Independent items</text>` : "");
   const nodes = (r.items||[]).map(it=>{ const p = pos[it.id]; if(!p) return ""; const c = GRAPH_COLOR[it.state] || "queued";
     const pend = (it.dependsOn||[]).filter(d=>stateOf[d] !== undefined && stateOf[d] !== "done");
-    const [l1, l2] = lines(it.id), waits = it.state!=="done" && r.running && pend.length > 0;
-    const state = it.waitsForBudget ? (r.running ? "Next round: waits for budget" : "Left out of this round for budget") : waits ? "Waits for " + pend.length + (pend.length===1?" item":" items") : (STATE_LABEL[it.state]||it.state||"");
-    return `<g class="node" tabindex="0" role="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)" onkeydown="if(event.key==='Enter')openItem(this.dataset.item)">
-      <title>${esc(it.id)}: ${esc(it.title||"")}${(it.dependsOn||[]).length?` (after ${esc(it.dependsOn.join(", "))})`:""}</title>
+    const [l1, l2] = lines(names[it.id]), waits = it.state!=="done" && r.running && pend.length > 0;
+    const state = it.flowStage ? testLabel({...it,result:it.result||STATE_LABEL[it.state]||""}) : it.testId ? testLabel(it) : it.waitsForBudget ? (r.running ? "Next round: waits for budget" : "Left out of this round for budget") : waits ? "Waits for " + pend.length + (pend.length===1?" item":" items") : (STATE_LABEL[it.state]||it.state||"");
+    const offset = r.lifecycle ? 16 : 0;
+    return `<g data-phase="${esc(it.phase||"")}" data-state="${esc(it.state)}" data-historical="${!!it.historical}" class="node${it.testId?" test-node":""}${it.flowStage?" stage-node":""}" tabindex="0" role="button" data-item="${esc(it.id)}" onclick="openItem(this.dataset.item)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openItem(this.dataset.item)}">
+      <title>${esc(names[it.id])} · ${esc(it.testId||it.title||"")} · ${esc(state)}${(it.dependsOn||[]).length?` (after ${esc(it.dependsOn.map(id=>names[id]||id).join(", "))})`:""}</title>
       <rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="9" style="fill:var(--${c}-soft);stroke:var(--${c})${it.state==="budget"?";stroke-dasharray:5 4":""}"/>
-      <text x="${p.x+12}" y="${p.y+19}" class="nid">${esc(l1)}</text>${l2?`<text x="${p.x+12}" y="${p.y+35}" class="nid">${esc(l2)}</text>`:""}
-      <text x="${p.x+12}" y="${p.y+(l2?52:38)}" class="nst">${esc(state)}</text></g>`; }).join("");
+      ${r.lifecycle?`<text x="${p.x+12}" y="${p.y+17}" class="phase-name">${esc(it.phase.toUpperCase())}</text>`:""}
+      <text x="${p.x+12}" y="${p.y+offset+19}" class="nid">${esc(l1)}</text>${l2?`<text x="${p.x+12}" y="${p.y+offset+35}" class="nid">${esc(l2)}</text>`:""}
+      <text x="${p.x+12}" y="${p.y+offset+(l2?52:38)}" class="nst">${esc(state)}</text></g>`; }).join("");
   const chips = rounds.map(x=>`<button type="button" class="rchip${x.round===r.round?" on":""}" onclick="pickRound(${x.round})" title="${x.compiled?"run as its dependency graph":"before the graph: items started one another"}">Round ${x.round}${x.compiled?"":" (old)"}</button>`).join("");
   const num = (v, label, bad) => `<div class="rnum${bad?" bad":""}"><b>${v}</b><span>${label}</span></div>`;
-  const ended = !r.running;
-  return `<section class="rgraph">
-    <div class="rhead"><h3>Round ${r.round}${r.running?" (running)":""} as its dependency graph</h3><div class="rchips">${chips}</div></div>
-    <p class="rsub">${r.compiled ? "Conductor runs it as one workflow of nested fork/join: what does not depend on each other runs side by side, and an item starts the moment what it needs is done." : "Before the graph: each finished item started what was ready from inside its own run."}</p>
-    <div class="rnums">${num(n.items||0, "items")}${num(n.peakAtOnce||0, "sessions at once, at most")}${num(span(n.longestQueueSeconds||0), "longest a ready item waited", (n.longestQueueSeconds||0) > 120)}${num(n.held||0, "held", (n.held||0) > 0)}${r.running ? num(n.waiting||0, "waiting for a dependency") : num(n.neverStarted||0, "never started", (n.neverStarted||0) > 0)}</div>
-    ${(r.items||[]).length ? `<div class="rsvg"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Round ${r.round}'s items and what each waits for">
+  const phases = ["Plan","Build","Test","Fix","Integrate","Review","Delivery"];
+  const path = phases.map(phase=>phaseButton(phase,r.items)).join("");
+  const childUrl = r.revision && VIEW?.conductorUrl ? new URL(encodeURIComponent(r.revision),VIEW.conductorUrl).href : "";
+  return `
+    ${r.lifecycle ? `<div class="rhead"><h3>Dependency graph</h3><div class="rchips">${rounds.length>1?chips:""}${childUrl?`<a class="conductor-link" href="${esc(childUrl)}" target="_blank" rel="noopener">Work graph · Round ${esc(String(r.round))} ↗</a>`:""}</div></div>
+    <div class="run-path" aria-label="Jump to a stage">${path}</div>` : `
+    <div class="rhead"><h3>Round ${r.round}${r.running?" (running)":""}</h3><div class="rchips">${chips}</div></div>
+    <p class="rsub">${n.tests ? "Select a test to see its result and the workstream responsible for it." : r.compiled ? "Conductor runs it as one workflow of nested fork/join: what does not depend on each other runs side by side, and an item starts the moment what it needs is done." : "Before the graph: each finished item started what was ready from inside its own run."}</p>
+    <div class="rnums">${num(n.items||0, n.tests?"workstreams":"items")}${n.tests ? num(n.tests,"tests") : ""}${num(n.peakAtOnce||0, "sessions at once, at most")}${num(span(n.longestQueueSeconds||0), "longest a ready item waited", (n.longestQueueSeconds||0) > 120)}${num(n.held||0, "held", (n.held||0) > 0)}${r.running ? num(n.waiting||0, "waiting for a dependency") : num(n.neverStarted||0, "never started", (n.neverStarted||0) > 0)}</div>
+    `}
+    ${(r.items||[]).length ? `<div class="rsvg"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="${r.lifecycle?"Run graph from planning to delivery":"Round "+r.round+" dependencies"}">
       <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--ink-3)"/></marker>
         <marker id="arrow-met" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--done)"/></marker></defs>
       ${edges}${nodes}</svg></div>
-    ${g.edges.length ? `<p class="rnote">A line runs from an item to one that waits for it, and turns green when the first is done.${g.implied ? ` ${g.implied} ${g.implied===1?"line is":"lines are"} left out because another path already says it: an item that waits for B, which waits for A, shows no line of its own to A.` : ""}</p>` : ""}` : `<div class="dim">No items in this round.</div>`}
+    ${r.lifecycle ? `<p class="rnote">Parallel branches run together. Each workstream tests its own changes and fixes failed checks before dependent work starts.</p>` : g.edges.length ? `<p class="rnote">A line runs from an item to one that waits for it, and turns green when the first is done.${g.implied ? ` ${g.implied} ${g.implied===1?"line is":"lines are"} left out because another path already says it: an item that waits for B, which waits for A, shows no line of its own to A.` : ""}</p>` : ""}` : `<div class="dim">No items in this round.</div>`}
     ${rounds.length > 1 ? `<table class="rtable"><thead><tr><th>Round</th><th>Items</th><th>Sessions at once</th><th>Longest a ready item waited</th><th>Held</th><th>Never started</th></tr></thead><tbody>${rounds.map(x=>{const m=x.numbers||{}; return `<tr class="${x.round===r.round?"on":""}" onclick="pickRound(${x.round})"><td>${x.round}${x.compiled?"":" <span class=\"dim\">old</span>"}${x.running?" <span class=\"dim\">running</span>":""}</td><td>${m.items||0}</td><td>${m.peakAtOnce||0}</td><td>${span(m.longestQueueSeconds||0)}</td><td>${m.held||0}</td><td>${x.running?`<span class="dim">${m.waiting||0} waiting</span>`:(m.neverStarted||0)}</td></tr>`;}).join("")}</tbody></table>` : ""}
-  </section>`;
+`;
 }
 
 /* ── actions ─────────────────────────────── */
@@ -1852,9 +2220,13 @@ function go(id){ location.hash = runHref(id); }
 function span(seconds){ const s = Math.round(seconds||0); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s/60)} min` : `${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min`; }
 // The items an item still waits for: its dependencies that are not done. A card kept saying "waits for
 // runtime-build-foundation" after that item was done and its dependents had started (run R120).
-function pendingDeps(it){ const items = (VIEW && VIEW.board && VIEW.board.items) || [];
-  const done = new Set(items.filter(x=>x.state==="done").map(x=>x.id));
-  return (it.dependsOn||[]).filter(d=>!done.has(d)); }
+function pendingDeps(it, byId){
+  if(/starts when/.test(it.reason||"")) return "";
+  const pending = (it.dependsOn||[]).filter(id=>byId.get(id)?.state!=="done")
+    .map(id=>byId.get(id)?.testId ? byId.get(id).title : id);
+  const labels = esc(pending.join(", "));
+  return pending.length ? `<span title="${labels}">waits for ${labels}</span>` : "";
+}
 function cardTime(it){ const t = it.timing; if(!t) return "";
   const who = VIEW && VIEW.qa ? ["tester","challenger"] : ["agent","reviewer"];
   return `<span class="took" title="${who[0]} ${span(t.workSeconds)}${t.reviewSeconds ? `, ${who[1]} ${span(t.reviewSeconds)}` : ""}">${span(t.seconds)}${t.running ? " so far" : ""}</span>`; }
@@ -1938,7 +2310,8 @@ function followUpChore(){
                        descriptionImages:VIEW.brief?.images || []});
 }
 function continueRun(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, product: !!VIEW.product};
-  openLaunch(VIEW.product ? "product" : "swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
+  openLaunch(VIEW.product ? "product" : BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo,
+    ...(VIEW.product ? {review:!!VIEW.workflowInput?.review} : {})}); }
 // A product run's hand-off as a build run: the request is left empty, and the console fills it from the team's roadmap.
 function continueDuplicate(run, repo, branch){
   CONTINUE_FROM = {run, title: "the earlier build of this step", branch};
@@ -1949,10 +2322,10 @@ function buildAgainAnyway(){ CONTINUE_FROM = {...(CONTINUE_FROM||{}), buildAgain
 function productReview(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, review: true};
   openLaunch("product", {repoPath: VIEW.result.continueIn || VIEW.result.repo, review: true}); }
 // A build that fixes what a product review found: the console fills its request from the review.
-function fixFromReview(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, build: true};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
+function fixFromReview(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, build: true, reviewFix: true};
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
 function buildProduct(){ if(!VIEW?.result) return; CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, build: true};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
 async function openPullRequest(){
   const r = await write("/api/ship", {run:CURRENT, how:"pr"});
   if(r.ok){ toast("Pushing the branch and opening the pull request."); loadRun(); }
@@ -2096,14 +2469,38 @@ document.addEventListener("keydown", e => {
   if(e.key==="Escape" && DRAWER_ITEM) closeDrawer();
 });
 function askStop(){ $("#stopReason").value=""; $("#stopDlg").showModal(); }
-let BUDGET_OPEN = false;
-async function addBudget(){ if(!CURRENT) return;
-  const usd = Number(document.getElementById("addBudgetUsd")?.value || 0);
-  const note = document.getElementById("addBudgetNote")?.value || "";
-  if(!(usd > 0)){ toast("Say how many dollars to add."); return; }
-  const r = await write("/api/budget/add", {run: CURRENT, usd, note});
-  toast(r.ok ? `Added $${usd} to this run's budget; its next step uses the new ceiling.` : (r.body.error || "The request did not go through."));
-  if(r.ok){ BUDGET_OPEN = false; loadRun(); } }
+// A budget edit is local UI state. Polls must neither delay opening it nor replace its inputs.
+function openBudget(){
+  if(!CURRENT || !VIEW || readOnlyRun() || $("#budgetSave").disabled) return;
+  const ceiling=VIEW.snapshot?.spend?.ceilingUsd ?? VIEW.run.ceilingUsd;
+  $("#budgetForm").reset();
+  $("#budgetRun").textContent=VIEW.run.title+" · Current ceiling "+money(ceiling);
+  $("#addBudgetUsd").value=Math.max(10,Math.round(Number(ceiling)/2));
+  $("#budgetError").textContent="";
+  $("#budgetDlg").dataset.run=CURRENT;
+  $("#budgetDlg").showModal();
+  $("#addBudgetUsd").select();
+}
+$("#budgetCancel").onclick=()=>$("#budgetDlg").close();
+$("#budgetDlg").oncancel=e=>{ if($("#budgetSave").disabled) e.preventDefault(); };
+$("#budgetForm").onsubmit=async e=>{
+  e.preventDefault();
+  const dialog=$("#budgetDlg"), run=dialog.dataset.run, save=$("#budgetSave");
+  if(!run || run!==CURRENT || readOnlyRun() || save.disabled) return;
+  const usd=Number($("#addBudgetUsd").value), note=$("#addBudgetNote").value;
+  if(!Number.isFinite(usd) || usd<=0) return;
+  save.disabled=$("#budgetCancel").disabled=true; save.textContent="Adding…";
+  $("#budgetError").textContent="";
+  const r=await write("/api/budget/add",{run,usd,note}).catch(()=>null);
+  save.disabled=$("#budgetCancel").disabled=false; save.textContent="Add";
+  if(!r?.ok){
+    $("#budgetError").textContent=r?.body.error||"Could not confirm the new budget. Check the ceiling before trying again.";
+    return;
+  }
+  dialog.close();
+  toast("Added "+money(r.body.decision.addUsd)+" to the run budget.");
+  if(run===CURRENT) loadRun();
+};
 async function continueCi(){ if(!CURRENT) return;
   const r = await write("/api/ci/continue", {run: CURRENT});
   toast(r.ok ? "The run stops waiting for CI within a few seconds and goes on with the checks that have finished." : (r.body.error || "The request did not go through."));
@@ -2285,7 +2682,7 @@ async function openFile(path){
   if(FILES.run!==run || FILES.open!==path) return; FILES.file = r.body||{error:"could not read it"}; renderRun();
 }
 async function refreshDrawerTrace(){
-  if(readOnlyRun() || !DRAWER_ITEM || DRAWER_TRACE_BUSY) return;
+  if(readOnlyRun() || !DRAWER_ITEM || DRAWER_TRACE_BUSY || flowNode(DRAWER_ITEM) || testNode(DRAWER_ITEM)) return;
   const id = DRAWER_ITEM; DRAWER_TRACE_BUSY = true;
   try{ const t = await api(`/api/trace?run=${encodeURIComponent(CURRENT)}&item=${encodeURIComponent(id)}`);
        if(DRAWER_ITEM!==id) return; DRAWER_ITEM_TRACE = t.body.timeline||[]; DRAWER_ITEM_FILES = t.body.files||null; renderDrawerState(); }
@@ -2295,7 +2692,7 @@ async function refreshDrawerTrace(){
    (status, latest reason, actions, history), each only when its HTML differs. Rebuilding the whole
    drawer every 4 s reset the scroll position and the caret in the steer box while a human typed. */
 function drawerBadgeHtml(it){ const st=it.state;
-  return `<span class="badge ${st==="done"?"delivered":st==="blocked"?"failed":st==="in_progress"?"running":""}">${STATE_LABEL[st]||esc(st||"")}</span>${it.attempt?` <span class="faint" style="font-size:13px">attempt ${Number(it.attempt)+1}</span>`:""}`; }
+  return `<span class="badge ${st==="done"?"delivered":st==="blocked"?"failed":st==="in_progress"?"running":""}">${STATE_LABEL[st]||esc(st||"")}</span>${it.attempt?` <span class="faint" style="font-size:13px">attempt ${Number(it.attempt)}</span>`:""}`; }
 function drawerLatestHtml(it){ return (it.reason ? `<h3>Latest</h3><div class="dim">${esc(it.reason)}</div>` : "")
   + (it.rung!=null ? `<h3>Model rung</h3><div class="dim">Rung ${esc(String(it.rung))}${it.workKind?` · ${esc(it.workKind)} item`:""}: ${esc(it.rungReason||"")}</div>` : ""); }
 function drawerActionsHtml(it){ const st=it.state;
@@ -2325,7 +2722,35 @@ function showItemFile(path){
 function drawerHistoryHtml(){ return `<h3>History</h3>${DRAWER_ITEM_TRACE===null ? `<div class="empty">Loading…</div>` : DRAWER_ITEM_TRACE.length ?
         `<ol class="timeline">${DRAWER_ITEM_TRACE.map(e=>`<li><div class="when">${clock(e.ts)} · ${esc(e.kind)}</div><div>${esc(e.summary)}</div></li>`).join("")}</ol>` : `<div class="empty">No history yet.</div>`}`; }
 function renderDrawerState(){
-  const it = (VIEW?.board?.items||[]).find(x=>x.id===DRAWER_ITEM) || {id:DRAWER_ITEM};
+  const stage = flowNode(DRAWER_ITEM);
+  if(stage){
+    const drawer = $("#drawer"), all = VIEW.board.runGraph.items;
+    drawer.dataset.item = stage.id;
+    const previous = stage.dependsOn.map(id=>all.find(n=>n.id===id)).filter(Boolean);
+    patchMarkup(drawer,`<header><div style="flex:1"><h2>${esc(stage.title)}</h2>
+      <div id="drawerBadge">${esc(stage.phase)} · ${esc(testLabel({...stage,result:stage.result||STATE_LABEL[stage.state]||""}))}</div></div>
+      <button class="btn quiet" type="button" onclick="closeDrawer()" aria-label="Close">Close</button></header>
+      <div class="body">${stage.detail?`<section class="flow-detail">${esc(stage.detail)}</section>`:""}
+      ${previous.length?`<section><h3>Depends on</h3>${previous.map(n=>`<button class="btn quiet sm" data-item="${esc(n.id)}" onclick="openItem(this.dataset.item)">${esc(n.flowStage||n.testId?n.title:n.id)}</button>`).join(" ")}</section>`:""}</div>`);
+    return;
+  }
+  const test = testNode(DRAWER_ITEM);
+  if(test){
+    const detail = VIEW.board.testDetails?.[test.id] || {};
+    const drawer = $("#drawer");
+    drawer.dataset.item = test.id;
+    patchMarkup(drawer,`<header><div style="flex:1"><h2>${esc(test.title)}</h2>
+      <div id="drawerBadge">${esc(testLabel(test))}${test.attempt ? " · attempt " + Number(test.attempt) : ""}</div></div>
+      <button class="btn quiet" type="button" onclick="closeDrawer()" aria-label="Close">Close</button></header>
+      <div class="body"><section><h3>Check</h3>${esc(test.testId)}</section>
+        ${detail.command ? `<section><h3>Command</h3><pre class="test-command">${esc(detail.command)}</pre></section>` : ""}
+        ${detail.exitCode!=null ? `<section>Exit code ${esc(String(detail.exitCode))}</section>` : ""}
+        <section><h3>Workstream</h3><button class="btn quiet sm" data-item="${esc(test.owner)}" onclick="openItem(this.dataset.item)">${esc(test.owner)}</button></section>
+      </div>`);
+    return;
+  }
+  const original = VIEW?.board?.items?.find(x=>x.id===DRAWER_ITEM);
+  const it = original ? boardStages(VIEW.board).find(x=>x.id===DRAWER_ITEM) : {id:DRAWER_ITEM};
   const d = $("#drawer");
   if(d.dataset.item === DRAWER_ITEM){
     const set = (sel, html) => { const el = d.querySelector(sel); if(el && el.innerHTML !== html) el.innerHTML = html; };
@@ -2342,7 +2767,7 @@ function renderDrawerState(){
       <section id="drawerLatest">${drawerLatestHtml(it)}</section>
       <section id="drawerFiles">${drawerFilesHtml()}</section>
       ${(it.acceptanceCriteria||[]).length ? `<section><h3>Done when</h3><ul style="margin:0;padding-left:18px">${it.acceptanceCriteria.map(c=>`<li>${esc(c)}</li>`).join("")}</ul></section>`:""}
-      ${(it.dependsOn||[]).length ? `<section><h3>Depends on</h3><div>${it.dependsOn.map(d=>`<button class="btn quiet sm" data-item="${esc(d)}" onclick="openItem(this.dataset.item)">${esc(d)}</button>`).join(", ")}: it starts the moment the last of these is accepted by its review.</div></section>`:""}
+      ${(it.dependsOn||[]).length ? `<section><h3>Depends on</h3><div>${it.dependsOn.map(d=>`<button class="btn quiet sm" data-item="${esc(d)}" onclick="openItem(this.dataset.item)">${esc(testNode(d)?.title||flowNode(d)?.title||d)}</button>`).join(", ")}</div></section>`:""}
       ${(it.files||[]).length ? `<section><h3>Files</h3><div class="files">${it.files.map(esc).join("<br>")}</div></section>`:""}
       ${(it.acceptanceTests||[]).length ? `<section><h3>Acceptance tests</h3><div class="files">${it.acceptanceTests.map(esc).join("<br>")}</div></section>`:""}
       ${readOnlyRun() ? "" : `<section class="steer"><h3>Steer this item</h3>
@@ -2374,14 +2799,15 @@ const QA_SUITES = [["functional","Functional","against the stated behaviour"],["
 // a five-round Deep run was still in round four after an hour and a half (QA run R249).
 const QA_DEPTH = {quick:{rounds:1, usd:40, text:"one round of about six charters (one per suite), about 20 minutes"}, standard:{rounds:1, usd:75, text:"one wide round of about twelve charters, about 25 minutes"}, deep:{rounds:2, usd:150, text:"two wide rounds, about 50 minutes"}};
 function setArea(area, navigate){
+  if(!repoList.hidden) closeRepositories();
   AREA = !ui.aggregate && AREAS.includes(area) ? area : "build"; try{ if(!ui.aggregate) localStorage.setItem("swarmArea", AREA); }catch(e){}
   document.querySelectorAll(".seg.area button").forEach(x=>x.setAttribute("aria-pressed", x.dataset.area===AREA));
-  const noun = {chore:"chore", build: "run", qa: "QA run", product: "product run", deploy: "deploy", review: "review"}[AREA];
+  const noun = {chore:"chore", build: "run", qa: "QA run", product: "product run", review: "review"}[AREA];
   $("#newRunLabel").textContent = AREA==="product" ? "New product" : "New " + noun;
   $("#search").placeholder = (/^[aeiou]/i.test(noun) ? "Find an " : "Find a ") + noun; $("#search").setAttribute("aria-label", $("#search").placeholder);
   $("#filterAll").textContent = "All " + noun + "s";
   ui.reset?.();
-  RUNS = []; runListMessage = "Loading runs…"; renderRuns(runListMessage);
+  repoOptions=[]; RUNS = []; runListMessage = "Loading runs…"; renderRuns(runListMessage);
   if(navigate){ setRail(false); CURRENT=null; VIEW=null; QA_NEW=null; closeDrawer(); const to = "#" + (AREA_PREFIX[AREA] || "/");
     if(location.hash===to) route(); else location.hash = to; }
   return loadRuns().catch(()=>{});
@@ -2415,8 +2841,14 @@ function productHtml(v){
       <figcaption class="faint" style="font-size:12px">${esc(s.replace("product/ux/",""))}${openBtn(s)}</figcaption></figure>`).join("")}</div>`
     : `<p class="dim">No screen has been drawn yet.</p>`;
   return `
-    <div class="dim" style="margin-bottom:12px">${plan.domain ? `Domain <b>${esc(plan.domain)}</b> · ${esc(plan.kind||"")} · ` : ""}${money(p.spentUsd)} spent of ${money(v.run?.ceilingUsd)} · everything below is in <code>product/</code> on the run's branch${openBtn("product", "Open the folder")}</div>
+    <div class="dim" style="margin-bottom:12px">${plan.mode ? `Product v2 · ${esc(plan.mode)} · ` : ""}${plan.domain ? `Domain <b>${esc(plan.domain)}</b> · ${esc(plan.kind||"")} · ` : ""}${money(p.spentUsd)} spent of ${money(v.run?.ceilingUsd)} · everything below is in <code>product/</code> on the run's branch${openBtn("product", "Open the folder")}</div>
     ${plan.summary ? `<p>${esc(qaPlain(plan.summary))}</p>` : ""}
+    ${plan.mode ? `<h3>Assignments</h3><table class="risks"><thead><tr><th>Question</th><th>Execution</th><th>Review</th></tr></thead>
+      <tbody>${(plan.assignments||[]).map(a=>`<tr><td><details><summary>${esc(a.title)}</summary>${esc(a.brief||a.id)}</details></td><td>${esc(a.execution)}</td>
+        <td>${a.accepted==null ? "Pending" : a.accepted ? "Accepted" : esc((a.gaps||[]).join(" · ")||"Needs evidence")}</td></tr>`).join("")}</tbody></table>
+      ${rounds.at(-1)?.evidence?.evidence ? `<p>${esc(rounds.at(-1).evidence.sources)} sources · ${esc(rounds.at(-1).evidence.assignments)} reports ${openBtn("product/evidence.json")}</p>` : ""}
+      ${rounds.at(-1)?.gaps?.length ? `<p>Evidence needed for ${esc(rounds.at(-1).gaps.join(", "))}</p>` : ""}
+      ${p.backlog ? `<details open><summary>Prioritized backlog ${openBtn("product/TODO.md")}</summary><div class="md">${md(p.backlog)}</div></details>` : ""}` : ""}
     ${p.review ? productReviewHtml(p.review) : ""}
     ${!rounds.length && p.now && p.now.step ? `<div class="launch-note" style="margin:8px 0 14px">${p.now.failures && p.now.status!=="COMPLETED"
         ? `<b>${esc(p.now.words)}</b> has failed ${p.now.failures} time${p.now.failures>1?"s":""} and is being retried: <span class="mono" style="font-size:12.5px">${esc(p.now.reason)}</span>`
@@ -2461,7 +2893,7 @@ function productReviewHtml(r){
 // The form's state: what the person has chosen so far (kept while the list refreshes behind it).
 async function openQaNew(fromRun){
   await initialWorkers;
-  if(!LAUNCHERS){ const r = await api("/api/launchers"); LAUNCHERS = r.body.launchers||[]; }
+  await loadLaunchers();
   const builds = (await api("/api/swarm-runs")).body.items || [];
   const finished = builds.filter(b=>String(b.status).toUpperCase()==="COMPLETED" && b.repo);
   // The model profiles of Settings: QA runs on the one chosen here (the default unless changed).
@@ -2572,138 +3004,6 @@ async function submitQa(e){
   return false;
 }
 function runQa(){ if(CURRENT) location.hash = "#/qa/new?from=" + encodeURIComponent(CURRENT); }
-// Deploy a finished build or QA run's branch: the deploy form, with that run as where it comes from.
-function deployRun(){ if(!CURRENT || !VIEW?.result) return;
-  CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch};
-  openLaunch("deploy", {repoPath: VIEW.result.continueIn || VIEW.result.repo}); }
-/* A deploy run's page (docs/DEPLOY.md): where it deploys, each step it took, how it ended; the service's
-   releases as Cloud Run has them now (read on request: gcloud is slow), Open, Roll back, Fix and Tear down. */
-let DEPLOY_REL = {run:"", body:null, busy:false, armed:""};
-function deployPanel(v){
-  const d = v.deploy; if(!d) return "";
-  const running = runState(v.run)[0]==="running";
-  const gone = d.tornDown;
-  const [cls,label] = gone ? ["stopped", "Torn down"] : d.verdict ? runState({status:"COMPLETED", verdict:d.verdict}) : ["running", running ? "Deploying" : "Ended before it settled"];
-  const rel = DEPLOY_REL.run===CURRENT ? DEPLOY_REL.body : null;
-  const access = rel && rel.ok && rel.public!=null ? `<div class="d">${rel.public ? `<b>Public</b>: anyone with the address can open it, <a href="${esc(rel.url)}" target="_blank" rel="noopener" class="mono">${esc(rel.url)}</a>.` : `<b>Private</b>: only accounts you allow can call <span class="mono">${esc(rel.url)}</span>; Open goes through a local proxy that adds your identity.`}
-      <button class="btn sm" type="button" onclick="deployAccess(${rel.public ? "false" : "true"})">${DEPLOY_REL.armed===(rel.public?"private":"public") ? "Click again to make it "+(rel.public?"private":"public") : rel.public ? "Make private" : "Make public"}</button></div>` : "";
-  const relTable = rel ? (rel.ok ? `${access}<table class="rel"><thead><tr><th>Release</th><th>Revision</th><th>Commit</th><th>Traffic</th><th>Created</th></tr></thead><tbody>
-      ${(rel.revisions||[]).map(r=>`<tr class="${r.live?"live":""}"><td>${esc(r.release||"?")}${r.noRollback?' <span class="faint" title="Its migration was destructive: no rollback past it">no rollback</span>':""}</td><td class="mono">${esc(r.name)}</td><td class="mono">${esc(r.commit)}</td><td>${r.percent}%</td><td>${esc(ago(r.created))}</td></tr>`).join("")}</tbody></table>
-      ${rel.rollbackTo ? `<button class="btn sm" type="button" onclick="deployRollback('${esc(rel.rollbackTo)}')">${DEPLOY_REL.armed===rel.rollbackTo ? "Click again: all traffic to "+esc(rel.rollbackTo) : "Roll back to "+esc(rel.rollbackTo)}</button>`
-        : `<span class="faint">No rollback: ${esc(rel.rollbackWhy||"")}</span>`}` : `<div class="d bad">${esc(rel.error||"Could not read the releases")}</div>`) : "";
-  return `<div class="result deploy">
-    <h3><span class="badge ${cls}">${label}</span> ${d.service ? `<span class="mono">${esc(d.service)}</span> in ${esc(d.project)} / ${esc(d.region)}` : "Deploy"}</h3>
-    ${gone ? `<div class="d">Torn down${gone.ts ? " " + esc(ago(new Date(gone.ts*1000).toISOString())) : ""}: ${esc(gone.text)}. It served release r${esc(String(d.release||"?"))}; a new deploy creates the service again.</div>` : ""}
-    ${d.revision && !gone ? `<div class="d">Live: release r${esc(String(d.release||""))}, revision <span class="mono">${esc(d.revision)}</span>${d.url ? ` at <span class="mono">${esc(d.url)}</span> (private: open it through the button)` : ""}.</div>` : ""}
-    ${d.unsettled && !gone ? `<div class="d">Its last step was completed by hand in Conductor before it finished, so the release is live but was not watched, its report was not written and old revisions were not pruned.</div>` : ""}
-    ${d.watch ? `<div class="d">Watch after the switch: ${esc(d.watch)}.</div>` : ""}
-    ${d.recipe ? `<div class="d">Packaged by the <b>${esc(d.recipe)}</b> recipe.</div>` : ""}
-
-    ${d.why ? `<div class="d"><b>${d.verdict==="DEPLOYED" ? "Note" : "Why it did not go out"}:</b> ${esc(d.why)}</div>` : ""}
-    ${d.service && !gone ? `<div class="row">
-      ${d.revision ? `<button class="btn primary sm" type="button" onclick="deployOpen()">Open</button>` : ""}
-      <button class="btn sm" type="button" onclick="deployReleases()" ${DEPLOY_REL.busy?"disabled":""}>${DEPLOY_REL.busy ? "Reading Cloud Run…" : rel ? "Read the releases again" : "Releases"}</button>
-      ${d.fixRequest && !running ? `<button class="btn fix sm" type="button" onclick="deployFix()" title="Start a build run that fixes what stopped this deploy">Fix what stopped it</button>` : ""}
-    </div>` : ""}
-    ${relTable}
-    ${d.service && !running && !gone ? `<div class="row"><button class="btn danger sm" type="button" onclick="openTeardown()">Tear down ${esc(d.service)}…</button></div>` : ""}
-  </div>`;
-}
-function rerenderRun(){ $("#page").dataset.key = ""; renderRun(); }
-async function deployReleases(){ if(!CURRENT) return; DEPLOY_REL = {run: CURRENT, body: DEPLOY_REL.run===CURRENT ? DEPLOY_REL.body : null, busy:true, armed:""}; rerenderRun();
-  const r = await api("/api/deploy/releases?run=" + encodeURIComponent(CURRENT));
-  DEPLOY_REL = {run: CURRENT, body: r.body, busy:false, armed:""}; rerenderRun(); }
-async function deployOpen(){ toast("Opening…");
-  const r = await write("/api/deploy/open", {run: CURRENT});
-  toast(r.ok && r.body.ok ? `Opened ${r.body.service} at ${r.body.url}` : (r.body.error || "Could not open it")); }
-async function deployRollback(to){
-  if(DEPLOY_REL.armed!==to){ DEPLOY_REL.armed = to; rerenderRun(); return; }
-  const r = await write("/api/deploy/rollback", {run: CURRENT, to});
-  toast(r.ok && r.body.ok ? `${r.body.service}: all traffic now on ${r.body.to}` : (r.body.error || "Not rolled back"));
-  deployReleases(); }
-async function deployAccess(pub){
-  const want = pub ? "public" : "private";
-  if(DEPLOY_REL.armed!==want){ DEPLOY_REL.armed = want; rerenderRun(); return; }
-  const r = await write("/api/deploy/access", {run: CURRENT, public: pub});
-  toast(r.ok && r.body.ok ? `${r.body.service} is now ${r.body.public ? "public: " + r.body.url : "private"}` : (r.body.error || "Not changed"));
-  deployReleases(); }
-/* Tearing a service down is permanent, so it is its own dialog: what goes and what stays, the service's name typed to
-   confirm (the button stays off until it matches), the database offered only when the app has one, and any refusal
-   shown in the dialog rather than in a toast that is gone in three seconds. */
-function openTeardown(){
-  const d = VIEW?.deploy; if(!d?.service) return;
-  const db = d.database === "postgres", inst = d.service + "-db";
-  $("#tdTitle").textContent = `Tear down ${d.service}?`;
-  $("#tdText").textContent = `This deletes the Cloud Run service ${d.service} in ${d.project} / ${d.region}${db ? " and its migration job" : ""}. Its address stops answering at once. It cannot be undone; a new deploy creates it again.`;
-  $("#tdBody").innerHTML = `
-    <p class="dim" style="margin-top:0">Kept: the images, the secrets and the service account${db ? ", and the database unless you choose below" : ""}.</p>
-    <label for="tdService" style="display:block;font-weight:600;margin:12px 0 6px">Type <span class="mono">${esc(d.service)}</span> to confirm</label>
-    <input id="tdService" type="text" autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)">
-    ${db ? `<label style="display:flex;gap:8px;align-items:center;margin-top:16px"><input type="checkbox" id="tdDb"> Also delete the database instance and every database in it</label>
-      <div id="tdDbWrap" hidden><label for="tdDbName" style="display:block;font-weight:600;margin:10px 0 6px">Type <span class="mono">${esc(inst)}</span> to delete the database too</label>
-      <input id="tdDbName" type="text" autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)"></div>` : ""}`;
-  const ready = () => { const dbOn = $("#tdDb")?.checked; if($("#tdDbWrap")) $("#tdDbWrap").hidden = !dbOn;
-    $("#tdGo").disabled = $("#tdService").value.trim() !== d.service || (dbOn && ($("#tdDbName")?.value.trim() !== inst)); };
-  $("#tdBody").querySelectorAll("input").forEach(el => el.addEventListener("input", ready));
-  $("#tdErr").textContent = ""; $("#tdGo").textContent = "Tear down"; ready();
-  $("#teardownDlg").showModal(); $("#tdService").focus();
-}
-$("#teardownForm").addEventListener("submit", async e => {
-  if(e.submitter?.value!=="go") return;
-  e.preventDefault(); $("#tdGo").disabled = true; $("#tdGo").textContent = "Tearing down…"; $("#tdErr").textContent = "";
-  const r = await write("/api/deploy/teardown", {run: CURRENT, confirm: $("#tdService").value.trim(), deleteDatabase: !!$("#tdDb")?.checked, confirmDatabase: $("#tdDbName")?.value.trim() || ""});
-  $("#tdGo").textContent = "Tear down";
-  if(!(r.ok && r.body.ok)){
-    // Part of it may have happened before the refusal (the service deleted, then something else refused): say so.
-    $("#tdErr").textContent = (r.body.done?.length ? r.body.done.join("; ") + ". Then: " : "") + (r.body.error || "Not torn down.");
-    $("#tdGo").disabled = false; if(r.body.gone) loadRun(); return; }
-  $("#teardownDlg").close();
-  toast((r.body.done.join("; ") || "Nothing was left to delete") + (r.body.kept?.length ? `. Kept: ${r.body.kept.join(", ")}` : ""));
-  DEPLOY_REL = {run:"", body:null, busy:false, armed:""}; loadRun();
-});
-// A deploy in a line, for the run list: what it put live, or how it ended.
-function deployShort(r){
-  const st = runState(r)[0], v = String(r.verdict||"");
-  if(st==="running") return "deploying";
-  // What that deploy did, not what is live now (a later teardown or deploy changes that; the services list says it).
-  return {DEPLOYED: `deployed r${r.release||"?"}`, ROLLED_BACK: "rolled back", DEPLOYED_UNHEALTHY: `deployed r${r.release||"?"}, unhealthy`, NOT_DEPLOYED: "not deployed"}[v] || (st==="stopped" ? "stopped" : "deploy");
-}
-/* The Deploy area's home (docs/DEPLOY.md): every service the factory has deployed, what is live on each and where,
-   the deploy running now, and each service's history; Open goes through the local proxy. */
-let SERVICES = {at: 0, body: null};
-async function renderDeployHome(error){
-  if(Date.now() - SERVICES.at > 3500){ SERVICES.at = Date.now(); const r = await api("/api/deploy/services").catch(()=>null); SERVICES.body = r?.ok ? r.body : {error:"Service status is unavailable. Retrying automatically."}; }
-  if(AREA!=="deploy" || CURRENT || SETTINGS_TAB || onLearningsPage()) return;
-  const services = SERVICES.body?.services || [];
-  const state = s => s.running ? `<a href="#/deploy/run/${encodeURIComponent(s.running.id)}"><span class="badge running">Deploying</span></a>`
-    : s.tornDown ? `<span class="badge stopped">Torn down</span>`
-    : s.live ? (([cls,label]) => `<span class="badge ${cls}">${label}</span>`)(runState({status:"COMPLETED", verdict:s.live.verdict}))
-    : `<span class="badge incomplete">Never went live</span>`;
-  const rows = services.map(s => `<tr>
-      <td><b class="mono">${esc(s.service)}</b><div class="dim" style="font-size:13px">${esc(s.repoName||"")}</div></td>
-      <td class="dim">${esc(s.project)} / ${esc(s.region)}</td>
-      <td>${state(s)}${s.live && !s.tornDown ? `<div class="dim" style="font-size:13px;margin-top:4px">release r${esc(String(s.live.release||"?"))}${s.live.revision ? `, <span class="mono">${esc(s.live.revision)}</span>` : ""}${s.note ? `<br>${esc(s.note)}` : ""}</div>` : ""}</td>
-      <td><a href="#/deploy/run/${encodeURIComponent(s.latest.id)}">${esc(deployShort(s.latest))}</a><div class="dim" style="font-size:13px">${ago(s.latest.endTime||s.latest.startTime)}, ${s.deploys} deploy${s.deploys===1?"":"s"}</div></td>
-      <td>${s.live && !s.tornDown ? `<button class="btn sm" type="button" onclick="openService('${esc(s.live.id)}')">Open</button> <a class="btn sm" href="#/deploy/run/${encodeURIComponent(s.live.id)}">Manage</a>` : ""}</td></tr>`).join("");
-  paintDesk(error || SERVICES.body?.error, services.length ? `<h3>Services</h3><div style="overflow-x:auto"><table class="svc"><thead><tr><th>Service</th><th>Where</th><th>Live</th><th>Last deploy</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : "");
-}
-async function openService(run){ toast("Opening…");
-  const r = await write("/api/deploy/open", {run});
-  toast(r.ok && r.body.ok ? `Opened ${r.body.service} at ${r.body.url}` : (r.body.error || "Could not open it")); }
-// A deploy run's own tab: each step it took, in order, then its report.
-function deployHtml(v){
-  const d = v.deploy || {}, steps = d.steps || [];
-  return `<div class="two"><div>
-    <h3>What the deploy did</h3>
-    ${steps.length ? `<ol class="dsteps deploylog">${steps.map(s=>`<li><span class="dim mono">${s.ts ? new Date(s.ts*1000).toLocaleTimeString() : ""}</span> <b>${esc(s.step)}</b> ${esc(s.text)}</li>`).join("")}</ol>` : `<div class="empty">Nothing yet: the deploy is preparing.</div>`}
-    ${d.image ? `<h3>Image</h3><div class="mono" style="font-size:13px;overflow-wrap:anywhere">${esc(d.image)}</div>` : ""}
-  </div><div>
-    ${d.report ? `<h3>Report</h3><div class="md">${md(d.report)}</div>` : `<h3>Report</h3><div class="empty">Written when the deploy settles.</div>`}
-  </div></div>`;
-}
-function deployFix(){ const d = VIEW?.deploy; if(!d?.fixRequest || !VIEW.result) return;
-  CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo, description: d.fixRequest}); }
 // From a QA report to a build run that fixes what it found: the request is the report's defects, each with its
 // cause and the tests that prove the fix; the person reads it, changes what they want, and starts it.
 async function fixFindings(){
@@ -2711,28 +3011,30 @@ async function fixFindings(){
   const r = await api("/api/qa/fix-request?run=" + encodeURIComponent(CURRENT));
   if(!r.ok || !r.body.description){ toast("This QA run has no finding to fix."); return; }
   CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: (VIEW.result && VIEW.result.branch) || "", fix: r.body};
-  openLaunch("swarm", {repoPath: (VIEW.result && VIEW.result.repo) || VIEW.run.repo || "", description: r.body.description});
+  openLaunch(BUILD_WORKFLOW, {repoPath: (VIEW.result && VIEW.result.repo) || VIEW.run.repo || "", description: r.body.description});
 }
 // product → build → QA → fix → ...: the runs this one came from and every run started from it, each a link to its page
 // in its own area, and what each is still waiting on (a hand-over nobody has built, a build nobody has tested).
-const CHAIN_HREF = {chore:"#/chore/run/", product:"#/product/run/", qa:"#/qa/run/", swarm:"#/run/", deploy:"#/deploy/run/"};
+const CHAIN_HREF = {chore:"#/chore/run/", product:"#/product/run/", qa:"#/qa/run/", swarm:"#/run/", swarm_coder:"#/run/", [BUILD_WORKFLOW]:"#/run/"};
 function chainPanel(c){
   if(!c) return "";
-  // The runs of this work in the order they started, not as a tree: product, build, QA, deploy and fix runs can come in
+  // The runs of this work in the order they started, not as a tree: product, build, QA and fix runs can come in
   // any order, so each row says which run it was started from instead of being indented under it.
   const rows = [];
   const walk = (n, from) => { rows.push({...n, from}); (n.children||[]).forEach(k => walk(k, n)); };
   if(Array.isArray(c)){const byId=new Map(c.map(row=>[row.id,row])); rows.push(...c.map(row=>({...row,from:byId.get(row.parent)})));} else walk(c, null);
-  rows.sort((a,b)=>toMs(a.startTime)-toMs(b.startTime));
+  const visible = rows.filter(n=>consoleWorkflow(n.workflow));
+  if(!visible.length) return "";
+  visible.sort((a,b)=>toMs(a.startTime)-toMs(b.startTime));
   const row = n => { const [cls,label] = ui.state ? ui.state(n) : runState(n);
     const waiting = n.notBuilt ? "Not built yet" : n.notTested ? "Not tested yet" : "";
-    const from = n.from ? `from ${n.from.step} · ${n.from.title || ""}`.replace(/ · $/, "") : "";
+    const from = n.from && consoleWorkflow(n.from.workflow) ? `from ${n.from.step} · ${n.from.title || ""}`.replace(/ · $/, "") : "";
     return `<li><a class="cnode${n.current?" here":""}"${n.id ? ` href="${(CHAIN_HREF[n.workflow]||"#/run/") + encodeURIComponent(n.id)}"` : ""}${n.current?' aria-current="page"':""}>
       <span class="dot ${cls}" title="${label}"></span><span class="stage">${esc(n.step)}</span>
       <span class="t" title="${esc(n.title)}">${esc(n.title)}${from ? `<span class="from">${esc(from)}</span>` : ""}</span>
       <span class="cst">${label}</span><span class="s">${money(n.spendUsd)}</span><span class="when">${cls==="running" ? "now" : ago(n.startTime)}</span></a>
       ${waiting ? `<div class="wait">${waiting}${n.current && !readOnlyRun() ? (n.notBuilt ? ": Build this, below" : ": Run QA, below") : ""}</div>` : ""}</li>`; };
-  return `<section class="chain" aria-label="The runs of this work, in the order they ran"><h3>The runs of this work, in order</h3><ol>${rows.map(row).join("")}</ol></section>`;
+  return `<section class="chain" aria-label="The runs of this work, in the order they ran"><h3>The runs of this work, in order</h3><ol>${visible.map(row).join("")}</ol></section>`;
 }
 // Open one of the run's files (or a folder) on this machine, in the app the system picks for it (POST /api/open): the
 // run's own file when a tree here holds its version, else a read-only copy.
@@ -2743,8 +3045,8 @@ async function openOnMachine(path){
         : (r.body.error || "Could not open it")); }
 function buildNextStep(){ const s = VIEW?.nextStep; if(!s || !VIEW.result) return;
   CONTINUE_FROM = {run: CURRENT, title: VIEW.run.title, branch: VIEW.result.branch, step: s};
-  openLaunch("swarm", {repoPath: VIEW.result.continueIn || VIEW.result.repo, description: s.request}); }
-const QA_STATUS = {confirmed:"Confirmed", intermittent:"Intermittent", disputed:"Disputed"};
+  openLaunch(BUILD_WORKFLOW, {repoPath: VIEW.result.continueIn || VIEW.result.repo, description: s.request}); }
+const QA_STATUS = {confirmed:"Confirmed", intermittent:"Intermittent", partial:"Partial evidence", disputed:"Disputed"};
 function qaReportHtml(v){
   const qa = v.qa || {}, plan = qa.plan || {}, rep = qa.report || {};
   if(!qa.planned) return `<div class="empty">The QA lead is reading the code and mapping where it can break. The report appears after the first round.</div>`;
@@ -2761,7 +3063,7 @@ function qaReportHtml(v){
   const suites = `<div class="qasuites">${QA_SUITES.map(([id,name])=> ran.includes(id) && !why[id] ? `<div><b>${name}</b>${tally(per[id])}</div>` : `<div class="off"><b>${name}</b>not run: ${esc(why[id] || "not planned")}</div>`).join("")}
     ${notRun.filter(n=>!QA_SUITES.some(s=>s[0]===n.suite)).map(n=>`<div class="off"><b>${esc(capital(n.suite))}</b>${esc(n.why)}</div>`).join("")}</div>`;
   const head = `<div class="qasum"><span class="badge ${cls}">${label}</span>
-    <span>${rep.verdict ? `${(rep.defects||[]).length ? (rep.defects.length+" defect"+(rep.defects.length===1?"":"s")+": ") : ""}${counts.confirmed||0} confirmed, ${counts.intermittent||0} intermittent, ${counts.disputed||0} disputed failing test${((counts.confirmed||0)+(counts.intermittent||0)+(counts.disputed||0))===1?"":"s"}; ${counts.passed||0} passed` : "The first round is still running."}</span>
+    <span>${rep.verdict ? `${(rep.defects||[]).length ? (rep.defects.length+" defect"+(rep.defects.length===1?"":"s")+": ") : ""}${counts.confirmed||0} confirmed, ${counts.intermittent||0} intermittent, ${counts.partial||0} partial, ${counts.disputed||0} disputed failing test${((counts.confirmed||0)+(counts.intermittent||0)+(counts.partial||0)+(counts.disputed||0))===1?"":"s"}; ${counts.passed||0} passed` : "The first round is still running."}</span>
     ${rep.round ? `<span class="faint">after round ${esc(rep.round)}${rep.stopped ? ", stopped: "+esc(rep.stopped) : ""}</span>` : ""}
     ${rep.target || plan.target ? `<span class="faint">against ${esc(rep.target || plan.target)}</span>` : ""}</div>
     ${rep.assessment ? `<p>${esc(qaPlain(rep.assessment))}</p>` : plan.summary ? `<p class="dim">${esc(qaPlain(plan.summary))}</p>` : ""}`;
@@ -2787,7 +3089,8 @@ function qaReportHtml(v){
     <ol class="defects">${defects.map(d=>`<li><b>${esc(qaPlain(d.title))}</b> <span class="badge ${d.severity==="high"?"failed":d.severity==="medium"?"needs":""}">${esc(d.severity)}</span>
       ${d.cause ? `<code>${esc(d.cause)}</code>` : ""}<div class="faint">${(d.tests||[]).length} failing test${(d.tests||[]).length===1?"":"s"}: ${(d.tests||[]).map(t=>`<a href="javascript:void(0)" onclick="document.getElementById(${esc(JSON.stringify("f-"+t))})?.scrollIntoView({behavior:'smooth'})" class="mono">${esc(t)}</a>`).join(", ")}</div></li>`).join("")}</ol>` : "";
   const keptShots = (rep.keptEvidence||[]).map(path=>`<li><a href="#" onclick="event.preventDefault();qaEvidence(this, ${esc(JSON.stringify(path))})">${esc(path.split('/').at(-2))}</a></li>`).join('');
-  return head + suites + (keptShots ? `<h3>Previously saved tests · failure screenshots</h3><ul>${keptShots}</ul>` : '') + (defects.length ? defectList : exports) + (findings.length ? `<h3>Failing tests <span class="faint" style="font-weight:400">${findings.length}</span></h3>${cards}` : rep.verdict ? `<p class="dim">No finding stands.</p>` : "")
+  const coverage = rep.required?.length ? `<details><summary>Required checks (${rep.required.length}) · ${(rep.gaps||[]).length} unresolved</summary><ul>${rep.required.map(id=>`<li><code>${esc(id)}</code> · ${esc(rep.decisions?.[id]?.status||"missing")}</li>`).join("")}</ul></details>` : "";
+  return head + suites + coverage + (keptShots ? `<h3>Previously saved tests · failure screenshots</h3><ul>${keptShots}</ul>` : '') + (defects.length ? defectList : exports) + (findings.length ? `<h3>Failing tests <span class="faint" style="font-weight:400">${findings.length}</span></h3>${cards}` : rep.verdict ? `<p class="dim">No finding stands.</p>` : "")
     + perf + list("Signals on tests that passed", rep.signals) + list("Notes", rep.notes || plan.notes);
 }
 function qaRisksHtml(v){
@@ -2911,23 +3214,31 @@ async function reviewDecide(action){
 function reviewPullRequest(url){ openLaunch("pr_review", {link: url}); }
 
 /* ── launch ──────────────────────────────── */
-let LAUNCH_PICK = "swarm", PREFILL = null, launchSkillDefaults = {};
+let LAUNCH_PICK = BUILD_WORKFLOW, PREFILL = null, launchSkillDefaults = {};
+async function loadLaunchers(){
+  if(LAUNCHERS) return;
+  const r = await api("/api/launchers");
+  LAUNCHERS = (r.body.launchers||[]).filter(item=>consoleWorkflow(item.workflow));
+}
 async function openLaunch(workflow, values){
+  if(!consoleWorkflow(workflow)) return;
   await initialWorkers;
-  if(!LAUNCHERS){ const r = await api("/api/launchers"); LAUNCHERS = r.body.launchers||[]; }
+  await loadLaunchers();
   PREFILL = (typeof workflow === "string" && values) ? values : null;
   if(!PREFILL) CONTINUE_FROM = null;
-  if(PREFILL) LAUNCH_PICK = workflow;
+  if(typeof workflow === "string") LAUNCH_PICK = /^swarm/.test(workflow) ? BUILD_WORKFLOW : workflow;
+  if(!LAUNCHERS.some(item=>item.workflow===LAUNCH_PICK)){ toast("This workflow is unavailable."); return; }
   try{const prefs=await skillSettings(LAUNCH_PICK); launchSkillDefaults={...prefs.inherited,...prefs.defaults};}
   catch(error){toast(error.message);return;}
   renderLaunch(); $("#launchDlg").showModal(); const first=$("#f_repoPath"); if(first){ first.focus(); if(first.value) $("#f_description, #f_request")?.focus(); }
 }
-const startArea = () => AREA==="qa" ? (location.hash = "#/qa/new") : (LAUNCH_PICK = AREA==="chore" ? "chore" : AREA==="product" ? "product" : AREA==="deploy" ? "deploy" : AREA==="review" ? "pr_review" : "swarm", openLaunch());
+const startArea = () => AREA==="qa" ? (location.hash = "#/qa/new") : (LAUNCH_PICK = AREA==="chore" ? "chore" : AREA==="product" ? "product" : AREA==="review" ? "pr_review" : BUILD_WORKFLOW, openLaunch());
 $("#newRun").onclick = startArea;
 function fieldHtml(f){
   let saved=null; try{ if(f.name==="repoPath") saved=localStorage.getItem("swarmRepo"); }catch(e){}
   const pre = PREFILL && f.name in PREFILL && PREFILL[f.name]!=null && PREFILL[f.name]!=="" ? PREFILL[f.name] : undefined;
-  let val = pre ?? saved ?? f.default; const id="f_"+f.name;
+  // QA's tests show whether a fix is in, and many run in the browser.
+  let val = pre ?? saved ?? (f.name==="browserTests" && CONTINUE_FROM?.fix ? true : f.default); const id="f_"+f.name;
   const help = f.help ? `<div class="help">${esc(capital(f.help))}</div>` : "";
   if(f.kind==="bool") return `<div class="field check"><input type="checkbox" id="${id}" name="${f.name}" ${val?"checked":""}><div><label for="${id}">${esc(f.label)}</label>${help}</div></div>`;
   const ph = CONTINUE_FROM && (f.name==="description"||f.name==="request") ? "What to add on top of what was delivered. For example: write user docs for the wire protocol, add EXPLAIN support, and cover both with tests." : {reviewGuidance:"Optional. For example: check that a retry cannot charge twice; look hard at the migration; the error handling in the client.", link:"https://github.com/owner/name/pull/12", description:"What should exist when the run is done: the language and libraries, the scope, and how to tell it works. For example: a Redis-compatible cache server in Go, standard library only, RESP2 protocol, with integration tests over TCP.", request:"Describe the change: what to build or fix, and how to tell it is done."}[f.name]||"";
@@ -2941,7 +3252,7 @@ function fieldHtml(f){
   return `<div class="field"><label for="${id}">${esc(f.label)}</label><input type="${num?"number":"text"}" ${f.kind==="float"?'step="any"':""} id="${id}" name="${f.name}" value="${esc(val??"")}" ${f.name==="repoPath"?'class="mono" spellcheck="false" placeholder="/path/to/your/repo"':""} ${f.required?"required":""}>${help}</div>`;
 }
 const SKILL_ROLES = ["design","plan","code","review","judge","scribe"];
-const SKILL_SCOPES = {"*":"All run types",swarm:"Build",qa:"QA",product:"Product",deploy:"Deploy",pr_review:"Pull request review",chore:"Chores"};
+const SKILL_SCOPES = {"*":"All run types",[BUILD_WORKFLOW]:"Build",qa:"QA",product:"Product",pr_review:"Pull request review",chore:"Chores"};
 async function skillSettings(scope){
   const r = await api("/api/me/skills?workflow="+encodeURIComponent(scope));
   if(!r.ok) throw Error(r.body.error || "Could not load your skill defaults.");
@@ -3051,7 +3362,7 @@ customElements.define("skill-editor",SkillEditor);
 // dark side by side, from GET /api/theme-preview; a click opens the full screenshot.
 function themePreview(){
   const form = $("#launchForm"), box = $("#themePreview"); if(!form || !box) return;
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   const field = spec.fields.find(f=>f.name==="theme"); if(!field) return;
   const chosen = form.elements.theme?.value || "", tpl = form.elements.template?.value || "";
   const id = chosen || (field.themeDefaults||{})[tpl] || (field.themeDefaults||{})[""] || "";
@@ -3121,29 +3432,29 @@ function renderChoreLaunch(spec){
   setupLaunchSkills(form);
 }
 function renderLaunch(){
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   if(spec.workflow==="chore"){ renderChoreLaunch(spec); return; }
   // A template is chosen only when a project starts: a run that continues another keeps the one it was built on.
   const fields = spec.fields.filter(f=>!((f.name==="template" || f.name==="theme") && CONTINUE_FROM));
-  const gitNames = spec.workflow === 'swarm' ? ['publish','base','ready','requireCi','requiredCi','requiredChecks','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
+  const gitNames = spec.workflow === BUILD_WORKFLOW ? ['publish','base','ready','requireCi','requiredCi','ciRounds','mergeBranch','mergeStrategy','commentOnIssue','publishHarnessFiles'] : [];
   const git = gitNames.map(name=>fields.find(f=>f.name===name)).filter(Boolean);
   const main = fields.filter(f=>!f.advanced), adv = fields.filter(f=>f.advanced && !git.includes(f));
   const review = spec.workflow==="pr_review";
-  const order = review ? ["link","reviewMode","reviewGuidance"] : spec.workflow === 'swarm' ? ["repoPath","link","authentication","specs","design","description","template","theme"] : ["repoPath","description","request","template","theme"];
+  const order = review ? ["link","reviewMode","reviewGuidance"] : spec.workflow === BUILD_WORKFLOW ? ["repoPath","link","authentication","specs","description","template","theme"] : ["repoPath","description","request","template","theme"];
   main.sort((a,b)=>(order.indexOf(a.name)+1||99)-(order.indexOf(b.name)+1||99));
   const text = main.filter(f=>order.includes(f.name));
-  const specification = spec.workflow === 'swarm' ? text.filter(f=>['specs','design'].includes(f.name)) : [];
+  const specification = spec.workflow === BUILD_WORKFLOW ? text.filter(f=>f.name==='specs') : [];
   const rest = main.filter(f=>!text.includes(f)), nums = rest.filter(f=>f.kind!=="bool"), bools = rest.filter(f=>f.kind==="bool");
   const section = (label, group) => group.length ? `<details class="adv"><summary>${label}</summary><div class="pair">${group.filter(f=>f.kind!=="bool").map(fieldHtml).join("")}</div>${group.filter(f=>f.kind==="bool").map(fieldHtml).join("")}</details>` : '';
   $("#launchForm").innerHTML = `
-    ${review ? `<header><h2>${PREFILL ? "Review again" : "Review a pull request"}</h2><p>${esc(spec.blurb)}</p></header>` : `<header><h2>${CONTINUE_FROM && CONTINUE_FROM.fix ? "Fix what QA found" : CONTINUE_FROM && CONTINUE_FROM.step ? `Build step ${CONTINUE_FROM.step.step} of the roadmap` : CONTINUE_FROM && CONTINUE_FROM.build ? "Build what the product team decided" : CONTINUE_FROM && CONTINUE_FROM.product ? "Take the product further" : CONTINUE_FROM ? "Continue this work" : PREFILL ? "Run again" : "Start a run"}</h2><p>${CONTINUE_FROM && CONTINUE_FROM.step ? `A build run builds the next step of the product team's roadmap, “${esc(CONTINUE_FROM.step.title)}”, on top of what this run built, to the same bar and mocks. The request below is that step; change it if you want something else built.` : CONTINUE_FROM && CONTINUE_FROM.build ? "A build run builds what the product team handed over in product/: the first step of its roadmap, to its bar and its mocks. Leave the request empty to take the roadmap as it is, or write what to build instead." : CONTINUE_FROM && CONTINUE_FROM.product ? "Another product run starts from this one's product/ folder and decides for itself what most needs improving. Leave the request empty, or name what to focus on." : CONTINUE_FROM && CONTINUE_FROM.fix ? `A build run fixes the ${CONTINUE_FROM.fix.defects} defect${CONTINUE_FROM.fix.defects===1?"":"s"} this QA run reported. The request below is the report: each defect, its cause, and the tests that prove the fix. Change it if you want fewer fixed.` : CONTINUE_FROM ? "A follow-up run starts from everything the last one delivered and builds on it: more features, documentation, fixes." : PREFILL ? "The request and settings of the run you were looking at. Change what you need and start a new run." : "Point the swarm at a repository and say what to build."}</p></header>`}
+    ${review ? `<header><h2>${PREFILL ? "Review again" : "Review a pull request"}</h2><p>${esc(spec.blurb)}</p></header>` : `<header><h2>${CONTINUE_FROM?.reviewFix ? "Fix what the product review found" : CONTINUE_FROM && CONTINUE_FROM.fix ? "Fix what QA found" : CONTINUE_FROM && CONTINUE_FROM.step ? `Build step ${CONTINUE_FROM.step.step} of the roadmap` : CONTINUE_FROM && CONTINUE_FROM.build ? "Build what the product team decided" : CONTINUE_FROM && CONTINUE_FROM.product ? "Take the product further" : CONTINUE_FROM ? "Continue this work" : PREFILL ? "Run again" : spec.workflow==="product" ? "New product" : "Start a run"}</h2><p>${CONTINUE_FROM?.reviewFix ? "Fix the findings from the product review. Leave the request blank to use the review findings." : CONTINUE_FROM && CONTINUE_FROM.step ? `A build run builds the next step of the product team's roadmap, “${esc(CONTINUE_FROM.step.title)}”, on top of what this run built, to the same bar and mocks. The request below is that step; change it if you want something else built.` : CONTINUE_FROM && CONTINUE_FROM.build ? "A build run builds what the product team handed over in product/: the first step of its roadmap, to its bar and its mocks. Leave the request empty to take the roadmap as it is, or write what to build instead." : CONTINUE_FROM && CONTINUE_FROM.product ? "Another product run starts from this one's product/ folder and decides for itself what most needs improving. Leave the request empty, or name what to focus on." : CONTINUE_FROM && CONTINUE_FROM.fix ? `A build run fixes the ${CONTINUE_FROM.fix.defects} defect${CONTINUE_FROM.fix.defects===1?"":"s"} this QA run reported. The request below is the report: each defect, its cause, and the tests that prove the fix. Change it if you want fewer fixed.` : CONTINUE_FROM ? "A follow-up run starts from everything the last one delivered and builds on it: more features, documentation, fixes." : PREFILL ? "The request and settings of the run you were looking at. Change what you need and start a new run." : spec.workflow==="product" ? esc(spec.blurb) : "Point the swarm at a repository and say what to build."}</p></header>`}
     <div class="body">
       ${CONTINUE_FROM && CONTINUE_FROM.fix ? `<div class="launch-note">Works on the code <b>${esc(CONTINUE_FROM.title)}</b> tested, with QA's tests, from branch <code>${esc(CONTINUE_FROM.branch)}</code>. The fixes land on a branch of their own; run QA on it afterwards to see them confirmed.</div>` : CONTINUE_FROM ? `<div class="launch-note">${CONTINUE_FROM.build ? "Builds what" : CONTINUE_FROM.product ? "Takes further what" : "Builds on"} <b>${esc(CONTINUE_FROM.title)}</b>${CONTINUE_FROM.build || CONTINUE_FROM.product ? " decided" : ""}, starting from branch <code>${esc(CONTINUE_FROM.branch)}</code>. The new work lands on a branch of its own.</div>` : ""}
       ${text.map(f=>f===specification[0] ? `<fieldset class="launch-spec"><legend>Specification</legend><div class="pair">${specification.map(fieldHtml).join('')}</div></fieldset>` : specification.includes(f) ? '' : fieldHtml(f)).join("")}
       ${workerFieldHtml(CONTINUE_FROM ? runWorker(CONTINUE_FROM.run) : "")}
       <div class="pair">${nums.map(fieldHtml).join("")}</div>
       ${bools.map(fieldHtml).join("")}
-      ${CONTINUE_FROM && (CONTINUE_FROM.build || CONTINUE_FROM.step) ? `<fieldset style="border:0;padding:0;margin:8px 0"><legend style="font-weight:600;padding:0">The roadmap</legend>
+      ${CONTINUE_FROM && !CONTINUE_FROM.reviewFix && (CONTINUE_FROM.build || CONTINUE_FROM.step) ? `<fieldset style="border:0;padding:0;margin:8px 0"><legend style="font-weight:600;padding:0">The roadmap</legend>
         <label class="chk" style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><input type="radio" name="roadmapMode" value="step" checked><span><b>This step only</b> (step ${CONTINUE_FROM.step ? CONTINUE_FROM.step.step : 1}).</span></label>
         <label class="chk" style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><input type="radio" name="roadmapMode" value="chain"><span><b>Every remaining step, one build after another</b>: each step starts on the branch of the one before it as soon as that one is delivered, with these settings. The chain stops at a step that is not delivered.</span></label>
         <label class="chk" style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><input type="radio" name="roadmapMode" value="whole"><span><b>Every remaining step in one build</b>: one run builds them all, in their order, to every step's journeys.</span></label></fieldset>` : ""}
@@ -3184,7 +3495,7 @@ function roadmapMode(){ return $("#launchForm").querySelector('input[name="roadm
 $("#launchForm").addEventListener("submit", async e => {
   if(e.submitter?.value!=="go") return;
   e.preventDefault();
-  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK) || LAUNCHERS[0];
+  const spec = LAUNCHERS.find(l=>l.workflow===LAUNCH_PICK);
   const values = {};
   for(const f of spec.fields){ const el = $("#launchForm").elements[f.name]; if(!el || el.disabled) continue;
     if((f.name==="template" || f.name==="theme") && $("#launchForm").dataset.existing==="1") continue;  // existing code
@@ -3220,7 +3531,6 @@ $("#launchForm").addEventListener("submit", async e => {
   $("#launchDlg").close(); toast(spec.workflow==="chore" ? "Chore started." : spec.workflow==="pr_review" ? "Review started. Its draft shows here; nothing is posted on GitHub until you decide." : CONTINUE_FROM && CONTINUE_FROM.fix ? "Fix run started from the QA report." : CONTINUE_FROM ? "Follow-up run started on the last run's work." : "Run started. Planning comes first; the board fills in after it."); FILTER="active";
   if(CONTINUE_FROM && (CONTINUE_FROM.fix || CONTINUE_FROM.build)) setArea("build");  // a build run: show it where builds are
   if(spec.workflow==="chore") setArea("chore");
-  if(spec.workflow==="deploy") setArea("deploy");  // a deploy: show it where deploys are
   if(spec.workflow==="pr_review") setArea("review");  // a review: show it where reviews are
   CONTINUE_FROM=null;
   await loadRuns(); go(r.body.run);
@@ -3231,6 +3541,7 @@ let SETTINGS_TAB = null, SETTINGS = null, DRAFT = null, DIRTY = false, SAVE_ERR 
 // What each model-policy role's agents do (workers/common/model_policy.py ROLES): the model profiles and the launch form's
 // skills by role both describe the roles from here.
 const ROLE_HELP = {design:"The lead architect: plans a build, reviews each round; and its designers",
+  coding_loop:"Workstream coding attempts. A new failed assertion advances the next attempt by one tier.",
   plan:"The leads of QA and product runs, and retrospectives", code:"The implementers who build each item",
   review:"Each item's reviewer, and a pull request's reviewer", judge:"The verifiers who try to break a green build, and the supervisor",
   scribe:"Summaries and reports"};
@@ -3377,7 +3688,6 @@ function supervisorHtml(){
         <div class="sup-group"><h4>How it thinks</h4>
           <div class="sup-model">
             <div class="field"><label for="sup_model">Model</label><input type="text" id="sup_model" list="knownModels" spellcheck="false" value="${esc(c.model)}"><div class="help">Used from the next check on. Its backend (Claude, Codex, Antigravity) follows from the name.</div></div>
-            <div class="field"><label for="sup_budget">Spend per check ($)</label><input type="number" id="sup_budget" min="0.05" step="any" value="${esc(c.maxBudgetUsd)}"></div>
           </div>
           <div class="field"><label for="sup_persona">Supervisor instructions · all runs</label><textarea class="instructions" id="sup_persona" placeholder="What should the supervisor watch for?">${esc(c.persona)}</textarea></div>
         </div>
@@ -3485,7 +3795,7 @@ function supSlackRow(name, hint){ return `<div class="sup-hook"><input type="tex
 async function supSave(personal=false){
   const v = id => $("#"+id)?.value ?? "";
   const body = personal ? {digestEveryMinutes: v("sup_digest"), instructions: v("sup_instructions"),
-    imessage: v("sup_imessage"), slack: [...document.querySelectorAll(".sup-hook")].map(r=>({name: r.querySelector('[data-k=name]').value.trim(), url: r.querySelector('[data-k=url]').value.trim()})).filter(h=>h.name||h.url)} : {enabled: $("#sup_enabled").checked, everyMinutes: v("sup_every"), model: v("sup_model").trim(), maxBudgetUsd: v("sup_budget"), persona: v("sup_persona")};
+    imessage: v("sup_imessage"), slack: [...document.querySelectorAll(".sup-hook")].map(r=>({name: r.querySelector('[data-k=name]').value.trim(), url: r.querySelector('[data-k=url]').value.trim()})).filter(h=>h.name||h.url)} : {enabled: $("#sup_enabled").checked, everyMinutes: v("sup_every"), model: v("sup_model").trim(), persona: v("sup_persona")};
   if(!personal && $("#sup_worker")) body.worker = v("sup_worker");
   const r = await write(personal ? "/api/me/notifications" : "/api/supervisor", body);
   if(!r.ok){ toast(r.body.error || "Not saved."); return; }
@@ -3502,6 +3812,122 @@ function whatsappHtml(){
   return `<section class="prof host-info"><header><h3>WhatsApp</h3></header>
     <div style="display:flex;gap:10px;align-items:baseline;padding:4px 0"><span class="chip ${w.on?"human":""}">${w.on?"on":"off"}</span>
     <span class="faint" style="font-size:12.5px">${esc(w.on ? `${w.sender} · ${poll} · ${w.inFlight||0} being handled${w.detail && w.detail!=="on" ? " · "+w.detail : ""}` : w.detail||"")}</span></div></section>`;
+}
+function onPermissionsPage(){ return !ui.readOnly && ADMIN && location.hash==="#/permissions"; }
+const permissionStates = {grant:"Granted",deny:"Not granted",ask:"Ask each time",pending:"Pending",answered:"Resolved",noted:"Noted"};
+const permissionTypes = {host:"Worker setup",network:"Network",write:"File access",tool:"Tool installation",agent:"Agent tool",decision:"Decision",
+  budget:"Budget",rounds:"Rounds",deploy:"Release",harness:"Worker",sandbox:"Sandbox"};
+function openPermissions(){
+  document.title="Permissions · Conductor Software Factory";
+  $("#page").innerHTML=`<section class="settings" id="permissionDesk">
+    <div class="permission-head"><h1>Permissions</h1><button class="btn" id="refreshPermissions">Refresh</button>
+      <button class="btn primary" id="newPermission">Add rule</button></div>
+    <nav class="seg" aria-label="Permission scope"><button data-scope="factory">Factory</button>
+      <button data-scope="repositories">Repository grants</button><button data-scope="history">Run history</button></nav>
+    <div id="permissionHelp" class="lede"></div>
+    <div class="permission-filters"><input type="search" id="permissionSearch" aria-label="Search permissions" placeholder="Search by target, repository, or run">
+      <select id="permissionKind" aria-label="Permission type"></select><select id="permissionStatus" aria-label="Permission status"></select></div>
+    <div id="permissionCount" role="status" class="faint"></div><ul id="permissionList"></ul>
+    <button id="morePermissions" class="btn" style="display:none">Show more</button>
+    <dialog id="ruleEditor" aria-labelledby="ruleTitle"><form><header><h2 id="ruleTitle"></h2>
+      <p>Applies across all private workflows and repositories. Existing run decisions stay in effect.</p></header>
+      <div class="body"><div class="field"><label for="ruleKind">Permission</label><select id="ruleKind"><option value="network">Network host</option>
+        <option value="tool">Install a missing tool</option><option value="write">Edit protected settings</option></select></div>
+      <div class="field"><label for="ruleTarget">Exact target</label><input type="text" id="ruleTarget" required maxlength="253" autocomplete="off">
+        <div class="help" id="ruleHint"></div></div>
+      <div class="field"><label for="ruleDecision">When requested</label><select id="ruleDecision">
+        <option value="ask">Ask each time</option><option value="grant">Granted</option><option value="deny">Not granted</option>
+        <option value="reset">Restore default</option></select></div>
+      <p id="ruleEffect"></p><div role="alert" id="ruleError"></div></div>
+      <footer><button type="button" class="btn" id="cancelRule">Cancel</button><button class="btn primary" type="submit">Save rule</button></footer>
+    </form></dialog></section>`;
+  const desk=$("#permissionDesk"), list=$("#permissionList"), search=$("#permissionSearch"), status=$("#permissionStatus"),
+        kind=$("#permissionKind"), editor=$("#ruleEditor"), form=editor.querySelector("form"), scopeButtons=desk.querySelectorAll("[data-scope]");
+  let data,scope="factory",limit=60,version=0;
+  const help={
+    factory:"These defaults apply across workflows. Ask each time means once per target per run. Tasks, agent backends and worker environments can restrict access further.",
+    repositories:"Standing approvals apply to one repository. A factory override takes precedence until you restore the default.",
+    history:"Requests and decisions across runs, newest first. Open a run to answer a pending request. Resolved and noted events do not grant access."
+  };
+  function options(select, label, values, names){
+    const old=select.value;
+    select.replaceChildren(new Option(label,""), ...[...new Set(values)].map(v=>new Option(names[v]||v,v)));
+    select.value=values.includes(old)?old:"";
+  }
+  function render(){
+    if(!data) return;
+    const q=search.value.trim().toLowerCase();
+    const rows=data[scope].filter(r=>(!kind.value || r.kind===kind.value) && (!status.value || r.decision===status.value)
+      && [r.target,r.repository,r.run,r.source,r.by,permissionTypes[r.kind]].some(x=>String(x||"").toLowerCase().includes(q)));
+    $("#permissionCount").textContent=rows.length ? `Showing ${Math.min(limit,rows.length)} of ${rows.length}` : "No matching permissions";
+    $("#morePermissions").style.display=rows.length>limit?"":"none";
+    list.hidden=!rows.length;
+    list.innerHTML=rows.slice(0,limit).map((r,i)=>{
+      const meta=[permissionTypes[r.kind]||r.kind,r.source,r.repository,r.by,r.ts && new Date(r.ts*1000).toLocaleString()].filter(Boolean);
+      return `<li><div><b>${esc(r.target)}</b><small>${meta.map(esc).join(" · ")}
+        ${r.run?` · <a href="#/run/${encodeURIComponent(r.run)}/activity">Run ${esc(r.run.slice(0,8))}</a>`:""}</small></div>
+        <span class="chip ${esc(r.decision)}">${esc(permissionStates[r.decision]||r.decision)}</span>
+        ${r.editable?`<button class="btn sm" data-edit="${i}" aria-label="Edit ${esc(r.target)}">Edit</button>`:""}</li>`;
+    }).join("");
+    list.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(rows[+b.dataset.edit]));
+  }
+  function changeScope(s){
+    scope=s; limit=60;
+    scopeButtons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===s)));
+    $("#permissionHelp").textContent=help[s];
+    if(!data) return;
+    options(kind,"All types",data[s].map(r=>r.kind),permissionTypes);
+    options(status,"All statuses",data[s].map(r=>r.decision),permissionStates);
+    render();
+  }
+  async function refresh(){
+    const request=++version;
+    $("#permissionCount").textContent="Loading permissions…";
+    const result=await api("/api/permissions/catalog").catch(()=>null);
+    if(!desk.isConnected || request!==version) return;
+    if(!result?.ok){
+      data=null; list.replaceChildren(); $("#morePermissions").style.display="none";
+      $("#permissionCount").textContent=result?.body.error||"Permissions unavailable. Refresh to try again."; return;
+    }
+    data=result.body; changeScope(scope);
+  }
+  function edit(row){
+    const type=$("#ruleKind"), target=$("#ruleTarget"), decision=$("#ruleDecision");
+    $("#ruleTitle").textContent=row?"Edit factory rule":"Add factory rule";
+    type.value=row?.kind||"network"; target.value=row?.target||""; decision.value=row?.decision||"ask";
+    type.disabled=target.readOnly=!!row; decision.querySelector('[value="reset"]').hidden=!row?.override;
+    $("#ruleError").textContent="";
+    type.onchange=()=>{
+      $("#ruleHint").textContent=({network:"One hostname, such as packages.example.com. No wildcards or URLs.",
+        tool:"One command name. A grant allows the worker to install its package.",
+        write:"Choose Edit on a protected file in the Factory list."})[type.value];
+    };
+    type.querySelector('[value="write"]').disabled=!row;
+    decision.onchange=()=>$("#ruleEffect").textContent=({ask:"Ask once per run, even with a standing repository grant.",
+      grant:"Automatically approve this target in every repository.",deny:"Decline requests for this target in every repository.",
+      reset:"Use built-in defaults and existing repository approvals again."})[decision.value];
+    type.onchange(); decision.onchange(); editor.showModal();
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const payload={kind:$("#ruleKind").value,target:$("#ruleTarget").value,decision:$("#ruleDecision").value};
+    const save=form.querySelector('[type="submit"]');
+    save.disabled=true;
+    const r=await write("/api/permissions/rule",payload).catch(()=>null);
+    save.disabled=false;
+    if(!desk.isConnected) return;
+    if(!r?.ok){ $("#ruleError").textContent=r?.body.error||"Could not save. Refresh and try again."; return; }
+    editor.close(); toast(payload.decision==="reset"?"Default restored":"Factory rule saved");
+    if(!$("#ruleTarget").readOnly){ search.value=r.body.rule.target; status.value=kind.value=""; scope="factory"; }
+    refresh();
+  };
+  $("#newPermission").onclick=()=>edit();
+  $("#cancelRule").onclick=()=>editor.close();
+  $("#refreshPermissions").onclick=refresh;
+  $("#morePermissions").onclick=()=>{limit+=60;render();};
+  scopeButtons.forEach(b=>b.onclick=()=>{search.value=status.value=kind.value="";changeScope(b.dataset.scope);});
+  for(const control of [kind,status,search]) control.oninput=()=>{limit=60;render();};
+  changeScope(scope); refresh();
 }
 function onLearningsPage(){ return !ui.readOnly && location.hash==="#/learnings"; }
 function learningRow(row){
@@ -3682,7 +4108,8 @@ async function saveModelsNow(){
 }
 /* templates */
 function templatesHtml(){
-  const list = SETTINGS.builtins || [];
+  const list = (SETTINGS.builtins || []).filter(b=>!b.usedBy.length || b.usedBy.some(consoleWorkflow))
+    .map(b=>({...b, usedBy:b.usedBy.filter(consoleWorkflow)}));
   if(!TPL_SEL || !list.some(b=>b.key===TPL_SEL)) TPL_SEL = list[0]?.key || null;
   const b = list.find(x=>x.key===TPL_SEL);
   return `<div class="tpl">${b ? `<div class="field tpl-picker"><label for="choosePrompt">Built-in prompts</label><select id="choosePrompt" onchange="location.hash='/settings/templates/'+encodeURIComponent(this.value)">${list.map(x=>`<option value="${esc(x.key)}" ${x.key===TPL_SEL?"selected":""}>${esc(x.key.replace(/[-_]/g," "))}</option>`).join("")}</select></div>` : ""}<div class="tpl-list">
@@ -3734,8 +4161,17 @@ matchMedia("(max-width:900px)").addEventListener("change",()=>setRail(false));
 document.addEventListener("keydown",event=>{if(event.key==="Escape" && !document.querySelector("dialog[open]")) setRail(false);});
 function route(){
   if(!READY) return;
+  if($("#budgetDlg").open) $("#budgetDlg").close();
   setRail(false);
   ui.beforeRoute?.();
+  if(location.hash.startsWith("#/deploy")){ location.replace("#/"); return; }
+  $("#permissionsLink").removeAttribute("aria-current");
+  if(location.hash==="#/permissions"){
+    if(!onPermissionsPage()){ location.replace("#/"); return; }
+    $("#learningsLink").removeAttribute("aria-current");
+    $("#permissionsLink").setAttribute("aria-current","page");
+    CURRENT=null; VIEW=null; SETTINGS_TAB=null; QA_NEW=null; lastDesk=""; closeDrawer(); renderRuns(); openPermissions(); return;
+  }
   if(onLearningsPage()){
     $("#learningsLink").setAttribute("aria-current","page");
     CURRENT=null; VIEW=null; SETTINGS_TAB=null; QA_NEW=null; lastDesk=""; closeDrawer(); renderRuns(); openLearnings(); return;
@@ -3760,18 +4196,26 @@ function route(){
     location.replace("#/run/" + location.hash.split("/")[3] + "/activity");
     return;
   }
-  const inQa = location.hash.startsWith("#/qa"), inProduct = location.hash.startsWith("#/product"), inDeploy = location.hash.startsWith("#/deploy"), inReview = location.hash.startsWith("#/review");
-  const wanted = location.hash.startsWith("#/chore") ? "chore" : inQa ? "qa" : inProduct ? "product" : inDeploy ? "deploy" : inReview ? "review" : location.hash.startsWith("#/run/") ? "build" : AREA;
+  const inQa = location.hash.startsWith("#/qa"), inProduct = location.hash.startsWith("#/product"), inReview = location.hash.startsWith("#/review");
+  const wanted = location.hash.startsWith("#/chore") ? "chore" : inQa ? "qa" : inProduct ? "product" : inReview ? "review" : location.hash.startsWith("#/run/") ? "build" : AREA;
   if(!ui.aggregate && wanted !== AREA) setArea(wanted, false);
   ui.navigate?.();
   const qaNew = location.hash.match(/^#\/qa\/new(?:\?from=([^&]+))?$/);
   if(qaNew){ CURRENT=null; VIEW=null; closeDrawer(); SETTINGS_TAB=null; renderRuns(); openQaNew(qaNew[1] ? decodeURIComponent(qaNew[1]) : ""); return; }
   QA_NEW = null;
+  if(!ui.readOnly && location.hash==="#/new?version=2"){
+    CURRENT=null; VIEW=null; CONTINUE_FROM=null; closeDrawer(); setArea("build", false);
+    history.replaceState(null,"","#/"); renderRuns(); renderHome(); openLaunch(BUILD_WORKFLOW); return;
+  }
+  if(!ui.readOnly && ["#/product/new","#/product/new?version=2"].includes(location.hash)){
+    CURRENT=null; VIEW=null; CONTINUE_FROM=null; closeDrawer();
+    history.replaceState(null,"","#/product"); renderRuns(); renderHome(); openLaunch("product"); return;
+  }
   if(location.hash==="#/new"){ history.replaceState(null,"",CURRENT?`#/run/${encodeURIComponent(CURRENT)}`:"#/"); openLaunch(); return; }
-  const m = location.hash.match(/^#(?:\/chore|\/qa|\/product|\/deploy|\/review)?\/run\/([^/]+)(?:\/([a-z]+))?(?:\/(.+))?$/);
+  const m = location.hash.match(/^#(?:\/chore|\/qa|\/product|\/review)?\/run\/([^/]+)(?:\/([a-z]+))?(?:\/(.+))?$/);
   const next = m ? decodeURIComponent(m[1]) : null;
-  if(next!==CURRENT){ CURRENT=next; VIEW=null; closeDrawer(); TAB = inQa ? "report" : inProduct ? "product" : inDeploy ? "deploy" : inReview ? "review" : "activity"; }
-  if(m && m[2] && ["product","report","risks","deploy","review","activity","timeline","board","escalations","constraints","learnings","files","ask"].includes(m[2])) TAB=m[2];
+  if(next!==CURRENT){ CURRENT=next; VIEW=null; closeDrawer(); TAB = inQa ? "report" : inProduct ? "product" : inReview ? "review" : "activity"; }
+  if(m && m[2] && ["product","report","risks","review","activity","timeline","board","graph","escalations","constraints","learnings","files","ask"].includes(m[2])) TAB=m[2];
   if(ui.readOnly && !visibleReadTab(TAB)) TAB="activity";
   renderRuns();
   if(CURRENT){ if(!VIEW) $("#page").innerHTML = `<div class="empty">Loading the run…</div>`; loadRun().then(()=>{ if(m && m[3] && (!ui.readOnly || VIEW?.board?.items.some(item=>item.id===decodeURIComponent(m[3])))) openItem(decodeURIComponent(m[3])); }); }
@@ -3788,7 +4232,7 @@ async function tick(){
   } finally { refreshing=false; scheduleRefresh(); }
 }
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden){ clearTimeout(TIMER); tick(); } });
-(async () => { try{ if(!await loadWho()) return; }catch{ $("#page").textContent="Console unavailable. Refresh to retry."; return; } initialWorkers=loadWorkers(); const loading=setArea(location.hash.startsWith("#/chore") ? "chore" : location.hash.startsWith("#/qa") ? "qa" : location.hash.startsWith("#/product") ? "product" : location.hash.startsWith("#/deploy") ? "deploy" : location.hash.startsWith("#/review") ? "review" : location.hash.startsWith("#/run/") ? "build" : AREA, false);
+(async () => { try{ if(!await loadWho()) return; }catch{ $("#page").textContent="Console unavailable. Refresh to retry."; return; } initialWorkers=loadWorkers(); const loading=setArea(location.hash.startsWith("#/chore") ? "chore" : location.hash.startsWith("#/qa") ? "qa" : location.hash.startsWith("#/product") ? "product" : location.hash.startsWith("#/review") ? "review" : location.hash.startsWith("#/run/") ? "build" : AREA, false);
   route(); await Promise.allSettled([initialWorkers, loading]); scheduleRefresh(); })();
 </script>
 </body>

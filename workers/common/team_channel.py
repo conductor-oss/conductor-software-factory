@@ -92,7 +92,8 @@ def install_client(worktree: str) -> str:
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     # The tool wrappers beside the board: npm one install at a time, and test runs with an expected
     # duration (common/test_budget.py).
-    from . import docker_relay, test_budget
+    from . import docker_relay, test_budget, tool_shims
+    tool_shims.install_port(worktree)
     test_budget.install(worktree)
     docker_relay.install(worktree)  # `docker` / `with-docker`: Docker through the harness, never the socket
     os.makedirs(os.path.join(worktree, QUEUE_REL, "requests"), exist_ok=True)

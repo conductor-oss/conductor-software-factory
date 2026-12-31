@@ -28,6 +28,13 @@ ROLES = {
     "pr_review": "reviewer", "pr_review_investigation": "reviewer (investigating)",
     "architect_decide": "architect (deciding)",
     # The swarm: the architect plans and, after every round, reviews the whole tree; implementers build.
+    "swarm_coder_plan": "architect (interfaces and graph)", "swarm_coder_section": "architect (planning a section)",
+    "swarm_coder_task": "coding agent", "swarm_coder_replan": "architect (replanning)",
+    "swarm_coder_work": "implementer", "swarm_coder_recovery": "verification recovery",
+    "swarm_coder_expectations": "architect (what people expect)", "swarm_coder_requirements": "architect (planning)",
+    "swarm_coder_plan_review": "plan reviewer", "swarm_coder_components": "architect (listing the components)",
+    "swarm_coder_component_list": "architect (listing the components)",
+    "component_plan_and_build": "implementer", "component_chore": "implementer",
     "swarm_plan": "architect (planning)", "swarm_evaluate": "architect (reviewing the round)",
     "swarm_work": "implementer", "swarm_review_item": "reviewer (item)",
     "swarm_author_check": "check author", "swarm_author_adapter": "adapter author",
@@ -48,7 +55,8 @@ _STEP_LABELS = (
     ("dispatch", "dispatching the round"),
     ("design_review", "lead architect: quick review of the designs for gaps"),
     ("gap_dispatch", "starting gap-filler architects"), ("gaps_join", "waiting for the gap-fillers"),
-    ("lead_plan", "the lead's plan"), ("lead_step", "lead architect"), ("verify_fork", "starting the verifiers"),
+    ("sections", "dispatching plan sections"), ("plan_parts", "planning in parallel"),
+    ("parts_join", "collecting plan sections"), ("lead_plan", "the lead's plan"), ("lead_step", "lead architect"), ("verify_fork", "starting the verifiers"),
     ("verifiers_join", "waiting for the verifiers"), ("verify_", "verifier"),
     ("gate_apply", "applying the architect's rulings"), ("gate_switch", "verification gate"),
     ("rule_switch", "verification rulings"), ("work_join", "waiting for the round's agents"),
@@ -99,7 +107,7 @@ def _detail(wf: dict, t: dict) -> str:
     last check it started, so with checks running side by side it said "check 56 of 69, running for 19 s" while 65 were
     done and four had run for ten minutes (run R024)."""
     ref = str(t.get("referenceTaskName") or "")
-    if ref.startswith(("measure", "remeasure", "baseline")):
+    if ref.startswith(("measure", "remeasure", "baseline", "repair_result", "edit_result")):
         try:
             import swarm_state
             return swarm_state.measure_words(wf)[:400]

@@ -44,6 +44,8 @@ COMMON_RULES = (
     "Configuration comes from the environment, every variable listed with an example in .env.example; no secret, "
     "token or password is ever written in the code or committed.",
     "README.md says what the app is, how to run it locally, how to test it and how to configure it.",
+    "In Conductor task definitions omit responseTimeoutSeconds to use the server lease. An explicit zero "
+    "is rejected at registration. Keep timeoutSeconds at zero for unbounded execution.",
     "Every check the template adds stays in .cc/checks.json and passes.",
 )
 
@@ -132,6 +134,74 @@ def digest(template: dict) -> str:
 def in_tree(work: str) -> dict:
     """The template this tree was built from (``.app-template/template.json``), or {}."""
     return _read_json(os.path.join(work, IN_TREE, MANIFEST))
+
+
+_VITEST_FILTER = re.compile(r"(?:npx (?:--no-install )?|node_modules/\.bin/)?vitest run (?:\./)?([\w./-]+)")
+
+
+def vitest_discovery_gap(work, check, *, tree=""):
+    """Detect a focused test outside the starter's literal discovery roots.
+
+    A Vitest file argument filters discovered tests. It cannot add files under
+    scripts/ to a suite scoped to src/ (de8074b1). Leave custom configs alone.
+    """
+    from common import context_pack, git
+    match = _VITEST_FILTER.fullmatch(check.get("command") or "")
+    if not match or check.get("fixCommand") or check.get("fixTarget"):
+        return None
+    path = match[1]
+    if path != check.get("file") or not path.endswith((".test.ts", ".test.tsx")):
+        return None
+    for config in ("vitest.config.ts", "vite.config.ts"):
+        text = (git.git(work, "show", tree + ":" + config, check=False).stdout if tree
+                else context_pack._source_text(work, config, 32_000)[0])
+        if not text:
+            continue
+        includes = re.findall(r'\binclude:\s*\[\s*"([\w{},-]+/\*\*/\*\.test\.[\w{},]+)"\s*\]', text)
+        if len(includes) == 1 and path.split("/")[0] not in includes[0].split("/")[0].strip("{}").split(","):
+            return config, includes[0]
+        break
+    return None
+
+
+def test_command(work: str, check: dict) -> str:
+    """Bind a focused Vitest filter to the configuration that discovers its declared file.
+
+    8a068b22 selected the store tests with the default runner, which explicitly
+    excludes them. The template supplies both configurations and their scripts.
+    Never replace an explicit config, a repair selector or a broader suite.
+    """
+    from pathlib import Path
+    command = check["command"]
+    file = str(check.get("file") or "")
+    if not file.endswith(".db.test.ts") or check.get("fixCommand") or check.get("fixTarget"):
+        return command
+    match = _VITEST_FILTER.fullmatch(command)
+    if not match:
+        return command
+    scope = match[1].rstrip("/")
+    if not scope or scope.startswith((".", "/")) or ".." in scope.split("/"):
+        return command
+    if file != scope and not file.startswith(scope + "/"):
+        return command
+    from common.context_pack import _source_text
+    try:
+        scripts = json.loads(_source_text(work, "package.json", 128_000)[0])["scripts"]
+    except (ValueError, KeyError, TypeError):
+        return command
+    config = "vitest.db.config.ts"
+    if not isinstance(scripts, dict) or scripts.get("test:db") != "vitest run --config " + config:
+        return command
+    default = _source_text(work, "vitest.config.ts", 32_000)[0] or _source_text(work, "vite.config.ts", 32_000)[0]
+    db = _source_text(work, config, 32_000)[0]
+    if not (re.search(r'exclude:[^\n]*\*\.db\.test\.ts', default)
+            and re.search(r'include:\s*\[[^\]]*\*\.db\.test\.ts', db)):
+        return command
+    folder = Path(work).resolve() / scope
+    if file != scope and (folder.resolve() != folder.absolute() or any(
+            not p.name.endswith(".db.test.ts") for p in folder.rglob("*.test.*"))):
+        return command
+    return command + " --config " + config
 
 
 def resolve(work: str, requested: str | None) -> dict | None:

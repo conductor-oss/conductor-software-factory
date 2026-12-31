@@ -691,7 +691,7 @@ def test_a_qa_run_that_missed_its_retrospective_is_caught_up_like_a_build(tmp_pa
     asked = []
     monkeypatch.setattr(retro_tasks.conductor_config, "api", lambda method, path, *a, **k: asked.append(path) or {"results": []})
     retro_tasks.catch_up(current="x")
-    assert "workflowType%20IN%20%28swarm%2Cqa%2Cproduct%2Cdeploy%29" in asked[0]
+    assert "workflowType%20IN%20%28swarm_coder%2Cswarm%2Cqa%2Cproduct%2Cdeploy%29" in asked[0]
 
 
 # ───────────────── what the first live run found (run R256) ───────────────
@@ -976,22 +976,12 @@ def _read_report(work: str) -> dict:
 
 
 # ─────────────────────────────── the ceiling holds ────────────────────────────
-def test_a_round_takes_on_only_the_charters_its_share_of_the_ceiling_pays_for():
-    """The first full runs planned sixteen charters under ceilings of $30 and $40: each session's share was about
-    a dollar, the stronger models needed more, and the runs spent $45 and $86."""
-    assert qa.round_budget(40, 0, 1) == 40 and qa.round_budget(60, 0, 3) == 20 and qa.round_budget(60, 50, 2) == 5
-    assert qa.round_budget(40, 55, 2) == 0
-    items = ([{"id": f"suite-{s}", "from": "suite", "risk": "low"} for s in ("functional", "browser", "chaos")]
-             + [{"id": "low-1", "from": "plan", "risk": "low"}, {"id": "high-1", "from": "plan", "risk": "high"},
-                {"id": "medium-1", "from": "plan", "risk": "medium"}, {"id": "high-2", "from": "untried-risk", "risk": "high"}])
-    now, later = qa.fit(items, 30)   # five charters at two sessions of $3 each
-    assert [c["id"] for c in now] == ["suite-functional", "suite-browser", "suite-chaos", "high-1", "high-2"]  # suites, then the highest risks
-    assert [c["id"] for c in later] == ["low-1", "medium-1"]
-    # With no ceiling everything runs.
-    assert qa.fit(items, 0) == (items, [])
+def test_charters_are_included_without_a_minimum_session_cost():
+    from common import run_budget
+    assert run_budget.decision(0, .01) == "go"
 
 
-def test_charters_that_waited_run_in_a_later_round_and_are_named_when_they_never_do(tmp_git_repo, fake_task_input, qa_run_env):
+def test_all_planned_charters_share_the_qa_run_ceiling(tmp_git_repo, fake_task_input, qa_run_env):
     from swarm.tasks import swarm_setup
     repo = _repo(tmp_git_repo)
     run = "qa-budget-00001"
@@ -999,27 +989,18 @@ def test_charters_that_waited_run_in_a_later_round_and_are_named_when_they_never
     work = setup["workdir"]
     plan = {**_SH_PLAN, "items": [{"id": f"hunt {n}", "title": "t", "brief": "b", "risk": "high" if n < 2 else "medium",
                                    "risks": [], "suites": ["functional"], "techniques": ["race"], "dependsOn": []} for n in range(5)]}
-    # $36 over two rounds: $18 for round one, which pays for three charters.
     out = qa_run_env.qa_prepare(fake_task_input(workdir=work, runId=run, repoPath=repo, plan={"structured": plan}, suites="auto",
                                                 base=setup["base"], ceilingUsd=36, maxRounds=2)).output_data
-    assert [c["id"] for c in out["items"]] == ["suite-functional", "hunt-0", "hunt-1"] and out["roundCeiling"] == 18
-    assert len(out["deferred"]) == 5 and any("wait for a later round" in n and "pays for 3" in n for n in out["notes"])
+    assert len(out["items"]) == 8 and out["roundCeiling"] == 36
+    assert not out["deferred"]
     review = {"structured": {"done": True, "assessment": "ok", "rulings": [], "defects": [], "risks": [], "items": []}}
     one = qa_run_env.qa_round(fake_task_input(evaluation=review, measure={"results": []}, workdir=work, runId=run, round=1,
                                               maxRounds=2, ceilingUsd=36, base=setup["base"])).output_data
-    # The lead is done, and charters are still waiting: the run goes on with them, within what is left.
-    assert one["stop"] is False and one["roundCeiling"] == 36 and len(one["items"]) == 5
-    # A round that is not the last says the same about a suite with no result: never "passed" over nothing run.
-    assert one["verdict"] == "QA_INCOMPLETE" and "so far (round 1)" in json.dumps(_read_report(work)["suitesNotRun"])
-    assert {c["id"] for c in one["items"]} >= {"hunt-2", "hunt-3", "hunt-4"}
-    two = qa_run_env.qa_round(fake_task_input(evaluation=review, measure={"results": []}, workdir=work, runId=run, round=2,
-                                              maxRounds=2, ceilingUsd=36, base=setup["base"])).output_data
-    assert two["stop"] is True and two["items"] == [] and two["roundCeiling"] == 0
+    assert one["verdict"] == "QA_INCOMPLETE"
     wf = json.load(open(os.path.join(WF, "qa.json")))
     refs = {t["taskReferenceName"]: t for t in _tasks(wf["tasks"])}
-    assert refs["dispatch"]["inputParameters"]["ceilingUsd"] == "${workflow.variables.roundCeiling}"
-    assert refs["seed_round"]["inputParameters"]["roundCeiling"] == "${prepare.output.roundCeiling}"
-    assert refs["next"]["inputParameters"]["roundCeiling"] == "${decide.output.roundCeiling}"
+    assert refs["dispatch"]["inputParameters"]["ceilingUsd"] == "${workflow.input.ceilingUsd}"
+    assert all("roundCeiling" not in refs[ref]["inputParameters"] for ref in ("seed_round", "next"))
 
 
 # ───────────────── what QA run R007 (a compose-started app) showed ─────────────────
@@ -1140,34 +1121,17 @@ def test_a_charters_tests_are_the_list_on_disk_whatever_its_sessions_last_messag
     assert "tests.json" in open(os.path.join(prompts, "qa_work.md")).read() and "tests.json" in open(os.path.join(prompts, "qa_challenge.md")).read()
 
 
-def test_a_cap_and_a_rework_count_what_running_sessions_may_still_spend(tmp_path, monkeypatch):
-    """Six reworks started while their neighbours were mid-session, each given a share of what was not yet SPENT:
-    $43 on a round whose share was $26."""
-    monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
-    from common import blackboard as bb, budget_gate
-    from swarm import tasks as st
-    run = "qa-room-0001"
-    for item in ("a", "b", "c"):
-        bb.post_fact(run, "harness", "dispatch", {"item": item, "round": 1, "attempt": 1, "capUsd": 3.0, "flow": "qa"})
-    bb.post_fact(run, "qa-lead", budget_gate.SPEND_KIND, {"usd": 2.0, "author": "qa-lead"})
-    assert st._room(run, 1, 26.0) == pytest.approx(26 - 2 - 3 * 6)          # three attempts hold two caps each
-    bb.post_fact(run, "agent:a", budget_gate.SPEND_KIND, {"usd": 2.5, "author": "agent:a"})  # a's tester is done
-    assert st._room(run, 1, 26.0) == pytest.approx(26 - 4.5 - (3.5 + 6 + 6))  # a still holds its challenger's cap
-    assert st._ceiling_reached(run, 25.0, 1) is True                            # $6 for a rework is not there ($5 is)
-    for item in ("a", "b", "c"):
-        bb.post_fact(run, "harness", st.REPORT_KIND, {"round": 1, "item": item, "attempt": 1})
-    assert st._room(run, 1, 26.0) == pytest.approx(26 - 4.5) and st._ceiling_reached(run, 26.0, 1) is False
-    assert st._ceiling_reached(run, 0, 1) is False                              # no ceiling, no limit
+def test_a_qa_attempt_sees_actual_spend_even_with_legacy_dispatches():
+    from common import blackboard as bb, budget_gate, run_budget
+    run = "qa-legacy"
+    bb.post_fact(run, "harness", "dispatch", {"item": "a", "capUsd": 3.0, "flow": "qa"})
+    budget_gate.record_spend(run, "tester", usd=4.5)
+    assert run_budget.check(run, 5)["room"] == .5
 
 
-def test_suite_charters_take_their_turn_like_every_charter():
-    """Six suite charters ran whatever the budget: a $24 round left each session $2, and five testers ran out."""
-    items = ([{"id": f"suite-{s}", "from": "suite", "risk": "low"} for s in ("functional", "browser", "visual", "a11y", "chaos", "performance")]
-             + [{"id": "high-1", "from": "plan", "risk": "high"}])
-    now, later = qa.fit(items, 25)   # four charters at two sessions of $3
-    assert [c["id"] for c in now] == ["suite-functional", "suite-browser", "suite-visual", "suite-a11y"]
-    assert [c["id"] for c in later] == ["suite-chaos", "suite-performance", "high-1"]
-    assert [c["id"] for c in qa.fit(items, 1)[0]] == ["suite-functional"]   # at least one runs
+def test_a_qa_run_with_no_ceiling_has_no_cost_floor():
+    from common import run_budget
+    assert run_budget.decision(40, 0) == "go"
 
 
 # ───────────────── counts by suite, and the report as CSV ─────────────────
@@ -1221,10 +1185,12 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     # "Services": a script that counts its starts and records the project it was started under.
     (base / "up.py").write_text("; ".join([
         "import os, pathlib", "p = pathlib.Path(os.environ['MARK'])", "p.mkdir(exist_ok=True)",
-        "print(os.environ['COMPOSE_PROJECT_NAME'], os.getcwd(), file=(p / 'starts').open('a'))"]))
+        "print(os.environ['COMPOSE_PROJECT_NAME'], os.getcwd(), file=(p / 'starts').open('a'))",
+        "print('listening', flush=True)", "import time", "time.sleep(60)"]))
     (base / "down.py").write_text("import os, pathlib; (pathlib.Path(os.environ['MARK']) / 'stopped').write_text(os.getcwd())")
     (root / ".cc" / "qa" / "app.json").write_text(json.dumps(
-        {"start": "", "stop": "", "exclusive": False, "services": {"start": f"{sys.executable} up.py", "stop": f"{sys.executable} down.py"}}))
+        {"start": "", "stop": "", "exclusive": False, "services": {"start": f"{sys.executable} up.py",
+         "health": "log:listening", "stop": f"{sys.executable} down.py"}}))
     mark = tmp_path / "mark"
     env = {**os.environ, "QA_ROOT": str(root), "MARK": str(mark)}
     outs = []
@@ -1236,13 +1202,12 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     assert [o.returncode for o in outs] == [0, 0, 0], [o.stderr[-300:] for o in outs]
     starts = (mark / "starts").read_text().splitlines()
     project, home = starts[0].split(" ", 1)
-    # Started once for the three tests, as one project, from one copy; asked for again once that is half a minute
-    # old (a service that died comes back), never by every test.
+    # A live service remains usable regardless of the age of its metadata.
     assert len(starts) == 1 and project == qa_run.services_project(str(root)) and project.startswith("qa-svc-")
     stamp = root / ".cc-cache" / "qa-services.stamp"
     os.utime(stamp, (stamp.stat().st_mtime - 120, stamp.stat().st_mtime - 120))
     one(9)
-    assert (mark / "starts").read_text().splitlines() == [starts[0]] * 2
+    assert (mark / "starts").read_text().splitlines() == [starts[0]]
     assert os.path.realpath(home) == os.path.realpath(root / ".cc-cache" / "qa-services")
     # Each test is still its own compose project, and no test copy is left; the services' copy stays for the run.
     assert all(o.stdout.strip().startswith("qa-t") for o in outs) and os.listdir(root / ".cc-cache" / "qa-runs") == []
@@ -1253,7 +1218,7 @@ def test_a_runs_services_start_once_are_shared_by_every_test_and_stop_when_the_r
     # Services that cannot start: the test did not run, and says why. It is never a finding.
     (root / ".cc" / "qa" / "app.json").write_text(json.dumps({"start": "", "stop": "", "services": {"start": f"{sys.executable} -c 'import sys; sys.exit(3)'", "stop": ""}}))
     r = subprocess.run([sys.executable, qa_run.__file__, "--", sys.executable, "-c", "print(1)"], cwd=root, capture_output=True, text=True, env=env)
-    assert r.returncode == 69 and "the services did not start" in r.stderr
+    assert r.returncode == 69 and "services need" in r.stderr
 
 
 def test_every_new_test_is_run_once_by_the_harness():

@@ -138,7 +138,7 @@ def resolve(work, repo, mode, earlier, target, *, continuation=False):
 
 def guide(scope):
     if scope.get("mode") != "changes":
-        return "Full project QA. Cover the repository across the selected suites." if scope else ""
+        return "Full project QA. All repository paths are available. Apply the requested scope within the selected suites." if scope else ""
     paths = sorted(scope["files"], key=lambda path: (path.startswith("."), path))
     return (f"{scope['label']}. Limit QA to the behavior changed by these paths, including deleted paths and their "
             "direct consumers. Every risk must name the exact changed path in files and each charter must cite "

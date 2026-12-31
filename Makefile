@@ -130,13 +130,48 @@ $(DEPS): console/requirements.txt workers/requirements.txt
 prove-delivery: $(DEPS) ## Exhaustively compare the delivery contract with its bounded model
 	$(PY) formal/delivery/prove.py
 
+.PHONY: prove-qa
+prove-qa: $(DEPS) ## Check the proposed QA execution and evidence rules with TLC and counterexamples
+	$(PY) formal/qa/prove.py
+
+.PHONY: prove-recovery
+prove-recovery: $(DEPS) ## Check swarm_coder workstream recovery and dependency release with TLC
+	$(PY) formal/recovery/prove.py
+
 prove-measurement: $(DEPS) ## Model-check the measurement rules (TLC, mutants) and replay the model against the real planner (docs/MEASUREMENT.md)
 	$(PY) scripts/prove_measurement.py
 	$(PY) formal/measurement/verification.py
 
+.PHONY: prove-tools
+prove-tools: $(DEPS) ## Model-check tool decisions and exercise recovery on an isolated SQLite board
+	$(PY) scripts/prove_tools.py
+	$(PY) scripts/prove_tool_recovery.py
+
+.PHONY: prove-browser-verification
+prove-browser-verification: ## Check startup, failed assertions and port expansion in Chromium and QA
+	PLAYWRIGHT_MODULE="$${PLAYWRIGHT_MODULE:-$${CONDUCTOR_PLAYWRIGHT_HOME:-$${CSF_HOME:-$$HOME/.csf}/cache/playwright}/node_modules/playwright}" node scripts/prove_verification.mjs
+
+.PHONY: prove-ports
+prove-ports: $(DEPS) ## Check listener startup, conflicting reservations and real HTTP handoff
+	$(PY) scripts/audit_ports.py
+	$(PY) formal/runtime/prove_ports.py
+	$(PY) formal/runtime/live_ports.py
+
 .PHONY: prove-runtime
 prove-runtime: $(DEPS) ## Check startup, permission, supervisor and search policies against the runtime
 	$(PY) formal/runtime/prove.py
+
+prove-budget: $(DEPS) ## Check shared spending decisions, concurrent reporting and approval
+	$(PY) formal/budget/prove.py
+	$(PY) scripts/prove_run_budget.py
+
+prove-replay: $(DEPS) ## Exercise parallel conformance, divergence and restart
+	$(PY) scripts/prove_parallel_replay.py
+	$(PY) scripts/prove_replay_recovery.py
+	$(PY) scripts/prove_measure_graph.py
+	$(PY) scripts/prove_bulk_round_review.py
+	$(PY) scripts/prove_replay_inputs.py
+	$(PY) scripts/prove_launch_guard.py
 
 prove-rounds: $(DEPS) ## Model-check the round rules (TLC, mutants) and replay the model against workers/common/round_rules.py
 	$(PY) scripts/prove_rounds.py
@@ -169,6 +204,7 @@ release-check: ci prove-learnings prove-session-network ## Run CI and the paid b
 
 validate: ## Validate workflow and task-definition JSON
 	@jq empty workers/workflows/*.json workers/workflows/taskdefs/*.json
+	@python3 scripts/audit_build_graph.py
 
 lint: $(DEPS) ## Compile Python and check shell syntax
 	@$(PY) -m compileall -q console workers
@@ -184,7 +220,7 @@ test-pg: $(DEPS) ## Run the unit tests with the Postgres tests on, against a scr
 
 test-ci: test ## Alias for `test` (CI unit tests)
 
-ci: validate lint test prove-runtime ## Run the CI quality bar
+ci: validate lint test prove-runtime prove-ports ## Run the CI quality bar
 
 # ── Cleanup ────────────────────────────────────────────────────────────────────
 
@@ -192,6 +228,6 @@ clean: ## Remove virtualenvs and harness runtime state (worktrees, sessions)
 	@rm -rf $(VENV) workers/.venv console/.venv \
 	  $(ROOT)/.cc-worktrees $(ROOT)/.conductor-code && echo "cleaned"
 
-.PHONY: prove-measurement prove-rounds help server server-stop server-logs venv console-venv register workers run console \
+.PHONY: prove-budget prove-replay prove-measurement prove-rounds help server server-stop server-logs venv console-venv register workers run console \
         auth console-actor learnings-postgres board-postgres qa pr-review watch \
         validate lint test test-pg test-ci ci clean

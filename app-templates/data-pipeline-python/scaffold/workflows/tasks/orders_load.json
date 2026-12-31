@@ -5,7 +5,6 @@
   "retryLogic": "EXPONENTIAL_BACKOFF",
   "retryDelaySeconds": 10,
   "timeoutSeconds": 0,
-  "responseTimeoutSeconds": 0,
   "timeoutPolicy": "ALERT_ONLY",
   "pollTimeoutSeconds": 0,
   "ownerEmail": "pipeline@example.com"

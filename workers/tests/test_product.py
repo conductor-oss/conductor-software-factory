@@ -1,12 +1,10 @@
-"""Product (common/product.py, swarm/product.py, workflows/product.json): a team that decides what should be built
-and why, and hands it over in a `product/` folder. It builds nothing and tests nothing. These tests guard its rules and
-its wiring; whether it works is shown by a live product run, never by them."""
+"""Product handoff contracts and workflow inputs."""
 from __future__ import annotations
 
 import json
 import os
 
-from common import git, product
+from common import blackboard, git, product, product_v2
 
 WORKFLOWS = os.path.join(os.path.dirname(__file__), "..", "workflows")
 
@@ -33,7 +31,7 @@ def test_another_round_runs_while_rounds_and_money_are_left():
 
 def test_the_run_hands_over_at_its_last_round_or_when_the_money_is_gone():
     assert "round 3 of at most 3" in product.decide(_ev(next=NEXT), round_no=3, max_rounds=3, ceiling=40, spent=10)["why"]
-    assert "$2.00 is left of $40.00" in product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=38)["why"]
+    assert not product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=38)["stop"]
     assert product.decide(_ev(), round_no=1, max_rounds=3, ceiling=40, spent=10)["stop"]      # nothing chartered
 
 
@@ -56,18 +54,14 @@ def test_what_the_person_reopened_is_chartered_again_and_done_before_hand_over_u
     assert product.reopened_charters(owed, chartered={"scene-frames"}, origin="r") == []     # the lead chartered it
     stopped = _ev(stop=True, stopReason="final round")
     assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=51, owed=["scene-frames"])["stop"] is False
-    assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=98, owed=["scene-frames"])["stop"] is True
+    assert product.decide(stopped, round_no=3, max_rounds=3, ceiling=100, spent=100, owed=["scene-frames"])["stop"] is True
     loop = next(t for t in json.load(open(os.path.join(WORKFLOWS, "product.json")))["tasks"] if t["type"] == "DO_WHILE")
     assert "max_rounds" not in loop["loopCondition"]                       # the rounds are product.decide's
 
 
-def test_a_round_pays_each_lens_and_its_skeptic_and_holds_back_at_most_one_more_rounds_share():
-    """Product run R107: $0.58 a session cut a skeptic off mid-answer. Product run R012: a third of $40 for
-    its only round, $1 a lens, and $28 kept for two rounds that never ran."""
-    assert product.round_ceiling(0, 40, 3) == 20.0
-    assert product.round_ceiling(0, 100, 3, lenses=8) == 50.0
-    assert product.round_ceiling(0, 40, 3, lenses=12) == 24.0
-    assert product.round_ceiling(30, 40, 1, lenses=8) == 40.0                     # never past what is left
+def test_a_lens_may_use_the_last_cent():
+    assert not product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=39.99)["stop"]
+    assert product.decide(_ev(next=NEXT), round_no=1, max_rounds=3, ceiling=40, spent=40)["stop"]
 
 
 def test_every_charter_the_lead_planned_is_kept_whatever_the_budget():
@@ -88,12 +82,13 @@ def test_a_leads_charters_become_product_items_with_their_own_folder_and_depende
     assert items[2]["lens"] == "research"
 
 
-def test_a_lens_gets_its_prompts_web_search_the_principles_and_is_told_it_builds_and_tests_nothing():
-    prep = product.prep({"id": "use", "lens": "persona"}, review_top=3)
+def test_product_work_and_critique_use_the_assigned_brief_and_separate_schemas():
+    prep = product.prep({"id": "use", "lens": "persona", "brief": "Try onboarding"}, review_top=3)
     assert prep["templateKey"] == "product_work" and prep["reviewTemplateKey"] == "product_challenge"
-    assert prep["web"] is True and "reviewRung" not in prep  # the skeptic's rung comes from the review ladder
-    assert "First principles" in prep["itemGuide"] and "First principles" in prep["reviewFocus"]
-    assert "You build nothing and test nothing" in prep["itemGuide"] and "product/" in prep["itemGuide"]
+    assert prep["web"] is True and "reviewRung" not in prep
+    assert prep["itemGuide"] == prep["reviewFocus"] == "Try onboarding"
+    assert prep["workSchema"] == product.FINDING_SCHEMA
+    assert prep["reviewSchema"] == product.CHALLENGE_SCHEMA
 
 
 def test_the_hand_over_is_markdown_and_mocks_in_the_product_folder(tmp_path):
@@ -139,9 +134,10 @@ def test_the_workflow_runs_rounds_of_lenses_and_a_lead_and_starts_no_build_and_n
                                                              "prepare", "seed_round", "rounds", "finish", "retrospective"]
     assert wf["tasks"][3]["inputParameters"]["flow"] == "product" and wf["failureWorkflow"] == "run_retrospective"
     loop = [t["taskReferenceName"] for t in wf["tasks"][7]["loopOver"]]
-    assert loop == ["dispatch", "work", "work_join", "fold", "evaluate", "decide", "permissions", "next"]
-    assert '"SUB_WORKFLOW"' not in raw and '"name": "qa"' not in raw and '"name": "swarm"' not in raw
-    assert wf["tasks"][7]["loopOver"][4]["inputParameters"]["web"] is True and wf["tasks"][4]["inputParameters"]["web"] is True
+    assert loop == ["dispatch", "work", "fold", "evaluate", "decide", "permissions", "next"]
+    assert wf["tasks"][7]["loopOver"][1]["subWorkflowParam"]["name"] == "product_round_graph"
+    assert '"FORK_JOIN_DYNAMIC"' not in raw and '"name": "qa"' not in raw and '"name": "swarm"' not in raw
+    assert wf["tasks"][7]["loopOver"][3]["inputParameters"]["web"] is True and wf["tasks"][4]["inputParameters"]["web"] is True
 
 
 def test_a_round_commits_only_the_product_folder_and_puts_back_what_a_lens_touched_outside_it(tmp_path):
@@ -182,13 +178,16 @@ def test_mocks_are_handed_over_as_png_images_and_html_is_moved_out(tmp_path):
     assert os.path.isfile(os.path.join(work, product.MOCK_SOURCES, "product/ux/index.html"))
 
 
-def test_mocks_follow_the_runs_ux_theme_material_3_by_default():
-    """The operator's rule (2026-11-25): with no design system named, the product's experience is Material Design 3; a
-    chosen theme or the app template's comes first. Either way it is the theme in .ux-theme/."""
-    from common import product, ux_themes
-    design = product.LENS_GUIDE["design"]
-    assert "`.ux-theme/`" in design and "Material 3" in design and "`.ux-theme/web/tokens.css`" in design
+def test_prototypes_read_the_installed_theme_and_blueprints(tmp_path):
+    from common import ux_themes
     assert ux_themes.DEFAULT == "material-3" and "material-3" in ux_themes.catalog()
+    theme = tmp_path / ".ux-theme"
+    (theme / "pages").mkdir(parents=True)
+    (theme / "GUIDE.md").write_text("Selected theme")
+    (theme / "pages" / "settings.html").write_text("<main>Settings</main>")
+    design = product_v2.design_inputs(str(tmp_path))
+    assert design["guide"] == "Selected theme"
+    assert design["pages"]["settings"] == "<main>Settings</main>"
 
 
 REVIEW = {"verdict": "ready-with-fixes", "summary": "Most journeys work; adding a habit twice is not caught.",
@@ -210,16 +209,13 @@ def test_a_product_review_reports_its_journeys_and_findings_and_becomes_a_fix_re
     assert product.fix_request({"verdict": "ready", "journeys": [], "findings": []}, "r") == ""
 
 
-def test_a_product_review_judges_the_whole_product_in_one_wave_and_its_lenses_may_exercise_it():
-    from swarm import product as product_tasks
-    items = product.charters({"charters": product_tasks.REVIEW_CHARTERS}, origin="plan")
-    assert [i["lens"] for i in items] == ["functional", "narrative", "usability", "rendering", "ui-review", "coherence",
-                                          "design-code", "api-review"]
+def test_product_reviews_exercise_existing_screens_instead_of_designing_new_ones():
+    items = product_v2.assignments({"charters": [
+        {"id": "screens", "lens": "design", "execution": "prototype", "brief": "Inspect the product"},
+        {"id": "api", "lens": "technical", "execution": "repository", "brief": "Inspect the API"}
+    ]}, "plan", review=True)
     assert all(not i["dependsOn"] for i in items)
-    by = {i["lens"]: i for i in items}
-    assert "never change the product's own code" in product.item_guide(by["functional"])
-    assert "test nothing" not in product.item_guide(by["coherence"]) and "test nothing" in product.item_guide(by["usability"])
-    assert "REDLINE" in product.item_guide(by["coherence"]) and "REDLINE" not in product.item_guide(by["functional"])
+    assert [i["execution"] for i in items] == ["browser", "repository"]
 
 
 def test_a_review_opens_with_its_top_three_ranks_findings_by_impact_and_shows_the_last_reviews_scores(tmp_path):
@@ -244,6 +240,12 @@ def test_a_review_opens_with_its_top_three_ranks_findings_by_impact_and_shows_th
         product.fix_request(review, "run-2").index("Low contrast")
 
 
+def _record_accepted_assignment(run):
+    blackboard.post_fact(run, "harness", "product_plan", {"assignments": [{"id": "scope", "execution": "reason"}]})
+    blackboard.post_fact(run, "harness", "swarm_report", {
+        "item": "scope", "round": 1, "productV2": True, "execution": "reason", "accepted": True, "gaps": []})
+
+
 def test_a_product_review_round_writes_the_review_and_never_rewrites_the_spec_it_judges_by(tmp_path, monkeypatch,
                                                                                           fake_task_input):
     monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
@@ -255,6 +257,7 @@ def test_a_product_review_round_writes_the_review_and_never_rewrites_the_spec_it
     ev = {"summary": "reviewed", "domain": "habits", "kind": "ui", "brief": "a new brief", "bar": [{"id": "X"}],
           "decisions": [], "roadmap": [{"title": "t", "request": "r", "why": "w", "size": "small"}], "stop": True,
           "stopReason": "review complete", "next": [], "review": REVIEW}
+    _record_accepted_assignment("review-1")
     out = product_tasks.product_round(fake_task_input(workdir=work, runId="review-1", round=1, maxRounds=1, ceilingUsd=10,
                                                       review=True, evaluation={"structured": ev})).output_data
     assert out["verdict"] == "REVIEWED" and out["fixRequest"].startswith(product.FIX_REQUEST)
@@ -298,15 +301,17 @@ def test_the_product_workflow_plans_with_the_one_plan_schema_so_every_lens_can_b
                 yield from tasks(f)
     plan = next(t for t in tasks(wf["tasks"]) if t["taskReferenceName"] == "plan")
     assert plan["inputParameters"]["schema"] == product.PLAN_SCHEMA
-    assert set(product.REVIEW_LENSES + product.DEEP_LENSES) <= set(product.PLAN_SCHEMA["properties"]["charters"]["items"]["properties"]["lens"]["enum"])
+    assert set(product.LENSES) == set(product.PLAN_SCHEMA["properties"]["charters"]["items"]["properties"]["lens"]["enum"])
+    assert "productV2" not in wf["inputParameters"] and "productV2" not in wf["inputTemplate"]
+    assert wf["outputParameters"]["productV2"] is True
 
 
-def test_a_product_thinking_lens_goes_deep_and_its_skeptic_judges_evidence_not_ambition():
-    guide = product.item_guide({"id": "bet", "lens": "vision"})
-    assert "THE BET" in guide and "GO DEEP" in guide
-    assert "GO DEEP" not in product.item_guide({"id": "walk", "lens": "persona"})
-    assert "twenty or more sources" in product.item_guide({"id": "landscape", "lens": "market"})
-    assert "never the ambition" in product.challenge_focus({"lens": "vision"})
+def test_planning_and_follow_up_assignments_always_declare_their_execution_method():
+    for phase, base, key in (("product_plan", product.PLAN_SCHEMA, "charters"),
+                             ("product_evaluate", product.EVALUATE_SCHEMA, "next")):
+        charter = product_v2.schema(base, phase)["properties"][key]["items"]
+        assert "execution" in charter["required"]
+        assert charter["properties"]["execution"]["enum"] == list(product_v2.EXECUTIONS)
 
 
 def test_a_hand_over_commits_no_generated_file_over_its_size_limit(tmp_path):
@@ -355,13 +360,16 @@ def test_a_product_run_out_of_rounds_with_a_screen_problem_asks_for_more_and_end
     monkeypatch.setattr(product, "mock_problems", lambda w: ["journey G has no screen"])
     monkeypatch.setattr(product, "compile_screens", lambda w: {"rendered": [], "reused": [], "problems": []})
     ev = {"summary": "settled", "domain": "alarm", "brief": "b", "bar": [{"id": "G"}], "decisions": [],
-          "roadmap": [{"title": "t", "request": "r", "why": "w", "size": "small"}], "stop": True, "stopReason": "done", "next": []}
+          "roadmap": [{"title": "t", "request": "r", "why": "w", "size": "small", "journeys": ["G"]}], "stop": True, "stopReason": "done", "next": []}
+    _record_accepted_assignment("prod-1")
+
     def last_round():
         return product_tasks.product_round(fake_task_input(workdir=work, runId="prod-1", round=3, maxRounds=3, ceilingUsd=100,
                                                            evaluation={"structured": ev})).output_data
     out = last_round()
     assert out["stop"] is False and "asked an approver for more rounds" in out["why"]
-    assert [x["id"] for x in out["items"]] == ["screens-contract"]
+    assert [(x["id"], x["execution"]) for x in out["items"]] == [
+        ("screens-contract", "prototype"), ("inspect-screens-contract", "browser")]
     (req,) = [r for r in permissions.requests("prod-1").values() if r["kind"] == "rounds"]
     assert "screen problem(s) still to fix" in req["why"]   # the mock one and the contract's own
     # The approver's no ends it, without delivering.

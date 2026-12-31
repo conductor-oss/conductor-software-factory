@@ -127,6 +127,8 @@ def main() -> None:
     try:
         with singleton_worker(server_url, modules) as lock_path:
             log.info("acquired worker deployment lock: %s", lock_path)
+            from common import launch_guard
+            launch_guard.sweep()
             with TaskHandler(configuration=config, scan_for_annotated_workers=True) as handler:
                 handler.start_processes()
                 orphans.reclaim_in_background(sorted({name for name, _domain in _decorated_functions}),

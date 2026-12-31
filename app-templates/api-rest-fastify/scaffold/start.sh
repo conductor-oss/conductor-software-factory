@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
-if launch_running api; then echo "READY api http://127.0.0.1:${API_PORT:-18180}/healthz (already running)"; exit 0; fi
+if launch_reuse api; then exit 0; fi
 launch_port API_PORT 18180
 [ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error
 launch_part api "http://127.0.0.1:$API_PORT/healthz" node_modules/.bin/tsx src/index.ts

@@ -7,9 +7,6 @@
   "timeoutSeconds": 0,
   "responseTimeoutSeconds": 0,
   "timeoutPolicy": "ALERT_ONLY",
-  "inputTemplate": {
-    "maxBudgetUsd": 50
-  },
   "ownerEmail": "factory@example.org",
   "pollTimeoutSeconds": 0,
   "inputSchema": {
@@ -20,6 +17,10 @@
       "properties": {
         "readers": {"type": "object"},
         "readerCount": {"type": "integer"},
+        "assessmentPolicy": {
+          "type": "object",
+          "description": "Build v2 settings and project inventory used to resolve the change assessment before planning."
+        },
         "worktreePath": {
           "type": "string",
           "description": "Absolute path to the git worktree the agent session runs in; required."
@@ -145,11 +146,6 @@
               "type": "string"
             }
           ]
-        },
-        "maxBudgetUsd": {
-          "type": "number",
-          "default": 50,
-          "description": "Cap on USD spend for this session; combined with the resolved model tier's own limit (the lower wins)."
         },
         "resumeSessionId": {
           "type": "string",
@@ -332,7 +328,7 @@
             },
             "tier": {
               "type": "object",
-              "description": "Selected model tier: {agent, model, maxBudgetUsd, priceKey, availability, ...}."
+              "description": "Selected model tier: {agent, model, priceKey, availability, ...}."
             },
             "canonicalSha256": {
               "type": "string",

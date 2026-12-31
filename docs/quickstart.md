@@ -88,7 +88,7 @@ export CONDUCTOR_SERVER_URL=http://localhost:8080/api
 WORKER=my-laptop  # replace with the printed domain
 DEMO=$(mktemp -d "$HOME/csf-demo.XXXXXX")
 jq -n --arg worker "$WORKER" --arg repo "$DEMO" \
-  '{name:"swarm",taskToDomain:{"*":$worker},input:{repoPath:$repo,publish:"none",description:"Build a Python word-count CLI with tests"}}' | \
+  '{name:"swarm_coder",taskToDomain:{"*":$worker},input:{repoPath:$repo,publish:"none",description:"Build a Python word-count CLI with tests"}}' | \
   curl -fsS "$CONDUCTOR_SERVER_URL/workflow" -H 'Content-Type: application/json' -d @-
 ```
 
@@ -100,11 +100,8 @@ result card shows the branch and offers **Open pull request**, **Merge into &lt;
 
 Useful inputs (all optional; see [the input reference](workflow-inputs.md)):
 
-- `ceilingUsd` (default 60) sets the initial dollar budget. Remaining work may trigger a request for more budget or rounds.
-- `maxRounds` (default 8) and `maxWidth` (default 10: how many repair items the harness hands out in a round; it no longer limits how many items run at once).
-- Use `architects`, `specs` and `design` to configure planning.
-- Leave `verifiers` on `auto` to probe specific unresolved requirements. Use `0` to disable optional
-  probes or `1` through `4` to request a count. Required acceptance checks still apply.
+- `ceilingUsd` (default 60) sets the initial dollar budget. Remaining work may trigger a request for more budget.
+- Use `specs` to choose the spec: `auto`, `openspec`, `tla` or `none`.
 
 ## Review a pull request
 

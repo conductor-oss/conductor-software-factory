@@ -1,19 +1,192 @@
 # Measurement
 
-A swarm round is proven by measuring it. The `measure` workflow (workers/workflows/measure.json, workers/swarm/measure.py)
-commits the shared tree and reports a result for every check: the architect's checks in `.cc/checks.json`, the spec's
+The build runs its full integration check once, after the initial work graph joins and before
+the repair loop. The baseline only records the starting tree. Each item still proves its named
+fixes before review. Neither an agent's assessment nor a successful worker invocation can
+supply a passing check.
+
+Inside the loop, `swarm_patch` asks the same planner for failed, new and invalidated checks.
+A repair that already passed its selected command on the same tree keeps that evidence.
+There is no held suite in this path. An architect who assigns implementation work defers
+validation of the edited tree until that work lands. Edits without assigned work get their
+own targeted checks. Each phase has a distinct checkpoint for retry. The final handoff
+requires the committed tree and the required checks to match the recorded evidence.
+
+Git comparisons use the tree each result ran on, including after targeted checks and across
+multiple carried passes. A missing comparison object invalidates the affected evidence.
+Changing a producer or an edge invalidates its transitive consumers, including a consumer
+that lost an input. Declare all file and directory inputs that can affect the result.
+
+The initial `measure` workflow commits the shared tree and reports a result for every check: the architect's checks in `.cc/checks.json`, the spec's
 checks, and what the harness computes itself. Each check that runs is a Conductor task of its own:
 
 | Task | What it does |
 |---|---|
 | `measure_prepare` | commits the shared tree, runs the harness's in-process checks, has the planner decide every check, and groups the checks that run. A measurement that runs nothing (a skipped review, a tree measured before, the baseline) is finished here |
-| `measure_build` | builds the app once for every check (`.cc/build.json`), or does nothing |
-| `check_run` (dynamic fork) | one task per check run side by side, the slowest first; a build tool's checks (they share a build directory) are a chain of `check_run` tasks, one after another, each a task of its own (they were one task looping over them); the TLA+ spec is one task |
+| `measure_build` | Runs the unscoped legacy app build. Declared graph builds run inside the fork. |
+| `measure_graph` | Runs the declared inputs, scoped app build, checks and proof as Conductor branches. Each branch joins its own prerequisites. |
+| `check_run` (dynamic fork) | one task per check run side by side, the slowest first; a build tool's checks (they share a build directory) are a chain of `check_run` tasks, one after another, each a task of its own (they were one task looping over them); the TLA+ proof precedes a parallel replay |
 | `measure_alone` (`alone_first`) | which checks must run alone now: a check known to need it, one that failed beside others unless it failed with the same last line as last time, one that passed last time and fails now. They run as ONE chain of `check_run` tasks, one after another, each a task of its own with its second run in it; they ran inside `measure_settle`, out of Conductor's sight |
 | `measure_settle` | rule 6: the checks held back run only if everything in doubt passed; it runs no check |
 | `check_run` (second fork) | the held checks, when they run. If the proof is carried and replay is still required, this task runs replay even when another check failed. |
 | `measure_alone` (`alone_later`) | the held checks' alone chain, as above |
 | `measure_finish` | every result in the planner's order with the harness's checks and the screens; the clone's last measurement |
+
+A first build repair whose only targets are `spec-proof` or `spec-conformance` goes to the
+architect for review after measurement. The item has no check file that a separate reviewer
+could certify. The report records `reviewBy=lead`, which prevents automatic approval of the
+round. Mixed targets, retries and required reviewer skills retain their item review.
+
+### When an input fails
+
+Each preparation knows the consumers actually scheduled in its fork, including checks
+running alone. On a recorded failure the worker skips or stops a preparation only if
+every remaining consumer has lost a prerequisite. Independent work and shared producers
+with a viable consumer continue. The blocked result names the failed prerequisite.
+A skipped command never counts as passing evidence. Unknown outcomes keep the work eligible.
+
+Put cheap validity checks such as a pinned toolchain's target architecture in a shared
+prerequisite. Declare it in the `needs` of affected producers so Conductor checks it
+before downloads or compilation. A scheduler cannot infer a target from an arbitrary script.
+
+### Quiet Docker builds
+
+The progress monitor samples CPU for disposable Docker containers labelled with the current
+launch ID. The host can see only a sleeping client when a compiler runs in Docker Desktop.
+Output, host CPU and container CPU all count as activity. A different launch cannot keep an
+idle build alive. Each `docker ps` or `docker stats` telemetry probe has a 10 second bound.
+An unavailable sample provides no extra evidence of activity. The build retains its normal
+300 second inactivity rule. Run `workers/.venv/bin/python scripts/prove_launch_guard.py --docker`
+with a local Alpine image to exercise both busy and idle containers.
+
+### Declaring immutable dependencies
+
+When a build round calls for architect review, the worker gathers all measured rows,
+item reports and supporting source excerpts before requesting a verdict. It supplies them
+together to the selected review model. The reviewer can return a correction to a
+supplied architect-owned file. The worker checks the original text before applying it.
+The normal workflow then verifies the edit. The console task output records
+`execution.reviewMode` as `bulk` and the number of files supplied.
+
+The architect declares shared preparation in `.cc/build.json`. A check that works on its own
+should still work outside a measurement, including during local item acceptance. When an input is
+supplied, read it directly. Keep mutable outputs, signing keys, test data and independent rebuilds
+private. All names of a hard-linked file must stay within one producer's published directory.
+External links and special files prevent publication. Never replace an operation under test with its cached result.
+
+```json
+{
+  "dependencies": [
+    {
+      "id": "sources",
+      "command": "sh .cc/checks/prepare-sources.sh",
+      "inputs": ["sources.lock", "tools/fetch"],
+      "required": ["manifest", "packages"],
+      "consumers": ["package-list", "spec-conformance"]
+    },
+    {
+      "id": "index",
+      "command": "sh .cc/checks/index.sh",
+      "needs": ["sources"],
+      "required": ["index.db"],
+      "consumers": ["lookup"]
+    }
+  ]
+}
+```
+
+The example lets the spec proof, source preparation and unrelated checks start together.
+Package listing and indexing can both begin when sources finish. Lookup waits for the index.
+Replay waits for proof and sources. The final join collects the results. The planner still decides
+which checks are due and whether held checks should run. Baselines and reused checks need no
+preparation. A shared producer used in both forks runs once.
+
+The generated measurement workflow puts a dependency chain in one branch. Independent
+branches share a fork, and one matching join waits for the last task of each branch.
+Branches may contain nested forks. If dependencies cross in a way that cannot be
+represented by nesting alone, the factory joins the ready tasks within that group
+before starting the next tasks. Independent branches outside the group continue.
+
+A producer gets a clean checkout of the measured commit. Write its output to the absolute
+directory in `CSF_DEP_OUTPUT`. For a tool with its own output directory, set `"publish":"out/pkg"`
+and list the expected files in `required`. The factory moves that directory from the private
+checkout before sealing it. Use one output method per producer. Verify every pin before exiting successfully. List extra files and
+directories that invalidate this input under `inputs`. Declare expected output paths in
+`required`. A missing path, an empty required directory, an external link or a failed command
+blocks dependent checks and prevents delivery. A retried task reads the recorded outcome.
+The factory removes write permissions and publishes the completed tree by atomic rename.
+Consumers are trusted local processes under the same account. File modes prevent accidental
+writes and do not provide a security boundary against a process that changes permissions.
+
+Each consumer gets its direct dependencies as `CSF_DEP_<UPPERCASE_ID>`. For example, the
+indexer reads `CSF_DEP_SOURCES`, and lookup reads `CSF_DEP_INDEX`. IDs start with a lowercase
+letter and contain lowercase letters, digits or underscores. The names `app` and `output` are
+reserved. Cycles and unknown references are invalid. Checks using immutable inputs and no
+shared app run in private Git checkouts. They need to declare every generated input they use.
+Replay also receives the proof's trace file. Existing adapters that unconditionally download
+dependencies need to use the supplied paths in reset, build and reproducibility code.
+
+For an app build, add top-level `command`, optional `env`, `needs` and `consumers`.
+Its consumers run with `APP_BUILT=1` in the shared build tree. Checks that write to the
+same JVM build directory stay ordered. A command with no graph fields retains the legacy
+build behavior. Item acceptance, QA, delivery and previously dispatched graphs keep their own
+execution contracts. Run `make prove-replay` to exercise the graph and replay isolation.
+
+### Parallel conformance
+
+Every adapter declares what it needs in `.cc/build.json`. For an adapter that only reads
+committed files and needs no shared setup, use `{"replay":"source"}`. Otherwise include
+`spec-conformance` in the `consumers` of each immutable input it reads. Scope any top-level
+mutable app build to its ordinary checks. The factory schedules adapter authoring for a
+legacy adapter missing this contract. A missing or conflicting declaration at replay time
+returns an invalid check to review before starting any lane.
+
+For instance, a package pipeline can fetch and verify locked sources in one producer.
+A package producer and a separate reproducibility producer both declare `"needs":["sources"]`.
+Each builds in its own checkout using `CSF_DEP_SOURCES`. The reproducibility producer must
+never read the ordinary build. A package check and the adapter can read the same sealed
+`CSF_DEP_PACKAGES`. Compare against the independently built bytes when the spec calls for it.
+Keep any operation whose inputs vary by trace inside that trace.
+
+Replay uses the measured Git commit and the proof's trace file. It never copies ignored build
+outputs or the worker's caches. Never mutate a shared path. For a test that signs or corrupts
+a package, make a writable private directory at the relevant step, copy only the needed files,
+and restore owner write permissions on the copies. Reset the private state between traces.
+A declaration is a contract with the author. The factory cannot infer duplicate setup hidden
+in arbitrary commands or verify the author's claim that an adapter needs only sources.
+
+A due spec gets a `measure_spec` workflow. The proof runs once or uses the planner's
+existing verdict. Independent traces fan out into `check_run` tasks, each with a
+private checkout. The steps of one trace stay together and run in order. A local SQLite
+checkpoint records passes against the measured tree, spec and trace data. Divergences
+belong to the current measurement. A single verdict checks every lane and the complete
+trace count. A missing lane or an interrupted adapter cannot certify the program.
+
+An adapter that cannot execute a step records a separate interruption. Other lanes
+stop at the next observation or watchdog poll. A returned value that differs from
+the model remains a divergence. Missing observations cannot count as matches.
+If a step or state request returns `ok: false` for an unclassified command failure,
+the replay stops with `UNRESOLVED`. The failed operation remains visible and
+blocks delivery. A new trace cannot restart that command in the same recovery.
+Concurrent deliveries of one lane or of isolated recovery share a lock per measurement.
+After acquiring it, each delivery reads completed traces and interruptions again.
+Different lanes use different locks.
+
+If a preparation step fails, each blocked consumer retains its own result and the ID of
+the original failed step, including through intermediate steps. Automatic repair groups
+those results into one assignment and keeps every affected check in its proof obligations.
+
+After the join, the `recover` task handles a subprocess timeout during parallel
+replay. It runs the interrupted trace first in a fresh checkout, then only the
+remaining traces. It never repeats a recorded assertion or retries a permission
+denial. A second timeout fails verification. A complete pass after recovery records
+the first failure and marks the suite for isolated replay on this host. The marker
+under `$CSF_HOME/cache/replay-isolation` is keyed by repository and trace suite.
+A new checkout must still produce its own evidence.
+
+The worker converts an older queued `check_spec` to the same graph on redelivery,
+using its existing worker domain. The original task reports the replay workflow ID.
+Run `make prove-replay` to compare sequential and parallel adapters on identical traces.
 
 In a conformance replay, the adapter spent much of its time sleeping in simulated connectors.
 Disable artificial latency for functional replay when time is outside the property being checked.
@@ -33,35 +206,17 @@ repair item, and its summary names it for QA. Screens are no longer compared aga
 lead labelled eight journeys and a 10k load test "integration"; five rounds and 36 repair items went to
 making them pass, 34 of 46 checks red, most for the environment.
 
-Three measurements run in a build run, each the `measure` workflow as a sub-workflow:
-
-| Step | When | Incremental |
+| Step | When | Scope |
 |---|---|---|
-| `baseline` | before the first round | runs nothing: it reports what is already known of this exact tree |
-| `measure` | after each round's work, before the round review | after a round of fix items only; whole after a round that built something |
-| `remeasure` | only when the review leaves a different tree or the tree cannot be confirmed | as `measure` was, and it carries what `measure` ran to a pass (rule 2b): after a review that changed nothing, it runs nothing |
+| `baseline` | Before planning | Record existing evidence without running checks |
+| `measure` | After the first graph joins | Integrated build, or selected checks for a repair run |
+| `repair_plan` | After a repair graph joins | Failed, new or invalidated checks |
+| `edit_plan` | After a review edits the candidate without assigning work | Failed, new or invalidated checks |
 
-Measure new work before narrowing the checks for repairs.
-After a round that built something (any item that is not a fix), the measurement runs every check without a pass on
-this exact tree, what is in doubt first (rule 6): one run's sixth round built three web pages, and a measurement that
-carried every pass ran no check on them. An item is a fix when it names what it turns green (`fixes`), or when its kind
-is `fix` (the lead's), `repair` (the harness's own fix for a red) or `defect` (the verification gate's)
-(`swarm/measure.py` `round_built`). The lead is told so: it gives `fixes` only to an item whose whole job is turning
-those reds green, and an item that also adds something untested names the reds in its brief instead, so its round is
-tested whole. A lead writes any word as an item's kind: one round of two repair items
-re-ran all 15 checks, and another build's round 2 (five items naming the reds they fixed, their kinds `stdlib`,
-`tooling`, `compiler`) and round 3 (the gate's two `defect` items) were measured whole, twice each with the lead's
-reviews: 174 check runs in four measurements where 47 had failed, were new or had changed. After a round of fix items only, a check runs only when it failed, is new, or its
-own files or command changed. A check whose own files changed is always in doubt: it runs first, never kept or carried. A run is delivered when its last measurement is all green, carried passes
-included: delivery re-runs nothing. Every registered check is in every measurement: a round of fixes runs a check an
-item names by its targeted command (`fixCommand`) or, in a build, as itself when it has none, and the planner decides every other check by the same rule, carried
-when it passed with the same command, run when it failed or changed. In a repair run (a CI failure or a pull request
-to fix), such a check runs by its own
-single-test command, and one with none is red as "Test target unresolved" rather than run as a suite (published-head
-CI runs the full suite). Given its targets alone, the planner never saw the other checks: they left the measurement,
-neither carried nor red, and one repair and four builds were delivered with
-checks no measurement ran on the delivered tree. One run re-ran all 177 checks at each delivery attempt (541 s, 622 s) after
-rounds that each changed a few files.
+A fix uses the declared `fixCommand` when present. CI and pull request repairs require
+a concrete selector. A missing selector gives **Test target unresolved**. Published CI owns
+the full suite for these repairs. The planner accounts for every registered build check
+and delivery reads the resulting evidence without running another suite.
 
 A check that passed last time and fails now runs once more, alone, and that run is its answer. A pass on that second
 run is INTERMITTENT: it counts as a pass, the run's output lists it with its failing output (`intermittent`), and the
@@ -77,7 +232,7 @@ assertion distinguishes the wrong result. A citation alone proves neither execut
 After measurement, `measure_finish` checks those fingerprints again and compares the working tree
 with the measured tree. It uses the same required check IDs and command matching as delivery.
 Open work, unresolved feedback, restored files, missing coverage, required skills and visual
-acceptance still go to the architect. The workflow exposes the reason in `measure.output.reviewReason`
+acceptance still go to the architect. The workflow exposes the reason in `fold.output.reviewReason`
 and a `round_review` board fact. Only an explicit `review: none` skips the session.
 
 The first measurement stands when review is skipped or the architect leaves the tree unchanged.
@@ -121,12 +276,9 @@ Every check the measurement reports goes through one planner, `workers/common/me
 2. **A review that changed only documents keeps the passes.** If every path that changed since the previous
    measurement is under `.cc/`, `design/` or `.conductor-code/`, or is a `.md` file, a check that passed there, was not
    carried, has the same command and whose own files did not change, still passes.
-   **2b. The lead's review is a fix.** In `remeasure`, whatever the review changed, a check that passed in the
-   measurement before it and was not carried there, with the same command and whose own files did not change, is
-   carried, not run. A check that measurement carried without running it (rule 6) is not covered: it has not run since
-   the round built, and runs once what is in doubt has passed. One run's round 2 ran 41 of its 43 checks; its lead
-   changed two check scripts and four product files, and 100 seconds later all 43 ran. Replayed, that measurement runs
-   4 and carries 39.
+   **2b. Review edits are incremental.** Existing executions that contain `remeasure`
+   use incremental decisions for future plans. New executions validate the edited files through
+   `edit_plan`, or through `repair_plan` after assigned work lands.
 3. **A pass on this tree is kept.** A check that passed on exactly this tree with the same command is kept, whether in
    this clone or, for a check this clone has no result for, in any other. A pass elsewhere never overrules a failure
    this clone saw.
@@ -147,13 +299,9 @@ Every check the measurement reports goes through one planner, `workers/common/me
    deliver, and the earlier passes stay carried, unrun. Each loop then runs only what is in doubt, and the whole set
    runs once, on the tree that delivers. Before this rule, the 8 delivery attempts since 2026-11-24 that could not
    deliver re-ran 287 checks that had passed before.
-7. **What delivery finds red goes back to a round.** Rule 4 means the round review can judge carried passes. A check
-   the round broke shows red only in `remeasure`, after the review. The run never ends on such a red while it has
-   rounds and money left (`swarm_round`). If the review handed out nothing, fixed nothing and retired nothing
-   (`retireChecks`, for a check it rules invalid), the harness hands out the delivery measurement's red checks itself,
-   grouped by area, with their commands and output. One build's review saw 174 carried passes and handed out
-   nothing. Its delivery measurement found 18 checks broken by that round's interface change, and the run ended
-   INCOMPLETE with six rounds and $64 left.
+7. **Unresolved failures go back to repair.** The round decision accounts for each
+   failure with a named repair, a justified retirement, or a harness assignment. Delivery
+   checks the evidence against the candidate commit and the required obligations.
 
 A check is named by its id and its command. The spec's checks carry the spec's hash in their command
 (`TLC model check of .cc/spec (spec 1a2b3c4d5e6f)`), so a changed spec runs them again.
@@ -175,10 +323,14 @@ rework attempt resumes that reviewer on the same tree if a session ID is availab
 fresh review follow. The lead fixes outstanding failures, including the checks themselves, or retires invalid
 checks with a reason. A red measurement cannot reuse a cached review.
 
-- **One still red:** the review is skipped (no session is spent), the item is not accepted, and it goes back to an
-  agent with the check's command, exit code and the end of its output, once, a rung up, like any item its review did
-  not accept. Only the check's own answer counts: one that stalled, overran or could not be run proves nothing, and the
-  item goes to its review as before.
+- **An assertion failed.** The worker skips review and gives the implementer the command,
+  exit code and output. After the first retry, continuing requires a new file revision or a
+  newly passing check. Returning to a previous revision or repeating the same report leaves
+  the decision with the architect. Each attempt checks the shared balance before starting.
+- **Verification was blocked.** A missing prerequisite, invalid selector or missing permission
+  cannot justify changing product behavior. The board identifies the blocker. Checks with
+  the same diagnostic can share a repair, even across components. The harness keeps each
+  check ID and requires passing evidence for all of them.
 - **All green:** the reviewer is told which checks the harness ran, and each pass is recorded for the tree it ran on
   (`measure_plan.checkpoint`, the tree named by `git.working_tree` without a commit). The round's measurement then
   keeps the pass when it commits that same tree (rule 3), carries it in a round of fixes (rule 4), and runs the check

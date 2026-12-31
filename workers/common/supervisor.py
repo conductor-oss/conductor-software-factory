@@ -35,7 +35,6 @@ DEFAULTS = {
     "model": "claude-opus-5-5",   # the model it thinks with (its backend follows from the name), chosen in Settings
     "persona": "",                # the person's instructions: how pushy, how terse, what to watch
     "worker": "",                 # empty uses the console host's worker
-    "maxBudgetUsd": 2.0,
 }
 PERSONAL = {
     "instructions": "",
@@ -82,8 +81,6 @@ def validate(patch: dict, current: dict | None = None, *, defaults=DEFAULTS) -> 
                 cfg[key] = n
         elif key == "digestEveryMinutes":
             cfg[key] = _num(value, cfg[key], 0, 7 * 1440)
-        elif key == "maxBudgetUsd":
-            cfg[key] = _num(value, cfg[key], 0.05, 100.0, float)
         elif key in ("model", "persona", "worker", "instructions"):
             cfg[key] = str(value or "").strip()[:8000 if key in ("persona", "instructions") else 200]
         elif key == "imessage":

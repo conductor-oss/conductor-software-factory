@@ -26,9 +26,9 @@ legacy agent/model inputs, then `modelOverrides`. Repository policy is read from
 worktree; `modelsConfig` may select another **relative** path inside that worktree.
 
 Use `modelOverrides` for a deliberate role-level exception. Backend/model combinations are
-validated and a mismatch fails before agent or repository mutation. `maxBudgetUsd` sets the spending
-ceiling. A role tier can lower it. The factory records turn counts for observability and
-ignores legacy turn settings in profiles, task inputs and saved resolutions.
+validated and a mismatch fails before agent or repository mutation. A role selects the backend,
+model and effort. All roles share the [run budget](CODING_AGENT_WORKER.md#7-retry-as-resume).
+The factory ignores legacy turn and spending caps in profiles, task inputs and saved resolutions.
 
 ```json
 {
@@ -62,6 +62,19 @@ Codex releases and may not be available to your sign-in (a ChatGPT-account sign-
 estimates when a backend cannot report actual cost. If bundled Codex review/judge is unavailable,
 the resolver can fall back to Opus and records a prominent diversity warning; explicit user
 overrides fail closed unless they provide their own fallback tier.
+
+### Workstream coding ladder
+
+Each build workstream starts at tier zero, including when a sibling is already using a stronger model.
+The default Anthropic coding ladder is Sonnet low → Opus medium → Opus high → Opus xhigh → Fable high.
+Under **Settings → Models**, edit the ordered tiers of the `coding_loop` role to change this sequence.
+Profiles without this role use their existing `code` tiers, including single-model and local profiles.
+
+The factory records the workstream, test command, source tree and result. A fresh assertion failure
+promotes the next coding attempt by one tier. Several failures on one attempt earn one promotion.
+A replay of the same failed inputs, a blocked test and a passing check earn none. Other workstreams
+keep their own tiers. The parent controls which work needs another pass and retains its five-pass
+limit and shared run budget.
 
 ## Current provider catalog
 

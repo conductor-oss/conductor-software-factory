@@ -125,7 +125,6 @@
         "number": "${workflow.input.prNumber}",
         "repoPath": "${clone.output.repoPath}",
         "reviewMode": "${workflow.input.reviewMode}",
-        "maxBudgetUsd": "${workflow.input.maxBudgetUsd}",
         "feedback": "${fb.output.feedback}",
         "guidance": "${workflow.input.reviewGuidance}",
         "reviewer": {
@@ -174,7 +173,6 @@
         "worktreePath": "${clone.output.repoPath}",
         "agent": "${workflow.input.agent}",
         "model": "${workflow.input.model}",
-        "maxBudgetUsd": "${diff.output.leadBudget}",
         "tools": [
           "Read",
           "Grep",
@@ -463,7 +461,6 @@
                         "worktreePath": "${clone.output.repoPath}",
                         "agent": "${workflow.input.agent}",
                         "model": "${workflow.input.model}",
-                        "maxBudgetUsd": "${workflow.input.maxBudgetUsd}",
                         "resumeSessionId": "${workflow.variables.reviewSessionId}",
                         "failSoft": true,
                         "tools": [
@@ -735,6 +732,7 @@
               "number": "${workflow.input.prNumber}",
               "structured": "${workflow.variables.currentReview}",
               "event": "${workflow.variables.event}",
+              "expectedHead": "${co.output.head}",
               "prState": "${co.output.state}"
             }
           },
@@ -826,7 +824,7 @@
         "maxBudgetUsd": {
           "type": "number",
           "default": 50,
-          "description": "Cap on USD spend for each review or investigation coding agent session."
+          "description": "Total USD budget shared by all readers, lead review and investigation sessions."
         },
         "maxInvestigationPasses": {
           "type": "integer",

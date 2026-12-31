@@ -13,7 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-ROLES = {"design", "plan", "code", "review", "judge", "scribe"}
+ROLES = {"design", "plan", "code", "review", "judge", "scribe", "coding_loop"}
 BACKENDS = {"claude", "codex", "antigravity"}
 # Antigravity replaced the Gemini CLI as Google's agent: a policy or profile written for `gemini` runs on Antigravity.
 ALIASES = {"gemini": "antigravity"}
@@ -45,6 +45,9 @@ def canonical_hash(value: Any) -> str:
 
 def _merge(base: dict, extra: dict) -> dict:
     out = deepcopy(base)
+    # A higher-priority coding policy also owns the workstream ladder unless it supplies a dedicated one.
+    if "code" in extra and "coding_loop" not in extra:
+        out.pop("coding_loop", None)
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value)
@@ -257,10 +260,11 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
         except json.JSONDecodeError as exc: raise ModelPolicyError(f"invalid modelOverrides: {exc}") from exc
     _validate_roles(overrides)
     resolved["roles"] = _merge(resolved["roles"], overrides)
-    global_budget = inputs.get("maxBudgetUsd")
     roles = {}
     warnings = []
     for role in sorted(ROLES):
+        if role == "coding_loop" and role not in resolved["roles"]:
+            continue
         cfg = deepcopy(resolved["roles"].get(role, {}))
         tiers = cfg.pop("tiers", None) or [cfg]
         normal = []
@@ -273,8 +277,7 @@ def resolve_model_policy(inputs: dict | None = None, *, worktree: str | None = N
             model = str(tier.get("model") or "")
             _validate_backend(agent, model, tier.get("endpoint"), tier.get("host"))
             tier.pop("maxTurns", None)  # Ignore legacy profiles and workflow snapshots.
-            if global_budget not in (None, ""):
-                tier["maxBudgetUsd"] = min(float(global_budget), float(tier.get("maxBudgetUsd") or global_budget))
+            tier.pop("maxBudgetUsd", None)
             tier["agent"], tier["model"] = agent, model
             tier["priceKey"] = tier.get("priceKey") or ("codex:default" if agent == "codex" and not model else model)
             tier["availability"] = local_availability(agent) if is_local(tier) else backend_availability(agent)
@@ -318,7 +321,9 @@ def select_role_tier(inputs: dict, *, role: str, worktree: str | None = None) ->
     if (not isinstance(resolution, dict) or not isinstance(resolution.get("roles"), dict)
             or repository_policy):
         resolution = resolve_model_policy(inputs, worktree=worktree)
-    tiers = ((resolution.get("roles", {}).get(role) or {}).get("tiers") or [])
+    roles = resolution["roles"]
+    cfg = roles.get(role) or (roles.get("code") if role == "coding_loop" else None)
+    tiers = (cfg or {}).get("tiers") or []
     if not tiers or not isinstance(tiers[0], dict):
         raise ModelPolicyError(f"model resolution has no tier for role {role!r}")
     # ``modelTier`` escalates within the role's ordered tiers (0 = the first): a teammate brought in to
@@ -350,8 +355,5 @@ def select_role_tier(inputs: dict, *, role: str, worktree: str | None = None) ->
         raise ModelPolicyError(f"model resolution has no backend for role {role!r}")
     tier["agent"], tier["model"] = agent, model
     tier.pop("maxTurns", None)
-    explicit = inputs.get("maxBudgetUsd")
-    if explicit not in (None, ""):
-        limit = tier.get("maxBudgetUsd")
-        tier["maxBudgetUsd"] = float(explicit) if limit in (None, "") else min(float(explicit), float(limit))
+    tier.pop("maxBudgetUsd", None)
     return tier, resolution

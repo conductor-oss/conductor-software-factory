@@ -8,11 +8,11 @@
   "profiles": {
     "team-standard": {
       "roles": {
-        "design": {"agent": "claude", "model": "claude-opus-4-8", "maxBudgetUsd": 25},
-        "plan": {"agent": "claude", "model": "claude-opus-4-8", "maxBudgetUsd": 25},
+        "design": {"agent": "claude", "model": "claude-opus-4-8"},
+        "plan": {"agent": "claude", "model": "claude-opus-4-8"},
         "code": {"tiers": [
-          {"agent": "claude", "model": "claude-sonnet-5", "maxBudgetUsd": 25},
-          {"agent": "claude", "model": "claude-opus-4-8", "maxBudgetUsd": 50}
+          {"agent": "claude", "model": "claude-sonnet-5"},
+          {"agent": "claude", "model": "claude-opus-4-8"}
         ]},
         "review": {"agent": "codex", "model": "gpt-5.6-terra"},
         "judge": {"agent": "codex", "model": "gpt-5.6-terra"},

@@ -131,7 +131,7 @@ def test_a_run_that_outgrew_the_payload_limit_is_continued_as_a_new_run_not_resu
     assert run_recovery.recover_once(generation_started=now - 30, now=now) == ["run-c"]
     assert not [c for c in calls if c[1].endswith("/retry?resumeSubworkflowTasks=true")]  # never resumed
     start = next(c for c in calls if c[0] == "POST" and c[1] == "/workflow")[2]
-    assert start["correlationId"] == "continue:run-b" and start["name"] == "swarm"
+    assert start["correlationId"] == "continue:run-b" and start["name"] == "swarm_coder"
     assert start["input"]["continueFrom"] == "run-b"
     assert start["input"]["repoPath"] == "/repo/.cc-worktrees/continue-swarm/x-run-b"
     # the failed run never handed its branch back: it is fetched from the run's own clone first, as finish does

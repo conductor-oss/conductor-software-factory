@@ -8,7 +8,7 @@ The rules:
   (`lead_retired`: one it retires, or one whose own script it changed, which the next measurement runs), or an item the
   harness hands out. Reds were handed out only when the lead named nothing, so screen items blocked journey reds (R177,
   round 5).
-- **Fair hand-out:** reds are grouped (screens by route, checks by the id's first word). The groups handed out least
+- **Fair hand-out:** reds are grouped (screens by route, checks by diagnostic evidence). The groups handed out least
   often go first, and a group handed out again goes one rung up. The same 8 screens went out six rounds running
   (R177).
 - **No empty round:** a round with no item does not run. The run asks instead.
@@ -22,6 +22,7 @@ The rules:
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 
@@ -33,6 +34,10 @@ def group_of(red: dict) -> str:
     rid = str(red.get("id") or "check")
     if rid.startswith(SCREEN_PREFIX):
         return SCREEN_PREFIX + (str(red.get("route") or "").split("?")[0] or rid[len(SCREEN_PREFIX):])
+    from common.check_outcomes import diagnosis
+    kind, evidence = diagnosis(red)
+    if kind and not red.get("finding"):
+        return kind + "-" + hashlib.sha256(evidence.encode()).hexdigest()[:16]
     return rid.split("-")[0]
 
 
@@ -48,13 +53,11 @@ def hand_out(reds: list[dict], *, handed: dict[str, int], slots: int) -> list[di
 
 
 def decide(*, all_green: bool, reds: list[dict], lead_items: list[dict], lead_retired: list[str], round_no: int,
-           max_rounds: int, spent: float, ceiling: float, width: int, handed: dict[str, int], carried: int = 0,
-           starved: bool = False) -> dict:
+           max_rounds: int, spent: float, ceiling: float, width: int, handed: dict[str, int], carried: int = 0) -> dict:
     """``{"delivered", "groups", "ask", "stop"}``.
 
     ``carried``: how many planned items are still open and go into the next round's graph (they are work, though
-    neither the lead nor a red names them). ``starved``: the room left pays for none of the work left (out of money
-    before the ceiling is reached, each session needing its floor).
+    neither the lead nor a red names them). Only exhaustion of the total pauses work for funding.
 
     ``groups``: the reds the harness hands out (``hand_out``) beside ``lead_items``. ``ask``: "" or "budget" or "rounds",
     a question for an approver before the next round (the run waits for it; a no ends the run). ``stop``: only a
@@ -77,7 +80,7 @@ def decide(*, all_green: bool, reds: list[dict], lead_items: list[dict], lead_re
     ask = ""
     if not work_left:
         ask = "rounds"  # not green, nothing to hand out: a person looks (a round would repeat the last one)
-    elif (ceiling > 0 and spent >= ceiling) or starved:
+    elif ceiling > 0 and spent >= ceiling:
         ask = "budget"
     elif round_no >= max_rounds:
         ask = "rounds"

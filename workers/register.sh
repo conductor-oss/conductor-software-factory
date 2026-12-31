@@ -86,7 +86,7 @@ done
 
 echo "[register] workflows (bulk upsert, sub-workflows first)…"
 # Sub-workflows first, so a parent is registered after the children it starts.
-WORKFLOW_ORDER=(run_retrospective swarm_item swarm qa ship_run pr_review product deploy)
+WORKFLOW_ORDER=(run_retrospective swarm_item swarm_coder_plan_graph swarm_coder_coding_loop swarm_coder_work_graph swarm_coder swarm qa ship_run pr_review product_round_graph product deploy)
 workflow_files=()
 for wf in "${WORKFLOW_ORDER[@]}"; do
   workflow_files+=("workflows/$wf.json")

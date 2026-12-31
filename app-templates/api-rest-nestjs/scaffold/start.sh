@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
-if launch_running api; then echo "READY api http://127.0.0.1:${API_PORT:-18190}/healthz (already running)"; exit 0; fi
+if launch_reuse api; then exit 0; fi
 launch_port API_PORT 18190
 [ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error
 # Nest injects by decorator metadata, which tsc writes: the process runs the build, made again when src/ changed.

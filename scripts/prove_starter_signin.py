@@ -2,7 +2,7 @@
 import argparse
 import os
 import re
-import socket
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -11,7 +11,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'workers'))
-from common import app_templates, auth_gateway, build_intake
+from common import csf_port, app_templates, auth_gateway, build_intake
 
 
 TARGETS = {'webapp-react-springboot': ('WEB_PORT', '/api/v1/notes'), 'webapp-django': ('WEB_PORT', '/'),
@@ -20,13 +20,7 @@ TARGETS = {'webapp-react-springboot': ('WEB_PORT', '/api/v1/notes'), 'webapp-dja
            'api-rest-springboot': ('API_PORT', '/actuator/health')}
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        return str(sock.getsockname()[1])
-
-
-def prove(root, key, browser):
+def prove(root, key, browser, pair=None):
     work = root / key
     work.mkdir()
     template = app_templates.catalog()[key]
@@ -35,10 +29,23 @@ def prove(root, key, browser):
     issues = auth_gateway.problems(str(work))
     assert not issues, issues
     variable, resource = TARGETS[key]
-    port = free_port()
+    ports = csf_port.allocate([variable, 'DEX_PORT'], secrets.token_hex(16))
+    port = ports[variable]
     env = {name: value for name, value in os.environ.items() if not name.startswith(('OIDC_', 'AUTH_', 'CONDUCTOR_'))
            and name not in ('DATABASE_URL', 'DATA_DIR', 'RUN_DIR', 'APP_ORIGIN', 'COMPOSE_PROFILES')}
-    env.update({variable: port, 'DEX_PORT': free_port(), 'XDG_STATE_HOME': str(root / 'keys')})
+    env.update({**ports, 'XDG_STATE_HOME': str(root / 'keys')})
+    if pair:
+        # Keep each disposable PostgreSQL on the app's own Compose network.
+        import yaml
+        spec = work / 'docker-compose.yml'
+        stack = yaml.safe_load(spec.read_text())
+        db_password = secrets.token_hex(16)
+        stack['services']['database'] = {
+            'image': 'postgres:16.11-alpine', 'environment': {'POSTGRES_PASSWORD': db_password},
+            'healthcheck': {'test': ['CMD', 'pg_isready', '-U', 'postgres'], 'interval': '1s', 'retries': 30}}
+        stack['services']['api'].setdefault('depends_on', {})['database'] = {'condition': 'service_healthy'}
+        spec.write_text(yaml.safe_dump(stack))
+        env['DATABASE_URL'] = f'postgres://postgres:{db_password}@database:5432/postgres'
     django = key == 'webapp-django'
     origin = f'{"https" if django else "http"}://localhost:{port}'
     protected = '/' if django else '/api/notes'
@@ -64,6 +71,18 @@ def prove(root, key, browser):
         expect(page).to_have_url(re.compile('^' + re.escape(origin) + '/(?!auth/)'))
         assert page.request.get(origin + ('/auth/me' if django else '/auth/userinfo')).status == 200
         assert page.request.get(origin + resource).status == 200
+        if pair:
+            barrier, mine, other = pair
+            page.locator('input[name=title]').fill(mine)
+            page.get_by_role('button', name='Add note').click()
+            expect(page.get_by_text(mine, exact=True)).to_be_visible()
+            barrier.wait(60)
+            page.reload()
+            expect(page.get_by_text(mine, exact=True)).to_be_visible()
+            expect(page.get_by_text(other, exact=True)).to_have_count(0)
+            page.get_by_text('Service status').click()
+            expect(page.get_by_text('PostgreSQL', exact=True)).to_be_visible()
+            print('Isolated notes confirmed', origin, issuer, flush=True)
         if django:
             page.get_by_text('Sign out').first.click()
         else:
@@ -77,8 +96,29 @@ def prove(root, key, browser):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--parallel', action='store_true', help='Two independent React, API, PostgreSQL and Dex stacks')
     parser.add_argument('targets', nargs='*', help='starter IDs; defaults to the representative web/API stacks')
-    targets = parser.parse_args().targets or list(TARGETS)
+    args = parser.parse_args()
+    if args.parallel:
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        barrier = Barrier(2)
+
+        def stack(index):
+            with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
+                browser = driver.chromium.launch(channel=os.getenv('CHROME_CHANNEL', 'chrome'))
+                try:
+                    prove(Path(folder), 'webapp-react-fastify', browser, (barrier, f'copy-{index}', f'copy-{1-index}'))
+                except BaseException:
+                    barrier.abort()
+                    raise
+                finally:
+                    browser.close()
+
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(stack, [0, 1]))
+        raise SystemExit(0)
+    targets = args.targets or list(TARGETS)
     if set(targets) - TARGETS.keys():
         parser.error('supported proof targets: ' + ', '.join(TARGETS))
     with tempfile.TemporaryDirectory(prefix='factory-signin-') as folder, sync_playwright() as driver:

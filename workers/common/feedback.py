@@ -92,7 +92,8 @@ class FeedbackWatcher:
         self.run = str(run_id or "") or self.cid
         self.team = str(team or "")
         self.decider = decider
-        self.since = float(since_ts) if since_ts else time.time()
+        self.started = time.time()
+        self.since = float(since_ts) if since_ts else self.started
         self.every = max(int(every or 0), 0)
         self.checkpoint_every = max(int(checkpoint_every or 0), 0)
         self.worktree = worktree
@@ -103,6 +104,7 @@ class FeedbackWatcher:
         self.interrupted_by: dict | None = None
         self.stop_blocks = 0
         self._read = read
+        self._assigned: list[str] | None = None
 
     @property
     def active(self) -> bool:
@@ -147,10 +149,23 @@ class FeedbackWatcher:
         facts = list(bb.read_facts(self.cid, kind="directive", since=self.since))
         if self.run and self.run != self.cid:
             facts += bb.read_facts(self.run, kind="directive", since=self.since)
-        return facts
+        if self.since >= self.started:
+            return facts
+        # Messages from before this session: withdrawn ones are left out, and a stop has already done its work.
+        from common import team_board
+        active = {d.get("id") for d in team_board.active_directives([f["data"] for f in facts])}
+        return [{**f, "data": {**f["data"], "urgency": "advisory"}} if f["ts"] <= self.started else f
+                for f in facts if f["data"].get("id") in active]
 
     def _extra_targets(self) -> list[str]:
-        return [f"team:{self.team}"] if self.team else []
+        if self._assigned is None:
+            self._assigned = []
+            if self.run and self._read is None:
+                # One build can have several components. A message to any of them is for the agent that builds them.
+                from common import team_board
+                self._assigned = [name for name, it in team_board.fold_board(self.run)["items"].items()
+                                  if it.get("assignee") == self.item]
+        return ([f"team:{self.team}"] if self.team else []) + self._assigned
 
     # Live activity (state on demand): what this agent is doing right now, posted to the board at most
     # this often so a human, the UI, the API or another agent can ask for the current state at any time.
@@ -169,20 +184,15 @@ class FeedbackWatcher:
             pass
 
     def serve(self) -> None:
-        """Start what this session's tree asked the harness for: the shared QA instance (`qa-run --shared`), a QA
-        finding to check (a Docker command is served by the session itself: coding_agent._serve_docker). Only reads files and hands the work to a pool,
-        so it is called on a timer for the whole session (coding_agent.SERVE_INTERVAL_S), not only at a tool call:
-        the agent that asks is blocked in that very call until the answer comes. Served only at its next tool call (every few calls at
-        that), checks taking 1 to 11 s waited 100 to 674 s to start, until the agent's shell gave up (run R027)."""
+        """A tester waiting for the shared QA server cannot request startup on its next tool call."""
         if not (self.cid and self.item and self.worktree):
             return
         try:
-            # A QA finding is checked by the harness the moment its tester lists it (common/qa_live.py).
             from common import qa_live
             qa_live.tick(self.worktree, self.item, self.run)
         except Exception as e:  # noqa: BLE001 - a missed check is made by the round's own step
             import logging
-            logging.getLogger("coding-harness.workers.feedback").warning("live QA check not started: %s", e)
+            logging.getLogger("coding-harness.workers.feedback").warning("QA startup request failed: %s", e)
 
     def _channel(self) -> list[str]:
         """Both directions of the live team channel (common.team_channel): post what this session queued
@@ -373,3 +383,29 @@ def restore(worktree: str) -> dict | None:
     git.git(worktree, "checkout", sha, "--", ".")
     git.git(worktree, "reset", "-q")  # keep the branch index at HEAD; restored files are working changes
     return {"sha": sha, "files": files}
+
+
+class CommandFeedback(FeedbackWatcher):
+    """Receipts come from completed SDK tool calls, independently of the final report."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.commands = set()
+
+    def record_completed_command(self, command):
+        import shlex
+        command = command.strip()
+        self.commands.add(command)
+        # A successful "cd <this worktree> && command" also proves the exact
+        # command the report lists. Never strip a directory change to another tree.
+        prefix, sep, invocation = command.partition(" && ")
+        root = os.path.realpath(self.worktree)
+        if sep and prefix in {f"cd {shlex.quote(root)}", f'cd "{root}"'} and invocation.strip():
+            self.commands.add(invocation.strip())
+
+    def record_command(self, tool_input, result):
+        if isinstance(result, dict) and not (result.get("interrupted") or result.get("backgroundTaskId")
+                                             or result.get("is_error") or result.get("exitCode", result.get("exit_code", 0)) != 0
+                                             or tool_input.get("run_in_background")):
+            from common.exec import record_command_success
+            record_command_success(self.record_completed_command, str(tool_input.get("command") or ""), result.get("stdout"))

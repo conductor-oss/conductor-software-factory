@@ -9,9 +9,8 @@ cd "$(dirname "$0")"; . scripts/launch.sh
 launch_env
 JAR=api/target/app-0.1.0.jar
 
-if launch_running api; then
+if launch_reuse api; then
   export API_PORT="$(cat "$RUN_DIR/api.port")"
-  echo "READY api http://127.0.0.1:$API_PORT/actuator/health/readiness (already running)"
 else
   launch_port API_PORT 18201
   # Build the jar the first time, and again whenever a source is newer than it.
@@ -23,9 +22,7 @@ else
   launch_part api "http://127.0.0.1:$API_PORT/actuator/health/readiness" java -jar "$JAR"
 fi
 
-if launch_running web; then
-  echo "READY web http://127.0.0.1:$(cat "$RUN_DIR/web.port")/ (already running)"
-else
+if ! launch_reuse web; then
   launch_port WEB_PORT 18200
   # Install the front end's dependencies the first time, and again when package.json changed since.
   if [ ! -d web/node_modules ] || [ web/package.json -nt web/node_modules/.package-lock.json ]; then

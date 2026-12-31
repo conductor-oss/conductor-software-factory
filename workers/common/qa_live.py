@@ -1,29 +1,11 @@
-"""The harness's check of a QA finding, made the moment the finding exists.
-
-A tester lists a test as failing in its charter's `tests.json` (common/qa.py). A test its tester ran through the
-runner (recorded in the ledger) is decided by those runs: the harness running it again was QA on QA (2026-12-04).
-Only a finding listed WITHOUT such a run is checked: within seconds, and while the tester goes on working, the harness
-runs it on fresh copies of the code (or against the run's shared instance), outside any agent's sandbox. The verdict is written next to the test list (`checks.json`), posted on the
-board, and told to the tester at its next step:
-
-* **confirmed**: it failed every time. It is recorded and kept.
-* **denied**: it passed every time for the harness. What the tester saw came from its session; the finding is
-  thrown away unless the tester changes the test.
-* **fails sometimes**: a defect until someone shows the test is wrong; the tester is asked to make it reliable.
-
-Why here and not at the end of the round: the checks used to be one step after every tester had finished, one
-test after another. A round of twelve charters waited eleven minutes there while nothing else happened, and a
-tester learned that its finding did not hold only through the lead, a round later (QA run R112). The round's
-own step (`swarm/qa.py`, `qa_measure`) now only adds what no check has covered.
-
-`tick` is called from every agent session's board poll (common/feedback.py). It never blocks: each check starts as
-a Conductor workflow of its own (`qa_check`), on this machine's worker domain. The pool below only starts the run's
-shared app instance in the background.
-"""
+"""Serve shared apps and read immutable QA runner evidence. Existing qa_check tasks may
+still attach to a primary attempt. New manifests are scheduled by the round graph."""
 from __future__ import annotations
 
 import json
 import logging
+import shlex
+import tempfile
 import os
 import sys
 import threading
@@ -43,7 +25,7 @@ TAIL = 800
 # the cores, at most six, so that a timing-sensitive test still has a core to itself.
 RUNS_AT_ONCE = max(1, min((os.cpu_count() or 2) // 2, 6))
 # Runs a finding needs before it is called confirmed or denied on the spot, counting the tester's own.
-LIVE_RUNS = 2  # the tester's failing run and one of the harness's: a failure is confirmed once, not re-run
+LIVE_RUNS = 1
 
 _POOL = ThreadPoolExecutor(max_workers=RUNS_AT_ONCE, thread_name_prefix="qa-live")
 _SEEN: set[tuple] = set()
@@ -67,25 +49,39 @@ def _read_json(path: str, default):
         return default
 
 
+def evidence_dir(work):
+    """An agent's checkout and trial ledger are never the authoritative QA store."""
+    from common import csf_home, execution
+    path = csf_home.state() / "qa-evidence" / execution.digest(os.path.realpath(work))
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+def runner():
+    return [sys.executable, "-E", os.path.abspath(qa_run.__file__)]
+
+
 def run_test(work: str, command: str, *, label: str, env: dict, seconds: int = 0, shared: bool = False,
              stop_if=None) -> dict:
     """One harness run of one test, through the same runner a tester uses. ``stop_if``: the Conductor task that runs
     it has ended (task_watch.Watch.reason), and the run stops instead of finishing for a result nobody reads."""
     from common import check_execution
-    result_path = os.path.join(work, OUT_REL, f"{label}.result.json")
-    os.makedirs(os.path.dirname(result_path), exist_ok=True)
-    argv = [sys.executable, os.path.join(work, RUNNER_REL), *(["--shared"] if shared else []), "--label", label,
-            "--result", result_path, *(["--seconds", str(int(seconds))] if seconds else []), "--",
-            *check_execution.check_argv(command)]
-    # A shared run may leave the run's ONE shared instance up for the next test (the run's end stops it): reaping
-    # what escaped killed it the moment the harness's start-up probe ended, so every tester started it again inside
-    # its sandbox, where the CRM's API died (QA runs R241, R307).
-    from common import docker_relay  # its failing docker calls, shown under it as under a build check
+    from common import docker_relay
     docker_errors = docker_relay.errors_file(work)
-    r = check_execution.execute(argv, cwd=work, env={**env, docker_relay.ERRORS_ENV: docker_errors},
-                                stall_after_s=STALL_AFTER_S, reap_escaped=not shared, stop_if=stop_if)
-    failed_calls = docker_relay.take_errors(docker_errors)
-    found = _read_json(result_path, {})
+    root = evidence_dir(work)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        result_path = os.path.join(tmp, "result.json")
+        argv = [*runner(), *(["--shared"] if shared else []), "--label", label,
+                "--result", result_path, *(["--seconds", str(int(seconds))] if seconds else []), "--",
+                *check_execution.check_argv(command)]
+        # Only the worker launches the installed adapter and consumes its result.
+        # Never execute the editable reproduction helper as the worker.
+        environment = {**env, docker_relay.ERRORS_ENV: docker_errors, "QA_ROOT": os.path.abspath(work),
+                       "CSF_QA_RECEIPTS": str(root / "attempts"), "QA_RUN_BY": "harness"}
+        r = check_execution.execute(argv, cwd=work, env=environment,
+                                    stall_after_s=STALL_AFTER_S, reap_escaped=not shared, stop_if=stop_if)
+        failed_calls = docker_relay.take_errors(docker_errors)
+        found = _read_json(result_path, {})
     out = str((found if isinstance(found, dict) else {}).get("out") or os.path.join(work, OUT_REL, label))
     signals = []
     try:
@@ -98,13 +94,33 @@ def run_test(work: str, command: str, *, label: str, env: dict, seconds: int = 0
     except OSError:
         pass
     perf = _read_json(os.path.join(out, "perf.json"), {})
-    from common import check_outcomes as verification
-    return verification.annotate({"command": command, "exitCode": r.exit_code, "stalled": bool(r.stalled), "seconds": round(r.duration_seconds or 0, 1),
+    return observation({"command": command, "exitCode": r.exit_code, "stalled": bool(r.stalled), "seconds": round(r.duration_seconds or 0, 1),
             "output": check_execution.failure_output(docker_relay.with_errors((r.stdout or "") + (r.stderr or ""),
                                                                               failed_calls if r.exit_code else ""),
                                                      r.exit_code != 0, TAIL),
             "out": out, "signals": signals,
-            "perf": perf if isinstance(perf, dict) else {}, **({"stoppedBy": r.limited} if r.limited else {})})
+            "perf": perf if isinstance(perf, dict) else {}, **({"stoppedBy": r.limited} if r.limited else {})}, found, required=bool(qa_run.charter_of(argv[argv.index("--") + 1:])))
+
+
+def observation(row, receipt, *, required=True):
+    """Logs are diagnostics. Only the matching adapter and exit status establish a test outcome."""
+    from common import check_outcomes
+    if not required:
+        return check_outcomes.annotate(row)
+    receipt = receipt if isinstance(receipt, dict) else {}
+    code, kind = row.get("exitCode"), receipt.get("kind")
+    outcome = check_outcomes.classify(row)
+    if outcome in ("PASS", "ASSERTION_FAILED"):
+        outcome = "UNRESOLVED"
+    if (receipt.get("attempt") and receipt.get("exitCode") == code
+            and not row.get("stalled") and not row.get("stoppedBy")):
+        if (kind, code) == ("pass", 0):
+            outcome = "PASS"
+        elif (kind, code) == ("assertion", 1):
+            outcome = "ASSERTION_FAILED"
+    owner, recovery = check_outcomes.ROUTES[outcome]
+    return {**row, "outcome": outcome, "owner": owner, "recovery": recovery,
+            **{k: receipt.get(k) for k in ("attempt", "kind", "sha", "purpose")}}
 
 
 def read_ledger(work: str) -> list[dict]:
@@ -123,34 +139,40 @@ def read_ledger(work: str) -> list[dict]:
 
 
 def earlier_runs(ledger: list[dict], work: str, charter: str, command: str, shared: bool) -> list[dict]:
-    """The runs of this test already made through the runner: the same command, the same way (shared or an
-    instance of its own), on the charter's scripts as they are now. A run of an older version of the scripts, or
-    one that tested nothing, does not count. ``own`` marks the harness's."""
+    """Only a matching worker receipt can spare the scheduled run. The trial ledger is diagnostic."""
     from common import check_execution
     try:
-        want = " ".join(check_execution.check_argv(command))
+        argv = check_execution.check_argv(command)
+        if qa_run.charter_of(argv) != charter:
+            return []
     except ValueError:
         return []
-    sha = test_hash(work, charter, want)
-    from common import check_outcomes as verification
-    rows = []
-    for e in ledger:
-        if (e.get("charter") != charter or e.get("sha") != sha or e.get("command") != want
-                or bool(e.get("shared")) != bool(shared) or e.get("exitCode") in qa.NOT_RUN_CODES
-                or str(e.get("label") or "").startswith(("probe-", "kept-"))):
-            continue
-        folder = str(e.get("out") or "")
-        row = {"exitCode": e.get("exitCode"), "stalled": False, "seconds": e.get("seconds") or 0.0,
-               "own": e.get("by") == "harness", "out": folder}
-        if row["exitCode"] != 0:
-            try:
-                with open(os.path.join(folder, "output.txt"), "rb") as fh:
-                    fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL))
-                    row["output"] = fh.read().decode(errors="replace")
-            except OSError:
-                pass
-        rows.append(verification.annotate(row))
-    return rows
+    key, sha = qa_run.execution_key(work, argv, bool(shared))
+    e = _read_json(evidence_dir(work) / "attempts" / key, None)
+    if e is None:
+        return []
+    if (not isinstance(e, dict) or e.get("attempt") != key or e.get("sha") != sha
+            or e.get("purpose") != "primary" or not isinstance(e.get("exitCode"), int)):
+        return [observation({"exitCode": 69, "stalled": False, "own": True, "seconds": 0,
+                             "output": "Missing or conflicting QA receipt"}, {})]
+    folder = str(e.get("out") or "")
+    row = {"exitCode": e["exitCode"], "stalled": False, "seconds": e.get("seconds") or 0.0,
+           "own": True, "out": folder}
+    if row["exitCode"] != 0:
+        try:
+            with open(os.path.join(folder, "output.txt"), "rb") as fh:
+                fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL))
+                row["output"] = fh.read().decode(errors="replace")
+        except OSError:
+            pass
+    try:
+        with open(os.path.join(folder, "signals.jsonl"), encoding="utf-8") as fh:
+            row["signals"] = [json.loads(line) for line in fh]
+    except (OSError, ValueError):
+        row["signals"] = []
+    row.update(perf=_read_json(os.path.join(folder, "perf.json"), {}))
+    return [observation(row, e)]
+
 
 
 def test_hash(work: str, charter: str, command: str) -> str:
@@ -196,8 +218,8 @@ def serve_shared(work: str) -> bool:
     def start() -> None:
         try:
             from common import check_execution
-            r = check_execution.execute([sys.executable, os.path.join(work, RUNNER_REL), "--start-shared"], cwd=work,
-                                        env=env(work), stall_after_s=STALL_AFTER_S, reap_escaped=False)
+            r = check_execution.execute([*runner(), "--start-shared"], cwd=work,
+                                        env={**env(work), "QA_ROOT": os.path.abspath(work)}, stall_after_s=STALL_AFTER_S, reap_escaped=False)
             if r.exit_code != 0:
                 with open(request + ".problem", "w", encoding="utf-8") as fh:
                     fh.write(((r.stdout or "") + (r.stderr or "")).strip()[-800:] or "the shared instance did not start")
@@ -214,52 +236,11 @@ def serve_shared(work: str) -> bool:
     return True
 
 
-def _answered_on_code(work: str, command: str) -> bool:
-    """This very test already passed or failed on this very code in a QA run on this host (swarm/qa.py records both):
-    it answers the same, and checking it again is a run for nothing. QA run R173 checked 16 findings that earlier
-    runs on the same code had settled (2026-12-04)."""
-    try:
-        from swarm import qa as qa_tasks
-        script = (qa_tasks._TEST_SCRIPT.findall(str(command or "")) or [""])[0]
-        return bool(script) and (script in qa_tasks._passed_on_tree(work) or script in qa_tasks._failed_on_code(work))
-    except Exception:  # noqa: BLE001 - when in doubt, the check runs
-        return False
-
-
 def tick(work: str, charter: str, run: str) -> int:
-    """Start the harness's check of every finding of this charter that has none yet; how many were started. Called
-    from an agent session's poll, so it only reads a file and hands work to the pool."""
-    if not (work and charter and os.path.isfile(os.path.join(work, qa.APP_FILE))
-            and os.path.isfile(os.path.join(work, RUNNER_REL))):
-        return 0
-    serve_shared(work)
-    app = _read_json(os.path.join(work, qa.APP_FILE), {})
-    if str(app.get("targetUrl") or "").strip():
-        return 0  # a deployed target is read by the round's own step, a few runs, never hammered
-    started = 0
-    for raw in qa.read_manifest(work, charter):
-        if str(raw.get("result")) != "fail" or _is_load(raw) or not qa.in_scope(raw, app.get('requestedSuites')):
-            continue  # a finding is a test its tester says fails; a load test is measured alone, at the round's end
-        shared = qa.is_shared(raw, app)
-        test = {**raw, "command": qa.inner_command(raw.get("command"))}
-        sha = test_hash(work, charter, test["command"])
-        key = (os.path.realpath(work), charter, str(test.get("id")), sha, test["command"], shared)
-        with _LOCK:
-            if key in _SEEN:
-                continue
-            _SEEN.add(key)
-        if qa.script_problem(test, charter, work):
-            continue
-        if earlier_runs(read_ledger(work), work, charter, test["command"], shared) or _answered_on_code(work, test["command"]):
-            # Its tester ran this very version of the test through the runner: that run is the finding's result. The
-            # harness checking it again is QA on QA (the person, 2026-12-04).
-            continue
-        if start_check(work, charter, test, shared, sha, run):
-            started += 1
-        else:
-            with _LOCK:   # not started: the next poll tries again
-                _SEEN.discard(key)
-    return started
+    """A tester may still be writing or running a declared test. Only service startup belongs here."""
+    if work and charter and os.path.isfile(os.path.join(work, qa.APP_FILE)):
+        serve_shared(work)
+    return 0
 
 
 CHECK_WORKFLOW = "qa_check"
@@ -286,9 +267,10 @@ def start_check(work: str, charter: str, test: dict, shared: bool, sha: str, run
 def check(work: str, charter: str, test: dict, shared: bool, sha: str, run: str) -> dict:
     """Run one finding until it has ``LIVE_RUNS`` runs (the tester's count), judge it, write the verdict down and
     tell its tester."""
-    app = _read_json(os.path.join(work, qa.APP_FILE), {})
-    before = [r for r in earlier_runs(read_ledger(work), work, charter, test["command"], shared) if not r["own"]]
-    want = LIVE_RUNS if shared or not app.get("exclusive") else qa.EXCLUSIVE_RUNS
+    before = earlier_runs(read_ledger(work), work, charter, test["command"], shared)
+    if before:
+        return {"status": qa.classify(test, before), "runs": before, "sha": sha}
+    want = LIVE_RUNS
     label = qa._slug(f"live-{charter}-{test.get('id')}", 60)
     environment = env(work)
     mine = [run_test(work, test["command"], label=f"{label}-{k}", env=environment, shared=shared)
@@ -323,14 +305,5 @@ def check(work: str, charter: str, test: dict, shared: bool, sha: str, run: str)
 
 def told(test: str, status: str, runs: str, said: str) -> str:
     """What the tester hears about its finding, at its next step."""
-    head = f"HARNESS CHECK of your test `{test}` (run on fresh copies, outside your session):"
-    if status == "confirmed":
-        return f"{head} CONFIRMED, it failed {runs}. It is recorded and kept. Go on to the next thing."
-    if status == "not_reproduced":
-        return (f"{head} DENIED, it passed every run. What you saw came from your session or from timing, not from "
-                "the code. The finding is thrown away as it stands: fix the test so that it fails for the harness too, "
-                "or remove its entry.")
-    if status == "intermittent":
-        return (f"{head} it FAILS SOMETIMES ({runs}). A requirement that must always hold and sometimes does not is a "
-                "defect: make the test fail every time (more iterations, a tighter race), or say why it cannot.")
-    return f"{head} it COULD NOT RUN ({said or 'no output'}). Fix its command or its script."
+    return (f"QA evidence for `{test}`: {status}, {runs}. {said} "
+            "The lead reviews recorded evidence. Resolve missing prerequisites before requesting another attempt.")

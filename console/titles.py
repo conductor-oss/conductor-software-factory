@@ -27,7 +27,7 @@ SYSTEM = ("You name runs of a software factory: a team of agents building, testi
 # a title of its own, so a product run, its two builds and a QA run read as four unrelated jobs (the person's
 # rule, 2026-12-03).
 LINE_KIND = "run_title_line"   # on the line's first run: the titles its later runs took, so no two are alike
-KIND_WORDS = {"swarm": "build", "qa": "qa", "product": "product", "deploy": "deploy",
+KIND_WORDS = {"swarm": "build", "swarm_coder": "build", "swarm_coder_v3": "build", "qa": "qa", "product": "product", "deploy": "deploy",
               "pr_review": "review"}
 
 

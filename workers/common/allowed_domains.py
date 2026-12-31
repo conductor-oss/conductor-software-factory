@@ -7,6 +7,7 @@ DEFAULT_ALLOWED_DOMAINS = [
     "pypi.org", "files.pythonhosted.org",
     "proxy.golang.org", "sum.golang.org", "storage.googleapis.com",
     "repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "services.gradle.org",
+    "plugins-artifacts.gradle.org", "repo.gradle.org",
     "crates.io", "static.crates.io", "index.crates.io",
     "rubygems.org", "index.rubygems.org",
     "playwright.download.prss.microsoft.com", "cdn.playwright.dev", "playwright.azureedge.net",

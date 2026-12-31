@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"; . scripts/launch.sh
 [ "${1:-}" = "--help" ] && { launch_help; exit 0; }
 launch_env
-if launch_running web; then echo "READY web http://127.0.0.1:${WEB_PORT:-18150}/ (already running; ./stop.sh stops it)"; exit 0; fi
+if launch_reuse web; then exit 0; fi
 command -v flutter >/dev/null 2>&1 || { echo "Flutter (stable, 3.47 or later) is needed: https://docs.flutter.dev/get-started/install" >&2; exit 1; }
 launch_port WEB_PORT 18150
 API_BASE_URL="${API_BASE_URL:-http://localhost:18100}"

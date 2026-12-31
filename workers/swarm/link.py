@@ -11,6 +11,7 @@ import os
 import re
 import tempfile
 import time
+from urllib.parse import urlencode
 
 from conductor.client.worker.worker_task import worker_task
 
@@ -194,6 +195,63 @@ def _inherit_chore_owner(run):
                                                          "choreParent": parent})
 
 
+def _actions_target(slug, number):
+    """Resolve the failed run before choosing between branch repair and existing-PR repair."""
+    run = github.api_json_retry(f"repos/{slug}/actions/runs/{number}")
+    label = f"GitHub Actions run {number} in {slug}"
+    if (run.get("repository") or {}).get("full_name", "").casefold() != slug.casefold():
+        raise InputError(f"{label} returned a different repository")
+    if run.get("conclusion") != "failure":
+        raise InputError(f"{label} concluded {run.get('conclusion')}, not failure")
+    branch = run.get("head_branch")
+    if not branch:
+        raise InputError(f"{label} has no head branch")
+    # Push runs can list unrelated PRs against other repositories that track this branch.
+    if not str(run.get("event")).startswith("pull_request"):
+        return branch, None
+    # Run deaeb563: never fetch a PR branch by name from the base repository. Fork runs can
+    # omit pull_requests, so require a unique match on the commit, repository and branch.
+    sha = run.get("head_sha")
+    source = (run.get("head_repository") or {}).get("full_name")
+    if not source or not sha:
+        raise InputError(f"{label} has no verifiable head. Give the pull request URL.")
+    candidates = run.get("pull_requests") or []
+    if not candidates:
+        query = urlencode({"state": "open", "head": f"{source.split('/')[0]}:{branch}"})
+        candidates = github.api_json_retry(f"repos/{slug}/pulls?{query}", paginate=True)
+    matches = set()
+    for candidate in candidates:
+        base = (candidate.get("base") or {}).get("repo") or {}
+        if base.get("id") != run["repository"].get("id"):
+            continue
+        head = candidate.get("head") or {}
+        repo = (head.get("repo") or {}).get("full_name") or source
+        if (repo.casefold() == source.casefold() and candidate.get("state", "open") == "open"
+                and head.get("sha") == sha
+                and head.get("ref") == branch and candidate.get("number")):
+            matches.add(int(candidate["number"]))
+    if len(matches) != 1:
+        raise InputError(f"{label} has no unique matching pull request. Give the intended PR URL.")
+    return branch, {"number": matches.pop(), "repo": source, "sha": sha}
+
+
+def _check_github_head(slug, pr, info, publish):
+    head = pr.get("headRepo")
+    if not head or not pr.get("head") or not pr.get("headSha"):
+        raise InputError("The pull request head is unavailable. Check repository access.")
+    same = head.casefold() == slug.casefold()
+    if same and pr.get("crossRepository"):
+        raise InputError("Cannot verify the pull request fork. Check repository access.")
+    if publish == "none":
+        return
+    # GitHub can grant base maintainers write access to just this fork branch.
+    if not same and pr.get("maintainerCanModify") and info.get("canPush"):
+        return
+    writer = info if same else github.repo_info(head)
+    if writer["slug"].casefold() != head.casefold() or not writer.get("canPush"):
+        raise InputError(f"Write access to {head} is required. Authorize a writer or set publish=none.")
+
+
 @worker_task(task_definition_name="swarm_intake")
 def swarm_intake(task):
     """Turn the run's input into a checkout and a request. With a link: parse it, fetch the issue or pull
@@ -204,7 +262,7 @@ def swarm_intake(task):
         run_id = str(i.get("runId") or task.workflow_instance_id)
         link = str(i.get("link") or "").strip()
         repo_path = str(i.get("repoPath") or "").strip()
-        admission = policy.admit(task, "swarm", repo_path)
+        admission = policy.admit(task, "swarm_coder", repo_path)
         if admission is not None:
             return admission
         asked = str(i.get("description") or "").strip()
@@ -269,24 +327,15 @@ def swarm_intake(task):
         uploads = []
         _failing = []
         ci_failed = kind == "ci_run"
-        if kind == "ci_run":
-            # A failing Actions run on a branch with no pull request (e.g. main went red after a merge): start from
-            # the branch tip and open a fix PR against it. The run's conclusion and branch are read once here;
-            # the failed-log evidence comes through the same Actions path as a PR's failing CI (linked_context),
-            # not a second log fetcher.
+        linked_pr = None
+        if ci_failed:
             if project:
                 raise InputError("Use a change request for this provider")
-            meta = github.run_view(slug, number)
-            conclusion = str(meta.get("conclusion"))
-            if conclusion.lower() != "failure":
-                raise InputError(f"GitHub Actions run {number} in {slug} concluded {conclusion}, not failure")
-            if str(meta.get("event") or "").startswith("pull_request"):
-                # A pull request's run: its head branch can live in a fork, so fetching it here would fail and retry.
-                raise InputError(f"GitHub Actions run {number} in {slug} belongs to a pull request: "
-                                 "give the pull request's link, which continues it until its CI passes")
-            branch = str(meta.get("headBranch") or "").strip()
-            if not branch:
-                raise InputError(f"GitHub Actions run {number} in {slug} has no head branch")
+            branch, linked_pr = _actions_target(slug, number)
+            if linked_pr:
+                kind, number = "pull", linked_pr["number"]
+                target.update(kind=kind, number=number, runUrl=ref.url)
+        if kind == "ci_run":
             start = _start_ref(work, clone, f"refs/heads/{branch}", run_id)
             run_url = f"https://github.com/{slug}/actions/runs/{number}"
             from common import linked_context
@@ -305,17 +354,24 @@ def swarm_intake(task):
                 pr = github.pr_view(slug, number)
                 if str(pr.get("state") or "").upper() != "OPEN":
                     raise InputError(f"pull request #{number} is not open")
+                _check_github_head(slug, pr, info, publish)
+                if linked_pr and (pr["headRepo"].casefold() != linked_pr["repo"].casefold()
+                                  or pr["headSha"] != linked_pr["sha"] or pr["head"] != branch):
+                    raise InputError(f"PR #{number} no longer matches the failed run. Use its current PR URL.")
                 discussion = github.pr_comments(slug, number)
                 uploads = (discussion.get("attachments") or {}).get("urls", [])
                 feedback = discussion.get("feedback") or ""
                 _failing, ci_text = ci_failures(slug, number)
-            ci_failed = bool(_failing)
+            ci_failed = ci_failed or bool(_failing)
+            if linked_pr:
+                ci_text = f"Linked failure: {ref.url}\n{ci_text}"
             start = _start_ref(work, clone, f"refs/heads/{pr['head']}" if project else f"refs/pull/{number}/head", run_id)
             if git.git(work, "rev-parse", start).stdout.strip() != pr["headSha"]:
                 raise InputError("Change request moved during intake. Refresh the revision.")
             if contextual:
                 if not git.git(work, "merge-base", "--is-ancestor", pr["headSha"], "HEAD", check=False).code:
-                    start = ""
+                    if not linked_pr:
+                        start = ""
                 elif git.git(work, "merge-base", "--is-ancestor", "HEAD", pr["headSha"], check=False).code:
                     raise InputError("The checkout and the change request diverged. Choose the intended revision.")
             description = compose_pull(slug, pr, feedback, ci_text, asked)
@@ -403,6 +459,11 @@ def _summary(i: dict, target: dict) -> str:
 
 @worker_task(task_definition_name="swarm_publish")
 def swarm_publish(task):
+    from common.execution import publish
+    return publish(task, "swarm_publish", _publish)
+
+
+def _publish(task):
     """Push the delivered branch and open a draft pull request (or, for a pull request link, push to its
     branch and comment). Nothing is published when the run did not deliver or publishing is off."""
     i = task.input_data or {}
@@ -435,6 +496,10 @@ def swarm_publish(task):
             # Push to the pull request's own branch (in the fork, for a pull request from one). A plain push:
             # if someone pushed to it meanwhile, git refuses and the run reports it rather than overwrite.
             current = project.pull(target["number"]) if project else github.pr_view(slug, target["number"])
+            if not project:
+                if current.get("state") != "OPEN" or current.get("base") != target.get("base"):
+                    raise InputError("Pull request closed or retargeted after intake. Refresh before publishing.")
+                _check_github_head(slug, current, github.repo_info(slug), publish)
             if (current["headSha"] not in (target.get("headSha"), delivered_head)
                     or current["head"] != target["headBranch"] or current["headRepo"] != target["headRepo"]):
                 raise InputError("Change request moved after intake. Refresh before publishing.")
@@ -477,14 +542,16 @@ def swarm_publish(task):
         return ok(task, {"published": True, "sourceHead": i.get("head"), "pullRequest": pr, "pushed": pushed, "pushedTo": owner_repo,
                          "harnessRef": harness_ref},
                   [f"[swarm_publish] {pr['url']} (draft) from {owner_repo}:{branch}"])
+    except InputError as e:
+        return fail(task, "swarm_publish", e, terminal=True)
     except Exception as e:  # noqa: BLE001
         return fail(task, "swarm_publish", e)
 
 
-def _decide(state: str, round_no: int, rounds: int, remaining: float) -> str:
+def _decide(state: str, round_no: int, rounds: int, funded: bool) -> str:
     if state == "green":
         return "ready"
-    if state == "red" and round_no < rounds and remaining >= 1.0:
+    if state == "red" and round_no < rounds and funded:
         return "followup"
     return "stop"
 
@@ -587,8 +654,18 @@ def swarm_ci(task):
         rounds = int(i["ciRounds"]) if i.get("ciRounds") not in (None, "") else 2
         from common import permissions
         # With any money an approver added while the run built (swarm_round's budget request).
-        remaining = permissions.ceiling(str(i.get("runId") or ""), i.get("ceilingUsd")) - float(i.get("spentUsd") or 0)
-        nxt = _decide(state, round_no, rounds, remaining)
+        from common import run_budget, budget_gate
+        owner, base = run_budget.scope(str(i.get("runId") or ""), i.get("ceilingUsd"))
+        limit = permissions.ceiling(owner, base)
+        ledger = budget_gate.read_spend(owner) if owner else {}
+        spent = ledger["usd"] if ledger.get("fact_count") else float(i.get("spentUsd") or 0)
+        remaining = limit - spent if limit > 0 else 0
+        # The repair's first paid task will ask for funding if necessary.
+        denied = remaining <= 0 and limit > 0 and permissions.budget_denied(owner, limit)
+        nxt = _decide(state, round_no, rounds, not denied)
+        if nxt == "followup" and int(i.get("usedExecutionPasses") or 0) >= 5:
+            nxt, reason = "none", "Five build passes consumed. Review the published CI failures."
+
         request = ("The repository's CI failed on this pull request. Make it pass; do not weaken, skip or delete "
                    f"checks.\n\n{logs}") if state == "red" else ""
         return ok(task, {"requiredCi": delivery.names(list(required) + [c["name"] for c in failing]),
@@ -637,6 +714,9 @@ def swarm_delivery(task):
         d = delivery.settle(i["contract"], i.get("local") or {}, i.get("publication") or {},
                             i.get("ci") or {}, i.get("child") or {})
         child = i.get("child") or {}
+        from common import run_budget, budget_gate
+        owner, _ = run_budget.scope(task.workflow_instance_id, None)
+        spend = budget_gate.read_spend(owner)
         final = bool(d["delivered"] and child.get("delivery"))
         head = d.get("publishedHead") or d["localHead"]
         handoff = child.get("sourceHandoff") if final else i.get("handoff")
@@ -646,7 +726,8 @@ def swarm_delivery(task):
                          "head": head, "sourceHandoff": handoff,
                          "branch": child.get("branch") if final else i.get("branch"),
                          "ready": child.get("readyForReview") if final else i.get("ready"),
-                         "spendUsd": round(float(i.get("spent") or 0) + float(child.get("spendUsd") or 0), 6)},
+                         "spendUsd": spend["usd"] if spend["fact_count"] else
+                         round(float(i.get("spent") or 0) + float(child.get("spendUsd") or 0), 6)},
                   [f"[delivery] {d['verdict']} {d['reason']}"])
     except Exception as e:
         return fail(task, "swarm_delivery", e)

@@ -88,7 +88,7 @@ def test_each_agent_uses_its_profile_role_and_limits(tmp_path, monkeypatch, role
         assert kwargs["skill_role"] == role
         assert kwargs["skills"] == (inputs["skills"] if role == "code" else "none")
         assert (kwargs["backend"], kwargs["model"], kwargs["effort"]) == ("codex", expected, "low")
-        assert "max_turns" not in kwargs and kwargs["max_budget_usd"] == 1
+        assert "max_turns" not in kwargs and "max_budget_usd" not in kwargs
         return {"ok": True}
     monkeypatch.setattr(worker, "run_coding_agent", capture)
     tier = {"agent": "codex", "model": expected, "effort": "low", "maxTurns": 2, "maxBudgetUsd": 1}
@@ -229,9 +229,9 @@ def test_delegation_keeps_the_chore_commit_model_and_budget_and_cannot_recurse()
     definition = json.loads((Path(__file__).parents[1] / "workflows/chore.json").read_text())
     routes = next(t for t in definition["tasks"] if t["taskReferenceName"] == "route")["decisionCases"]
     child, collect, _ = routes["swarm"]
-    assert child["subWorkflowParam"] == {"name": "swarm"}
+    assert child["subWorkflowParam"] == {"name": "swarm_coder"}
     inputs = child["inputParameters"]
-    assert (inputs["base"], inputs["ceilingUsd"]) == ("${work.output.head}", "${work.output.remainingUsd}")
+    assert (inputs["base"], inputs["ceilingUsd"]) == ("${work.output.head}", "${workflow.input.ceilingUsd}")
     assert inputs["maxWidth"] == 2 and inputs["publish"] == "none"
     assert inputs["modelPolicy"] == "${workflow.input.modelPolicy}" and inputs["skills"] == "${workflow.input.skills}"
     assert collect["name"] == "chore_collect"
@@ -239,5 +239,5 @@ def test_delegation_keeps_the_chore_commit_model_and_budget_and_cannot_recurse()
     for branch in (first, second):
         assert len(branch) == 1 and branch[0]["name"] == "chore_lead"
         specialist = branch[0]["inputParameters"]
-        assert specialist["remainingUsd"] == "${work.output.specialistUsd}"
+        assert specialist["remainingUsd"] == "${workflow.input.ceilingUsd}"
         assert specialist["assignment"] and not specialist.get("allowDelegation")

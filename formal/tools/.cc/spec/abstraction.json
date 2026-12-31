@@ -1,0 +1,44 @@
+{
+  "module": "Tools",
+  "config": "Tools.cfg",
+  "state": [
+    "phase",
+    "decision"
+  ],
+  "result": "decision",
+  "adapter": "python3 adapter.py",
+  "mutants": [
+    {
+      "invariant": "NoUnauthorizedInstall",
+      "next": "NextGrant"
+    },
+    {
+      "invariant": "RecoveryWins",
+      "next": "NextStale"
+    },
+    {
+      "invariant": "NoDuplicateAttempt",
+      "next": "NextRepeat"
+    },
+    {
+      "invariant": "MissingNeedsInstall",
+      "next": "NextSkip"
+    },
+    {
+      "invariant": "DenialBinds",
+      "next": "NextDeny"
+    },
+    {
+      "invariant": "PreserveExisting",
+      "next": "NextLose"
+    },
+    {
+      "invariant": "KeepAssessment",
+      "next": "NextDiscard"
+    },
+    {
+      "invariant": "NoUncheckedSuccess",
+      "next": "NextPass"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ from the harness is declared once per platform, in `workers/common/stacks.py`:
 | Field | What the harness does with it |
 |---|---|
 | `markers` | Detects the pack from files in the tree (`go.mod`, `Package.swift`, `pubspec.yaml`, ...). |
-| `tools` | Checks the host right after planning (`swarm_host_check`). A missing toolchain (no Xcode for an iOS app) becomes one request to an approver, and the step looks at the host every 5 s until its tools work: installing it is enough, with or without a grant. A grant that leaves a tool missing keeps the step waiting, and its progress says which probe still fails. Denied, the run builds without it and the board says so. |
+| `tools` | The worker checks each tool and required version after planning. A failed probe opens a [worker setup request](PERMISSIONS.md). The worker verifies each approved installation and asks again if the probe still fails. It detects manual recovery every five seconds and respects an explicit refusal. |
 | `caches` | Points the pack's caches inside the tree for every session and check run (the sandbox writes only there). |
 | `hosts` | Adds the pack's package hosts to the sandbox's allowed hosts for this run only. |
 | `tests` | Gives the pack's test runners the expected-duration wrappers (`common/test_budget.py`). |
@@ -39,9 +39,9 @@ choice from step to step.
 
 ## JVM dependencies (Gradle, Maven)
 
-Inside the agent sandbox Java cannot download: the sandbox reaches the network only through a proxy set in
-environment variables, and the JVM does not read them. So a JVM project's plugins and libraries are fetched on the
-host, by the same host service as the device jobs below:
+Build tools use the network for missing packages. Existing grants apply. When a repository requires approval,
+the factory requests the exact host. A denial stays in effect. Gradle and Maven can also warm their caches
+with the following commands.
 
 ```
 .cc-cache/bin/deps gradle [--dir android-app] [:app:assembleDebug :app:test ...]   # default task: dependencies
@@ -50,8 +50,7 @@ host, by the same host service as the device jobs below:
 
 It runs the named Gradle tasks (task names only, never a shell line; the project's `gradlew` through `sh`, else the
 host's `gradle`) or Maven's `dependency:go-offline` (`mvnw`, else `mvn`) in that folder, with the tree's own caches
-(`.cc-cache/gradle`, `.cc-cache/m2`, the ones every session and check uses), so builds afterwards run `--offline`
-(Maven `-o`). Agents run it again after adding a dependency; they never ask for network access for Gradle or Maven.
+(`.cc-cache/gradle`, `.cc-cache/m2`). Builds can fetch missing dependencies as needed.
 A fetch has no time limit, only the progress rule: no output and next to no CPU for 300 s stops it. One run's
 Android app never compiled in three rounds before this: its cache held only an earlier spike's artifacts.
 

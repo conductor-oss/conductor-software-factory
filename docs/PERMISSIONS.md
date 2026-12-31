@@ -1,5 +1,34 @@
 # Permissions: what the agents need and are not allowed
 
+## Permissions in the console
+
+Administrators can open **Permissions** in the footer after **Settings**. Search by target,
+repository or run and filter by permission type and status. The three views show the factory
+defaults, standing repository grants and individual requests across runs.
+
+Under **Factory**, use **Add rule** for a DNS hostname or an executable. Use **Edit** for
+existing targets, including protected settings files. A tool grant permits installation of
+that executable's package on the worker. Review the target before saving a factory rule.
+
+| Choice | Behavior for new requests in private workflows |
+|---|---|
+| Granted | Automatically approve this exact target across repositories. |
+| Not granted | Decline this request across repositories. |
+| Ask each time | Ask once for this target in each run, even with an existing repository grant. |
+| Restore default | Remove the override and apply repository approvals and built-in policy again. |
+
+Existing decisions on a run stand. Respond to outstanding requests on the run page.
+Repository grants remain scoped to that repository. The worker recognizes a CSF run clone
+by its location and local Git origin, and a continuation worktree by its shared Git directory.
+The board stores overrides and decisions. Older machine-local grants are still read.
+
+Agent tool entries show the default tool policy. Individual roles may have fewer tools.
+These settings control factory requests and supported sandbox host lists. They do not
+configure a system firewall, change credentials or open a closed session. Public workers
+do not inherit private factory overrides. Project boundaries, Git metadata protection and
+per-run budget and round decisions remain enforced.
+
+
 ## Network access during an agent session
 
 Build, Product, QA, Review, Deploy and Chore use the same session entry point. Claude shell
@@ -33,6 +62,27 @@ A missing wrapped test runner requests its executable automatically. For other t
 run `require-tool NAME` from an agent shell. Install the executable on the worker's PATH
 or use the normal tool approval flow. The worker checks for it before continuing. A
 project-local wrapper such as `./gradlew` belongs to the repository.
+
+An install grant covers one requested executable. The worker serializes installs for
+the same package and looks for the command again after taking the lock. For example,
+Homebrew supplies `mksquashfs` and `unsquashfs` through `squashfs`. Package names
+come from the worker's mapping or the requested executable. Installer suggestions
+never authorize a different package.
+
+A failed attempt suppresses identical installs on that run while the worker and
+installer configuration remain the same. Install the executable on the worker PATH
+and retry the command. A different worker environment or corrected package mapping
+can use the original grant. A worker that restarts checks for the executable again.
+
+An explicit denial still blocks the session. If installation failed after a grant,
+a lead reviewing failed checks can return a structured repair proposal with
+`unavailableTools`. The factory skips caching that review. Unchanged checks keep
+their measured results and review edits go through measurement. An unresolved
+tool cannot pass a final review.
+
+Run `make prove-tools` for the model and the isolated recovery evaluation.
+Use `workers/.venv/bin/python scripts/prove_tool_recovery.py --postgres` to repeat
+the evaluation on a disposable local PostgreSQL database.
 
 Claude and Antigravity file tools request permission before writing protected agent
 settings. A write outside the checkout or into Git metadata stays forbidden. Shell
@@ -105,19 +155,14 @@ re-issued the same work.
      waits for the tool and runs when it is there; only a deny leaves it unrun, and the finding is then in the run's
      follow-ups with that reason. One run's reproduction was `pytest ...` on a host with no pytest: nobody was
      asked, it exited 127, and the run ended FAILED with every check green.
-   - A **host setup** request (a `decision` whose target starts "host setup:") is the host check's, right after
-     planning: a platform the plan uses needs a toolchain this host lacks (Go, Xcode, the .NET SDK; docs/STACKS.md).
-     It is asked once. While it waits, the step looks at the host every 5 s (`swarm/approval.py`
-     `swarm_host_check`):
-     - the tools work: the run carries on, whether or not anyone answered (an unanswered request is recorded
-       `answered` by the harness);
-     - a grant with a tool still missing keeps the step waiting, and its progress says "granted, but this host
-       still lacks" with the probe that fails;
-     - a deny builds without it, and the board tells the agents what is missing.
-
-     Before, a grant that left the tool missing made the step ask again; the request was already decided, so it
-     was answered at once, and the step looked 872,082 times in 519 s, a worker process at 52% of a core, until Go
-     was installed.
+   - **Worker setup** checks each required executable and version after planning. A failed
+     probe opens one request per missing prerequisite. **Install and verify** authorizes
+     the displayed package on the run's worker. A failed installation or version check
+     prompts again with its result. The factory never repeats an installation on a timer.
+     A manual prerequisite such as a simulator image offers **Recheck setup**. The worker
+     also detects recovery every five seconds. **Go on without it** explicitly declines
+     that requirement. A configured permission wait still applies. Old approvals for
+     manual host setup do not authorize installation or establish readiness.
    - A `harness` request about Docker is settled by checking this host. If `docker info` answers, the request is
      `answered`, and its note tells the next sessions to use `with-docker` (below). If it does not answer, the
      notice the people watching get carries `docker info`'s own error. One run's Docker request was only
@@ -126,8 +171,8 @@ re-issued the same work.
      `permissions`. The architect is the first tie-breaker.
 2. **`swarm_permissions`** runs after the round's decision and settles each request, in order, by:
    1. **The run's own history:** a request decided earlier on the run is never asked again.
-   2. **The repository's standing grants:** an approver chose "always allow in this repository" on an
-      earlier run. These are kept under `~/.csf/permissions/`.
+   2. **Factory rules** for the exact target, then **the repository’s standing grants**. an approver chose "always allow in this repository" on an
+      earlier run. The shared board stores them. Older files under `~/.csf/permissions/` remain readable.
    3. **The policy:**
       - **Allowed:** the repository's own files.
       - **Never:**
@@ -140,7 +185,10 @@ re-issued the same work.
         - a decision outside the team's authority.
       - **The lead architect's, not an approver's:** a decision about one of the lead's own files (a check, the spec,
         the seams: `common/permissions.py` `LEAD_FILES`). It is noted for the lead, who rules on its files at every
-        review, and nothing waits. One run waited for an approver on "only the lead architect may edit
+        review, and nothing waits. This includes decisions about the `fixes` list of an item in the
+        dispatched round. The policy records the question for review without granting access or
+        removing any check. Separate network, write, tool and deployment requests still use their
+        usual approval paths. One run waited for an approver on "only the lead architect may edit
         `.cc/checks/conductor-execution-tree.sh`", a check the lead had already corrected.
    4. **An approver:** the request stays pending and the run waits, with a heartbeat, until it is
       decided. `permissionWaitMinutes` bounds the wait; `0`, the default, waits until answered.
@@ -175,6 +223,8 @@ pack. Docker work is any test command in any tree.
 
 | Call | What it does |
 |---|---|
+| `GET /api/permissions/catalog` | Administrator view of defaults, repository grants and run history |
+| `POST /api/permissions/rule` | Administrators supply `kind` (network, tool or write), `target` and `decision` (grant, deny, ask or reset) |
 | `GET /api/permissions?run=<id>` | That run's pending requests and its decisions |
 | `GET /api/permissions` | Every running swarm's pending requests, for an approver that watches all runs |
 | `POST /api/permissions/decide` `{"run", "id", "decision": "grant" \| "deny", "scope": "run" \| "repository", "note"}` | Decide one request; a `budget` grant also takes `"addUsd"`, the dollars it adds |
@@ -195,7 +245,7 @@ the same person; "grant P3 40" adds $40 to a run whose work waits for budget. Tw
 
 - `workers/common/permissions.py`: requests, decisions, standing grants, the policy.
 - `workers/swarm/approval.py`: `swarm_permissions`, the step that waits.
-- The `swarm` workflow's round loop: `… decide → permissions → next`.
+- The legacy `swarm` workflow's round loop: `… decide → permissions → next`.
 - `workers/common/codex.py`: `writable_roots` opens granted paths in the Codex sandbox.
 - `console/app.py` and `console/console.html`: the API and the panel.
 - `console/whatsapp.py`: the request as a text, and the reply that decides it.

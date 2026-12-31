@@ -107,6 +107,30 @@ it drains the shared queue. Retrospectives catch-up works the same way. A pinned
 machine. A run with no domain is seen by every draining fleet: Conductor accepts only the first retry of a failed run
 (the second finds it running), and a continuation needs the run's repository, which only the machine that ran it has.
 
+## Resuming an interrupted task
+
+Conductor keeps the workflow and its completed steps. A running coding session also
+records its provider session ID in task heartbeats. On redelivery the worker checks the
+task, worktree, role, provider, model and endpoint before asking the provider to resume.
+The transcript must still be available. A new assignment starts with its own context.
+Stateless API requests have no conversation to resume.
+
+On the board, a queued retry waits for its next assignment. A budget or permission
+request has its own waiting label. If a retry adds no evidence, the architect reviews
+the outstanding work at the end of the round. Queued time does not count as agent time.
+
+Each managed command, replay adapter and coding session holds a local lock under
+`$CSF_HOME/cache/launches`. If the worker dies, a separate process waiting on that
+lock removes descendants that still carry the launch ID. It has no task queue or
+Conductor connection. Startup and periodic sweeps collect abandoned records if
+both processes died. A draining worker keeps its lock while it finishes.
+
+The Docker wrapper labels disposable `docker run --rm` containers so cleanup can
+identify them even after the CLI exits. It checks the label and auto-removal setting
+before deleting a container. Shared QA services have their own shutdown path.
+Tools that clear the launch ID or bypass the Docker wrapper fall outside this
+cleanup mechanism.
+
 ## The console on its own machine
 
 The console's run list, boards and spend come from Conductor and the boards. The Files tab, diffs, branches, merges,

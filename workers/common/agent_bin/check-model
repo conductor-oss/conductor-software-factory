@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Check the TLA+ model of the project in the current folder and say what is wrong with it (common/formal.py)."""
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
+from common import formal  # noqa: E402
+
+with tempfile.TemporaryDirectory() as home:  # an agent's sandbox cannot write the harness's own folder
+    os.environ["CSF_HOME"] = home
+    proof = formal.prove(os.getcwd())
+print("The model holds: " + proof["summary"] if proof["ok"] else "The model is not finished.\n" + proof["feedback"])
+if proof["ok"]:
+    shown = formal.examples(os.getcwd())
+    if shown:
+        print("\nWhat the model does, from an empty start. The product will do exactly this. Check each line against "
+              "the request and against what the real thing it names does:\n" + shown)
+sys.exit(0 if proof["ok"] else 1)

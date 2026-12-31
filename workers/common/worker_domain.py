@@ -22,6 +22,16 @@ import os
 import re
 import time
 
+# Keep old executions addressable, including retries on their original ID.
+# Every new build (also one started from a historical run) has one destination.
+BUILD = "swarm_coder_v3"
+BUILD_TYPES = (BUILD, "swarm_coder", "swarm")
+
+
+def launch_name(name: str) -> str:
+    return BUILD if name in BUILD_TYPES else name
+
+
 POLL_TYPE = "console_op"   # the task every worker polls, whose poll data says which domains are online
 ONLINE_WITHIN_S = 30       # a domain that polled within this many seconds is online (a display window, not a deadline)
 
@@ -71,6 +81,8 @@ def of_run(run) -> str:
 
 def start_body(body: dict, domain: str) -> dict:
     """A ``POST /workflow`` body pinned to ``domain`` (unchanged when domains are off or there is none)."""
+    if body.get("name") in BUILD_TYPES:
+        body = {**body, "name": BUILD}
     t2d = task_to_domain(domain)
     return {**body, "taskToDomain": t2d} if t2d else body
 

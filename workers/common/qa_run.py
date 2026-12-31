@@ -43,6 +43,11 @@ import threading
 import time
 import uuid
 
+if __package__:
+    from . import csf_port as launch
+else:
+    import csf_port as launch
+
 BASE_REL = os.path.join(".cc-cache", "qa-base")
 NOT_RUN = 69  # this test tested nothing (the kit uses the same code; qa.NOT_RUN_CODES)
 RUNS_REL = os.path.join(".cc-cache", "qa-runs")
@@ -170,21 +175,37 @@ def tests_hash(root: str, charter: str, script: str = "") -> str:
                     digest.update(fh.read())
             except OSError:
                 continue
-    return digest.hexdigest()[:16]
+    return digest.hexdigest()
 
 
 OUTPUT_LINES_KEPT = 400   # the end of a run's output, kept in its out folder (output.txt)
 
 
-def record(root: str, command: list, code: int, *, seconds: float, shared: bool, label: str, sha: str, out: str = "") -> None:
-    """Every run of a test through this runner is written down, whoever started it: the tester's and the
-    challenger's runs are evidence the harness need not produce again. The harness used to run every test five
+def execution_key(root, command, shared, purpose="primary"):
+    """The same executable test, helpers, target, prepared tree, mode and baselines."""
+    charter = charter_of(command)
+    version = tests_hash(root, charter, script_of(command))
+    config = app_config(root)
+    digest = hashlib.sha256(json.dumps([command, version, shared, purpose, config],
+                                        sort_keys=True).encode())
+    for name in (".cc-cache/qa-inputs.json", ".cc-cache/qa-base.json"):
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                digest.update(fh.read())
+    return digest.hexdigest(), version
+
+
+def record(root: str, command: list, code: int, *, seconds: float, shared: bool, label: str, sha: str, out: str = "",
+           receipt=None) -> None:
+    """Every run of a test through this runner is written down, whoever started it: the trial ledger is diagnostic.
+    Only the worker's independent receipt can authorize reuse. The harness used to run every test five
     more times at the end of a round whatever its tester and challenger had already run: 87 runs, ten minutes of
     a 35-minute run (QA run R112)."""
     charter = charter_of(command)
     if not charter:
         return
-    line = json.dumps({"charter": charter, "command": " ".join(map(str, command)), "sha": sha, "exitCode": code,
+    line = json.dumps({**(receipt or {}), "charter": charter, "command": shlex.join(command), "sha": sha, "exitCode": code,
                        "seconds": round(seconds, 1), "shared": bool(shared), "label": label, "ts": round(time.time(), 1),
                        "out": out,
                        # "harness" for the harness's own runs (outside any agent's sandbox), else an agent's
@@ -193,6 +214,8 @@ def record(root: str, command: list, code: int, *, seconds: float, shared: bool,
         with open(os.path.join(root, LEDGER_REL), "a", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
     except OSError:
         pass
 
@@ -240,7 +263,7 @@ def project_name(dst: str) -> str:
 
 def uses_compose(config: dict) -> bool:
     text = " ".join(str(config.get(k) or "") for k in ("start", "stop")) + " " + " ".join(map(str, config.get("prepare") or []))
-    return "compose" in text and shutil.which("docker") is not None
+    return ("compose" in text or "compose" in str(config.get("services"))) and shutil.which("docker") is not None
 
 
 def compose_down(project: str) -> None:
@@ -275,15 +298,6 @@ def sweep(root: str) -> list:
 
 
 SERVICES_REL = os.path.join(".cc-cache", "qa-services")
-# The services' start command is asked for again only this long after it last succeeded: often enough that a
-# service that died comes back, without every test waiting its turn for a command that has nothing to do.
-SERVICES_FRESH_S = 30
-
-
-def _listening(port: int) -> bool:
-    import socket
-    with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def _code(root: str, dst: str) -> None:
@@ -307,14 +321,14 @@ PORT_PLACEHOLDER = re.compile(r"\{([A-Z][A-Z0-9_]*PORT)\}")   # `{DB_PORT}` in a
 def service_ports(root: str, config: dict) -> dict:
     """``{NAME: port}`` for each host port the services publish (``services.ports``): free ports picked once for the
     run and kept in its tree, so every test, the shared instance and the stop see the same ones."""
-    import socket
+    config = launch.normalize(config, root)
     named = services(config)
     names = [str(n) for n in (named.get("ports") or []) if str(n).strip()]
     # A port the commands use but the plan did not declare is picked too: pantry's plan wrote `{DB_PORT}` in its
     # services' start and never listed it, so the placeholder reached Docker as written and every harness run of
     # QA runs R280 and R149 was UNRUNNABLE (2026-12-03).
     used = " ".join(str(x or "") for x in (named.get("start"), named.get("stop"), config.get("start"), config.get("stop")))
-    names += [n for n in dict.fromkeys(PORT_PLACEHOLDER.findall(used)) if n not in names]
+    names += [n for n in dict.fromkeys(PORT_PLACEHOLDER.findall(used)) if n not in names and n not in config.get("ports", [])]
     if not names:
         return {}
     path = os.path.join(root, SERVICE_PORTS_FILE)
@@ -323,22 +337,18 @@ def service_ports(root: str, config: dict) -> dict:
             kept = json.load(fh)
     except (OSError, ValueError):
         kept = {}
-    out = {n: str(kept[n]) for n in names if str(kept.get(n) or "").isdigit()}
-    for n in names:
-        if n not in out:
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                out[n] = str(sock.getsockname()[1])
+    out = {n: str(kept[n]) for n in names if str(kept.get(n) or "").isdigit() and 49152 <= int(kept[n]) <= 65535}
+    if missing := [n for n in names if n not in out]:
+        out.update(launch.allocate(missing, uuid.uuid4().hex, out.values()))
     if out != kept:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(out, fh)
+        launch.atomic(path, json.dumps(out))
     return out
 
 
 def fill_ports(text: str, ports: dict) -> str:
     """``{NAME}`` in a command written as the app's ports are (common/qa_kit.mjs ``_fill``)."""
-    return re.sub(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: str(ports.get(m.group(1), m.group(0))), str(text or ""))
+    return launch.fill_ports(text, ports)
 
 
 def services_project(root: str) -> str:
@@ -351,54 +361,69 @@ def start_services(root: str, config: dict) -> str:
     test of QA run R078 started a database and a workflow server, migrated, loaded data and tore it all down
     again: 80 seconds a run, one run at a time, 16 runs in the 21 minutes four testers worked. Their start
     command is safe to repeat (it is run before every test, under a lock: a service that died comes back)."""
+    try:
+        config = launch.normalize(config, root)
+    except ValueError as error:
+        return str(error)
     named = services(config)
     if not named:
         return ""
     home = os.path.join(root, SERVICES_REL)
     os.makedirs(os.path.join(root, ".cc-cache"), exist_ok=True)
     stamp = os.path.join(root, ".cc-cache", "qa-services.stamp")
-    ports = service_ports(root, config)
-
-    def fresh() -> bool:
-        """Up already: started once (the stamp), and every port the services publish still answers. Only a service that
-        died is started again. A 30-second stamp made every test past it run the whole start again (compose, migrate,
-        seed) under one lock, a tester after another (QA run R165, 2026-12-04)."""
-        if not os.path.isfile(stamp):
-            return False
-        if not ports:
-            return time.time() - os.path.getmtime(stamp) < SERVICES_FRESH_S
-        return all(_listening(int(p)) for p in ports.values())
-    if fresh():
-        return ""
+    project = services_project(root)
     with open(os.path.join(root, ".cc-cache", "qa-services.lock"), "a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        if fresh():  # another test asked while this one waited for the lock
-            return ""
+        ports = service_ports(root, config)
         try:
-            if not os.path.isdir(home):
-                _code(root, home)
-            first = os.path.join(root, ".cc-cache", "qa-services.started")
-            if named.get("stop") and not os.path.isfile(first):
-                # The run's first start begins clean: what an earlier run left (a container with a fixed name, which
-                # `docker start NAME || docker run ...` starts again with ITS ports) is removed first. Pantry's database
-                # container kept an earlier run's port, the migration was refused on this run's, and every harness run
-                # of QA runs R280 and R149 was UNRUNNABLE (2026-12-03).
-                subprocess.run(shlex.split(fill_ports(named["stop"], ports)), cwd=home, stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True,
-                               env={**os.environ, **ports, "COMPOSE_PROJECT_NAME": services_project(root)})
-            with open(first, "w", encoding="utf-8") as fh:
-                fh.write(str(time.time()))
-            r = subprocess.run(shlex.split(fill_ports(named["start"], ports)), cwd=home, stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True,
-                               env={**os.environ, **ports, "COMPOSE_PROJECT_NAME": services_project(root)})
-        except (OSError, ValueError) as e:
-            return f"the services could not be started (`{named['start']}`): {e}"
-        if r.returncode == 0:  # marked while the lock is held: the test waiting for it sees it and starts nothing
-            with open(stamp, "w", encoding="utf-8") as fh:
-                fh.write(str(time.time()))
-            return ""
-    tail = " ".join(((r.stdout or "") + (r.stderr or "")).split())[-400:]
-    return f"the services did not start (`{fill_ports(named['start'], ports)}` exited {r.returncode}): {tail}"
+            health = launch.service_probe(named.get("health"), ports)
+        except ValueError as exc:
+            return str(exc)
+        if not os.path.isdir(home):
+            _code(root, home)
+        pending = stamp + ".pending"
+        for path in (pending, stamp):
+            try:
+                with open(path) as fh:
+                    previous = json.load(fh)
+            except (ValueError, OSError):
+                continue
+            if not isinstance(previous, dict) or not previous.get("token"):
+                continue
+            if (path == stamp and previous.get("ports") == ports and previous.get("start") == named["start"]
+                    and previous.get("health", "tcp") == health
+                    and launch.dependency_health({**previous, "health": health}, project, _answers)[1]):
+                return ""
+            launch.cleanup(previous)
+            os.remove(path)
+        for attempt in range(1, launch.ATTEMPTS + 1):
+            token = uuid.uuid4().hex
+            if attempt > 1 or any(launch.service_status(p, token, project) == "foreign" for p in ports.values()):
+                ports = launch.allocate(ports, token, ports.values())
+                launch.atomic(os.path.join(root, SERVICE_PORTS_FILE), json.dumps(ports))
+            state = dict(ports=ports, token=token, start=named["start"])
+            published = False
+            try:
+                state["health"] = launch.service_probe(named.get("health"), ports)
+                env = {**{k: v for k, v in os.environ.items() if k != "PORT"}, **ports,
+                       **launch.configure(home, config, ports), "CSF_LAUNCH_ID": token,
+                       "COMPOSE_PROJECT_NAME": project}
+                argv = shlex.split(fill_ports(named["start"], ports))
+                problem, retry = launch.start_dependencies(argv, home, env, state, attempt, _answers, pending)
+                if not problem:
+                    launch.atomic(stamp, json.dumps(state))
+                    published = True
+                    return ""
+            except (ValueError, OSError) as exc:
+                return str(exc)
+            finally:
+                if not published:
+                    launch.cleanup(state)
+                if os.path.exists(pending):
+                    os.remove(pending)
+            if not retry:
+                break
+        return problem
 
 
 SHARED_FILE = os.path.join(".cc-cache", "qa-shared.json")
@@ -418,7 +443,6 @@ def asks_harness() -> bool:
     """Whether this runner is in an agent's session, whose sandbox the app may not run in: it asks the harness for
     the shared instance. A person, or a test of the kit, starts it as before."""
     return not by_harness() and os.environ.get(ASK_HARNESS_ENV) == "1"
-READY_ATTEMPTS = 240  # x 0.5 s, as the kit waits for an app of its own
 
 
 def _java_tmpdir(options: str, folder: str) -> str:
@@ -428,21 +452,7 @@ def _java_tmpdir(options: str, folder: str) -> str:
     return " ".join([*kept, f"-Djava.io.tmpdir={folder}"])
 
 
-def _alive(group: int) -> bool:
-    """The process group exists. Inside an agent's sandbox, signalling a process the harness started outside it is
-    refused (EPERM): the group exists, and only "no such process" means it is gone. Read as gone, every tester's
-    `qa-run --shared` waited forever for a shared instance that was up and answering, and testers learned that the
-    runner "hangs" (QA runs R089, R173 and earlier; 2026-12-04)."""
-    try:
-        os.killpg(group, 0)
-        return True
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-
-
-def _answers(url: str) -> bool:
+def _answers(url: str, *, strict=False) -> bool:
     """The shared instance this run started on this machine answers. A certificate it signed itself is trusted:
     nothing else on this machine could have signed it. An app with a self-signed one never answered, and every
     `--shared` test was refused (QA run R239). Any other certificate error is still refused."""
@@ -451,8 +461,14 @@ def _answers(url: str) -> bool:
     import urllib.request
     from urllib.parse import urlsplit
 
+    class LocalOnly(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
     def get(context) -> bool:
-        with urllib.request.urlopen(url, context=context):  # noqa: S310 - the app this run started, on this machine
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly(),
+                                              urllib.request.HTTPSHandler(context=context))
+        with opener.open(url, timeout=2):
             return True
     try:
         try:
@@ -464,7 +480,7 @@ def _answers(url: str) -> bool:
                 raise
             return get(ssl._create_unverified_context())
     except urllib.error.HTTPError as e:
-        return e.code < 500
+        return not strict and e.code < 500
     except (OSError, ValueError):
         return False
 
@@ -490,25 +506,39 @@ def shared_app(root: str, config: dict) -> tuple:
     the app for each test cost 20 to 35 seconds a test, one test at a time, when the app can only be tested one
     at a time (QA run R126). A test that kills, restarts, faults or needs a clean state still gets an instance
     of its own."""
-    import socket
+    try:
+        config = launch.normalize(config, root)
+    except ValueError as exc:
+        return "", str(exc)
     command = str(config.get("start") or "").strip()
     template = str(config.get("url") or "").strip()
     if not command or not template:
         return "", "the app has no start command or URL to share an instance of"
     home, state_path = os.path.join(root, SERVICES_REL), os.path.join(root, SHARED_FILE)
 
-    def running() -> dict:
+    def running(confirmed_after=0) -> dict:
         try:
             with open(state_path, encoding="utf-8") as fh:
                 state = json.load(fh)
         except (OSError, ValueError):
             return {}
-        # A successful launcher can put the service in its own process group.
-        group = int(state.get("group") or 0)
-        owned = state.get("launcherExited") or (group > 1 and _alive(group))
-        return state if state.get("url") and owned and _answers(state["url"]) else {}
+        if state.get("recipe") != config or not state.get("token"):
+            return {}
+        if not asks_harness() and state.get("services") != service_ports(root, config):
+            return {}
+        # Agent sandboxes can be denied process enumeration. The harness can attest
+        # this generation in response to this request, including a reused service.
+        if confirmed_after and state.get("verifiedAt", 0) >= confirmed_after:
+            return state
+        if asks_harness() or not launch.healthy(state, _answers):
+            return {}
+        return state
     # An instance that answers needs nothing started and no lock: a hundred harness runs of shared tests each
     # took the services' lock for a `compose up` that had nothing to do (8 measuring minutes for 20 tests).
+    if not asks_harness() and services(config):
+        problem = start_services(root, config)
+        if problem:
+            return "", problem
     state = running()
     if state:
         return _origin(state["url"]), ""
@@ -517,23 +547,24 @@ def shared_app(root: str, config: dict) -> tuple:
         # all. The CRM's API died at start-up with an empty log whenever a tester started it, and the browser and
         # visual suites of QA runs R241 and R307 tested nothing, while the same tests run by the harness
         # passed and failed as they should. The harness starts it (common/qa_live.serve_shared) and the test waits.
-        with open(os.path.join(root, SHARED_REQUEST), "w", encoding="utf-8") as fh:
-            fh.write(str(time.time()))
+        requested = time.time()
+        launch.atomic(os.path.join(root, SHARED_REQUEST), str(requested))
         waited = 0
+        end = time.monotonic() + launch.ATTEMPTS * (launch.INFRA_SECONDS + launch.APP_SECONDS)
         while not state:
+            if time.monotonic() >= end:
+                return "", "the harness did not publish a verified shared endpoint"
             time.sleep(1)
             waited += 1
-            state = running()
+            state = running(requested)
             problem_path = os.path.join(root, SHARED_REQUEST + ".problem")
-            if not state and os.path.isfile(problem_path):
+            if not state and os.path.isfile(problem_path) and os.path.getmtime(problem_path) >= requested:
                 with open(problem_path, encoding="utf-8") as fh:
                     return "", fh.read().strip()
-            if waited % 15 == 0 and not state:
+            if waited % 10 == 0 and not state:
                 print(f"qa-run: the harness is starting the shared instance ({waited} s)", file=sys.stderr, flush=True)
         return _origin(state["url"]), ""
-    problem = start_services(root, config)
-    if problem:
-        return "", problem
+    os.makedirs(os.path.join(root, ".cc-cache"), exist_ok=True)
     with open(os.path.join(root, ".cc-cache", "qa-shared.lock"), "a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         state = running()
@@ -544,120 +575,42 @@ def shared_app(root: str, config: dict) -> tuple:
                 state = json.load(fh)
         except (OSError, ValueError):
             state = {}
-        if state.get("group"):
-            stop_group(int(state["group"]))
+        launch.cleanup(state)
+        if os.path.exists(state_path):
+            os.remove(state_path)
         if not os.path.isdir(home):
             _code(root, home)
-        ports = dict(service_ports(root, config))  # the services' ports first: the app's start names them too
-        for name in config.get("ports") or []:
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                ports[str(name)] = str(sock.getsockname()[1])
-        url = template
-        for name, value in ports.items():
-            url = url.replace("{" + name + "}", value)
-            # The command's `{PORT}` too (common/qa_kit.mjs `_fill`, QA run R117): one port for the URL and the app.
-            command = command.replace("{" + name + "}", value)
-        log_path = os.path.join(root, ".cc-cache", "qa-shared.log")
-        try:
-            with open(log_path, "w", encoding="utf-8") as log:
-                child = subprocess.Popen(shlex.split(command), cwd=home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                         start_new_session=True,
-                                         env={**os.environ, **ports, "COMPOSE_PROJECT_NAME": services_project(root)})
-        except (OSError, ValueError) as e:
-            return "", f"the shared instance could not be started (`{command}`): {e}"
-        for attempt in range(1, READY_ATTEMPTS + 1):
-            answered = child.poll() in (None, 0) and _answers(url)
-            outcome = readiness(child.poll(), answered, attempt == READY_ATTEMPTS)
-            if outcome in ("failed", "exhausted"):
-                break
-            if outcome == "ready":
-                with open(state_path, "w", encoding="utf-8") as fh:
-                    json.dump({"url": url, "group": child.pid if _alive(child.pid) else 0,
-                               "launcherExited": child.returncode == 0, "ports": ports}, fh)
-                return _origin(url), ""
-            if attempt % 20 == 0:
-                print(f"qa-run: waiting for the shared instance at {url}: attempt {attempt} of {READY_ATTEMPTS}",
-                      file=sys.stderr, flush=True)
-            time.sleep(0.5)
-        stop_group(child.pid)
-        try:
-            with open(log_path, encoding="utf-8", errors="replace") as fh:
-                tail = " ".join(fh.read().split())[-400:]
-        except OSError:
-            tail = ""
-        if outcome == "failed":
-            return "", f"the shared launcher exited with code {child.returncode} before {url} answered: {tail}"
-        return "", f"the shared instance never answered at {url}: {tail}"
-
-
-def stop_group(group: int) -> None:
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        if group <= 1 or not _alive(group):
-            return
-        try:
-            os.killpg(group, number)
-        except OSError:
-            return
-        time.sleep(1)
-
-
-def stop_under(folder: str) -> int:
-    """End every process that runs from a folder: its working directory is in it, or its command names a file in
-    it. The shared instance is started from the services' copy of the code, and whatever of it outlives its
-    process group is found this way: a web server of QA run R249's shared instance was still serving twenty
-    minutes after the run was stopped and its group ended."""
-    inside = os.path.realpath(folder) + os.sep
-    found = set()
-    listed = subprocess.run(["ps", "-axo", "pid=,command="], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
-    for line in listed.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        if pid.isdigit() and (inside in command or folder + os.sep in command):
-            found.add(int(pid))
-    if shutil.which("lsof"):
-        cwds = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpn"], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
-        pid = 0
-        for line in cwds.splitlines():
-            if line.startswith("p") and line[1:].isdigit():
-                pid = int(line[1:])
-            elif line.startswith("n") and pid and (os.path.realpath(line[1:]) + os.sep).startswith(inside):
-                found.add(pid)
-    found.discard(os.getpid())
-    found.discard(os.getppid())
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        alive = set()
-        for pid in found:
-            try:
-                os.kill(pid, number)
-                alive.add(pid)
-            except OSError:
-                continue
-        if not alive:
-            break
-        time.sleep(1)
-    return len(found)
+        return launch.shared(home, state_path, config, service_ports(root, config), services_project(root), _answers)
 
 
 def stop_services(root: str) -> list:
     """Stop the run's services and remove what they held (their compose project with its volumes, their copy of
     the code). Called when the run ends, however it ends."""
     home = os.path.join(root, SERVICES_REL)
-    try:
-        os.remove(os.path.join(root, ".cc-cache", "qa-services.stamp"))
-    except OSError:
-        pass
+    previous = {}
+    stamp = os.path.join(root, ".cc-cache", "qa-services.stamp")
+    for path in (stamp + ".pending", stamp):
+        try:
+            with open(path) as fh:
+                previous = json.load(fh)
+            if isinstance(previous, dict):
+                launch.cleanup(previous)
+            os.remove(path)
+        except (OSError, ValueError):
+            pass
     if not os.path.isdir(home):
         return []
-    try:  # the shared instance first: it runs against the services
-        with open(os.path.join(root, SHARED_FILE), encoding="utf-8") as fh:
-            stop_group(int(json.load(fh).get("group") or 0))
-        os.remove(os.path.join(root, SHARED_FILE))
-    except (OSError, ValueError):
-        pass
-    config = app_config(root)
+    for path in (SHARED_FILE, SHARED_FILE + ".pending"):
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as fh:
+                launch.cleanup(json.load(fh))
+            os.remove(os.path.join(root, path))
+        except (OSError, ValueError):
+            pass
+    config = launch.normalize(app_config(root), root)
     named, project, ports = services(config), services_project(root), service_ports(root, config)
-    env = {**os.environ, **ports, "COMPOSE_PROJECT_NAME": project}
-    if str(named.get("stop") or "").strip():
+    env = {**os.environ, **ports, **launch.configure(home, config, ports), "COMPOSE_PROJECT_NAME": project}
+    if str(named.get("stop") or "").strip() and isinstance(previous, dict) and previous.get("start") == named.get("start"):
         try:
             subprocess.run(shlex.split(fill_ports(named["stop"], ports)), cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, env=env)
@@ -665,7 +618,6 @@ def stop_services(root: str) -> list:
             pass
     if shutil.which("docker"):
         compose_down(project)
-    stop_under(home)
     remove_tree(home)
     return [project]
 
@@ -675,21 +627,15 @@ def stop_apps(dst: str) -> None:
     its own teardown (the kit starts an app in a group of its own, so stopping the test does not reach it)."""
     try:
         with open(os.path.join(dst, ".cc-cache", "qa-app-groups"), encoding="utf-8") as fh:
-            groups = {int(line) for line in fh.read().split() if line.isdigit() and int(line) > 1}
+            for line in fh:
+                try:
+                    state = json.loads(line)
+                    if isinstance(state, dict):
+                        launch.cleanup(state)
+                except ValueError:
+                    continue
     except OSError:
         return
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        alive = set()
-        for group in groups:
-            try:
-                os.killpg(group, number)
-                alive.add(group)
-            except OSError:
-                continue
-        if not alive:
-            return
-        groups = alive
-        time.sleep(1)
 
 
 def source_only(config: dict) -> bool:
@@ -699,6 +645,45 @@ def source_only(config: dict) -> bool:
 
 def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: str = "", shared: bool = False,
         tree: bool = False) -> int:
+    """Serialize only callers of the same attempt. A crashed owner never licenses a second launch."""
+    private = os.environ.pop("CSF_QA_RECEIPTS", "")
+    if tree or not charter_of(command):
+        return _execute(root, command, label, seconds, result, shared, tree)
+    config = app_config(root)
+    shared = bool(shared and not source_only(config) and not config.get("targetUrl"))
+    purpose = os.environ.get("QA_SAMPLE") if os.environ.get("QA_RUN_BY") == "harness" else None
+    purpose = purpose or "primary"
+    key, version = execution_key(root, command, shared, purpose)
+    folder = private or os.path.join(root, ".cc-cache", "qa-attempts")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, key)
+    with open(path + ".lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(path):
+            try:
+                with open(path) as fh:
+                    receipt = json.load(fh)
+            except (OSError, ValueError):
+                receipt = {}
+            if (not isinstance(receipt, dict) or receipt.get("attempt") != key or receipt.get("sha") != version
+                    or not isinstance(receipt.get("exitCode"), int) or not receipt.get("out")):
+                print("qa-run: previous launch has no terminal receipt. Reconcile before retry.", file=sys.stderr)
+                return NOT_RUN
+            if result:
+                launch.atomic(result, json.dumps(receipt))
+            output = os.path.join(receipt["out"], "output.txt")
+            if os.path.isfile(output):
+                with open(output, "rb") as fh:
+                    shutil.copyfileobj(fh, sys.stdout.buffer)
+            print("qa-run: reused recorded attempt", key[:12], file=sys.stderr)
+            return receipt["exitCode"]
+        receipt = dict(attempt=key, purpose=purpose, sha=version, pid=os.getpid())
+        actual = (label or "trial") + "-" + key[:20]
+        return _execute(root, command, actual, seconds, result, shared, False, receipt, path)
+
+
+def _execute(root, command, label, seconds, result, shared, tree, receipt=None, receipt_path=None):
+    original_command = command
     config = app_config(root)
     target = str(config.get("targetUrl") or "").strip()
     deployed = bool(target)        # a deployed target has no code here; the shared instance (below) does
@@ -740,7 +725,9 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
     remove_tree(out)
     os.makedirs(out, exist_ok=True)
     started = time.time()
-    code = 1
+    # No test outcome exists until the child actually returns. Setup errors
+    # (including a refused port lease) and interrupted launches are not reds.
+    code = NOT_RUN
     apps_stopped = False
     sha = tests_hash(root, charter_of(command), script_of(command)) if charter_of(command) else ""  # the test as it is when it starts
     # A stopped session ends this process with a signal: the clean-up below still runs.
@@ -785,6 +772,27 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
                "JAVA_TOOL_OPTIONS": _java_tmpdir(os.environ.get("JAVA_TOOL_OPTIONS", ""), scratch),
                # The services' ports, for the kit to write into the app's start (`{DB_PORT}`) and for the test itself.
                "QA_SERVICE_PORTS": json.dumps(service_ports(root, app_config(root)))}
+        env.pop("PORT", None)
+        nonce = None
+        if receipt:
+            if tests_hash(dst, charter_of(command), script_of(command)) != receipt["sha"]:
+                print("qa-run: test changed while copying", file=sys.stderr)
+                return NOT_RUN
+            env["QA_RESULT"] = os.path.join(scratch, "qa-" + uuid.uuid4().hex + ".json")
+            env["QA_ATTEMPT"] = receipt["attempt"]
+            # The installed adapter captures the one-use challenge before loading
+            # the project. Copying the attempt ID into a result file proves nothing.
+            if os.path.basename(command[0]) in ("node", "nodejs") and env.get("QA_KIT"):
+                nonce = uuid.uuid4().hex
+                env["QA_CHALLENGE"] = nonce
+                command = [command[0], "--import", env["QA_KIT"], *command[1:]]
+            env.pop("QA_SAMPLE", None)
+        if not target and config.get("start"):
+            local = launch.normalize(config, dst)
+            direct = launch.allocate(local["ports"], uuid.uuid4().hex)
+            values = {**json.loads(env["QA_SERVICE_PORTS"]), **direct}
+            env.update(values)
+            env.update(launch.configure(dst, local, values))
         if target:
             env["QA_TARGET_URL"] = target
         if tree:
@@ -797,6 +805,8 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
             # agent's shell) owns stopping it, and sees its output as it comes.
             # Its output is also kept (the run's `out/output.txt`): a tester's run is the result of its test, with no
             # harness run after it, so what it printed is what the report shows (2026-12-04, "no QA on QA").
+            if receipt:
+                launch.atomic(receipt_path, json.dumps(receipt))
             proc = subprocess.Popen(command, cwd=dst, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE)
             tail: list[bytes] = []
@@ -821,21 +831,37 @@ def run(root: str, command: list, *, label: str = "", seconds: int = 0, result: 
                 t.join()
             with open(os.path.join(out, "output.txt"), "wb") as fh:
                 fh.write(b"".join(tail))
+            if receipt:
+                try:
+                    with open(env["QA_RESULT"]) as fh:
+                        event = json.load(fh)
+                except (OSError, ValueError):
+                    event = None
+                if (nonce and isinstance(event, dict) and event.get("attempt") == receipt["attempt"]
+                        and event.get("challenge") == nonce):
+                    receipt["kind"] = event.get("kind")
         except OSError as e:
             print(f"qa-run: could not start {command[0]!r}: {e}", file=sys.stderr)
             code = 127
         collect(dst, out)
+    except (OSError, ValueError) as exc:
+        if code != NOT_RUN:
+            raise
+        print(f"qa-run: the test did not run: {exc}", file=sys.stderr)
     finally:
         if not apps_stopped:
             stop_apps(dst)
         if not target and uses_compose(app_config(root)):
             compose_down(project_name(dst))  # whether the test stopped its app or was cut off before it could
         remove_tree(dst)
-        if not tree and not str(app_config(root).get("targetUrl") or "").strip():
-            record(root, command, code, seconds=time.time() - started, shared=shared, label=label, sha=sha, out=out)
+        answer = dict(exitCode=code, seconds=round(time.time() - started, 1), out=out, label=label)
+        if receipt:
+            answer.update(receipt, sha=receipt["sha"], kind=receipt.get("kind", "unknown"))
+            launch.atomic(receipt_path, json.dumps(answer))
+            record(root, original_command, code, seconds=answer["seconds"], shared=shared, label=label,
+                   sha=receipt["sha"], out=out, receipt=answer)
         if result:
-            with open(result, "w", encoding="utf-8") as fh:
-                json.dump({"exitCode": code, "seconds": round(time.time() - started, 1), "out": out, "label": label}, fh)
+            launch.atomic(result, json.dumps(answer))
     return code
 
 
@@ -852,6 +878,16 @@ def main(argv: list) -> int:
             return 0
         if flag == "--start-shared":  # the harness, when a tester asked for the shared instance (qa_live.serve_shared)
             url, problem = shared_app(root_dir(), app_config(root_dir()))
+            if url:
+                path = os.path.join(root_dir(), SHARED_FILE)
+                with open(os.path.join(root_dir(), ".cc-cache", "qa-shared.lock"), "a+") as lock:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                    with open(path) as fh:
+                        current = json.load(fh)
+                    if launch.healthy(current, _answers):
+                        launch.atomic(path, json.dumps({**current, "verifiedAt": time.time()}))
+                    else:
+                        problem = "the shared endpoint changed during verification"
             print(problem or url, file=sys.stderr if problem else sys.stdout)
             return 1 if problem else 0
         if flag == "--stop-services":  # the harness, when the run ends

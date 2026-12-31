@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from common import csf_home, factory_db
+from common import csf_home, factory_db, worker_domain
 
 
 class ProfileError(ValueError):
@@ -27,6 +27,19 @@ DEFAULT_MODEL_PROFILES = {
     },
     "prices": {"claude-opus-4-8": {"input": 5, "output": 25}, "claude-sonnet-5": {"input": 2, "output": 10}, "claude-haiku-4-5": {"input": 1, "output": 5}, "gpt-5.6-sol": {"input": 5, "output": 30}, "gpt-5.6-terra": {"input": 2.5, "output": 15}, "gpt-5.6-luna": {"input": 1, "output": 6}, "gemini-4-carbon": {"input": 4, "output": 20}, "gemini-4-neon": {"input": 3, "output": 15}, "gemini-4-hydrogen": {"input": 1.5, "output": 7.5}, "gemini-3.8-flash": {"input": 0.75, "output": 3.75}}
 }
+
+# Workstream escalation is independent of the models selected for planning, shared coding tasks and review.
+for _name, _profile in DEFAULT_MODEL_PROFILES["profiles"].items():
+    _code = _profile["roles"]["code"]["tiers"]
+    if _name == "anthropic-standard":
+        _sonnet, _opus = _code
+        _tiers = [{**_sonnet, "effort": "low"}, *[{**_opus, "effort": e} for e in ("medium", "high", "xhigh")],
+                  {"agent": "claude", "model": "claude-fable-5", "effort": "high"}]
+    else:
+        _tiers = [{**tier, "effort": ("low" if i == 0 else tier.get("effort", "high"))}
+                  for i, tier in enumerate(_code)]
+    _profile["roles"]["coding_loop"] = {"tiers": _tiers}
+DEFAULT_MODEL_PROFILES["prices"]["claude-fable-5"] = {"input": 10, "output": 50}
 
 
 def _canonical(value: Any) -> str:
@@ -107,6 +120,10 @@ def choose_profile(workflow: str, repo: str = "", *, explicit: str = "", profile
         if len(found) != 1:
             raise ProfileError(f"model profile selection {explicit!r} was not found uniquely")
         return found[0]
+    # Keep existing scoped build policies until the operator assigns a coder policy.
+    if workflow == worker_domain.BUILD:
+        workflow = next((name for name in worker_domain.BUILD_TYPES
+                         if any(_matches(p.data.get("workflows"), name) for p in profiles)), workflow)
     scored: list[tuple[int, Profile]] = []
     for profile in profiles:
         wf, rp = _matches(profile.data.get("workflows"), workflow), _matches(profile.data.get("repos"), repo)

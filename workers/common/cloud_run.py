@@ -20,15 +20,13 @@ import secrets as _secrets
 import shlex
 import shutil
 import signal
-import socket
-import subprocess
 import tempfile
 import time
 
 from . import check_execution
 from .exec import run as _exec_run
 
-from common import csf_home
+from common import csf_home, csf_port
 
 _CLASSES = (
     ("auth", r"reauthenticat|gcloud auth login|invalid_grant|problem refreshing your current auth tokens|"
@@ -382,26 +380,44 @@ class Cloud:
         key = re.sub(r"[^a-z0-9-]+", "-", f"{self.n['project']}-{self.n['region']}-{service}-{tag or 'all'}".lower())
         state = os.path.join(_home(), "proxies", key + ".json")
         held = _read(state)
-        if held and _alive(int(held.get("pid") or 0)) and _answers(int(held.get("port") or 0)):
+        if (held and _alive(int(held.get("pid") or 0)) and _is_our_proxy(int(held["pid"]), service)
+                and csf_port.owner(held["port"], held.get("launch")) == "owned" and csf_port.connected(held["port"])):
             return f"http://127.0.0.1:{held['port']}"
         if self._runner:
             return "http://127.0.0.1:1"  # tests: no process
-        port = _free_port()
+        try:
+            return csf_port.infrastructure("Cloud Run proxy", lambda: self._start_proxy(service, tag, state))
+        except OSError as exc:
+            raise CloudError("error", "gcloud run services proxy", str(exc)) from exc
+
+    def _start_proxy(self, service, tag, state):
+        import secrets
+        token = secrets.token_hex(16)
+        port = int(csf_port.allocate(["PORT"], token)["PORT"])
         os.makedirs(os.path.dirname(state), exist_ok=True)
         argv = [gcloud_path(), "run", "services", "proxy", service, f"--project={self.n['project']}",
                 f"--region={self.n['region']}", f"--port={port}", *([f"--tag={tag}"] if tag else [])]
         try:
-            pid = check_execution.start_detached(argv, state[:-5] + ".log")
+            log = state[:-5] + ".log"
+            since = os.path.getsize(log) if os.path.isfile(log) else 0
+            pid = check_execution.start_detached(argv, log,
+                    env=check_execution.inherited_environment({"CSF_LAUNCH_ID": token}))
         except OSError as exc:
             raise CloudError("error", "gcloud run services proxy", str(exc)) from exc
-        while _alive(pid) and not _answers(port):
-            time.sleep(0.3)
-        if not _alive(pid):
+        for _ in csf_port.startup_ticks("Cloud Run proxy", pid, log, since):
+            status = csf_port.owner(port, token)
+            if status == "foreign":
+                if csf_port.tagged(pid, token):
+                    os.kill(pid, signal.SIGTERM)
+                raise csf_port.AddressConflict(f"foreign listener on {port}")
+            if status == "owned" and csf_port.connected(port):
+                break
+        else:
             with open(state[:-5] + ".log", "rb") as fh:
                 tail = fh.read()[-1500:].decode("utf-8", "replace")
             raise CloudError(classify(tail), "gcloud run services proxy", tail.strip() or "the proxy exited")
         with open(state, "w", encoding="utf-8") as fh:
-            json.dump({"pid": pid, "port": port, "service": service, "tag": tag, "argv": argv[1:5],
+            json.dump({"pid": pid, "port": port, "launch": token, "service": service, "tag": tag, "argv": argv[1:5],
                        "startedAt": time.time()}, fh)
         return f"http://127.0.0.1:{port}"
 
@@ -506,26 +522,12 @@ def _is_our_proxy(pid: int, service: str) -> bool:
     return "services proxy" in r.stdout and service in r.stdout
 
 
-def _answers(port: int) -> bool:
-    if port <= 0:
-        return False
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def probe(url: str) -> tuple[bool, int, str]:
-    """One GET: ``(2xx, status, the start of the body)``. No deadline: a cold Cloud Run instance answers once it
-    has started, and the proxy answers or refuses."""
+    """One GET: ``(2xx, status, the start of the body)``. Bound the probe of the configured service."""
     import urllib.error
     import urllib.request
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, method="GET")) as r:  # noqa: S310 - our own proxy
+        with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=2) as r:  # noqa: S310 - our own proxy
             body = r.read(400).decode("utf-8", "replace")
             return 200 <= r.status < 300, r.status, body
     except urllib.error.HTTPError as e:

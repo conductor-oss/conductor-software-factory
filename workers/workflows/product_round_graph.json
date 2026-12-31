@@ -1,0 +1,17 @@
+{
+  "name": "product_round_graph",
+  "description": "The Product lead supplies the planned charters and dependencies for this round.",
+  "version": 1,
+  "schemaVersion": 2,
+  "tasks": [
+    {
+      "name": "missing_definition",
+      "taskReferenceName": "missing_definition",
+      "type": "TERMINATE",
+      "inputParameters": {
+        "terminationStatus": "FAILED",
+        "terminationReason": "Start product to generate the executable round for its charters."
+      }
+    }
+  ]
+}

@@ -32,7 +32,7 @@ Delegation needs two distinct assignments within the request's scope. If an inco
 supplies only one assignment or duplicates it, the chore keeps the findings and reports the
 incomplete work. Execution receipts still determine whether requested commands ran.
 
-For edits, a delegated chore starts a Conductor `swarm` child on the same worker domain from the lead's exact commit. The child receives the remaining budget, skills and model profile. Its board is linked from the chore. A completed child returns its assessment and commit to the original chore branch by fast-forward. Local chores use local Git branches. A read-only investigation instead splits into two parallel specialist tasks, with half the remaining budget each. Their reports appear together in the parent. The default chore spend ceiling is $50.
+For edits, a delegated chore starts a Conductor `swarm_coder` child on the same worker domain from the lead's exact commit. The child receives the remaining budget, skills and model profile. Its board is linked from the chore. A completed child returns its assessment and commit to the original chore branch by fast-forward. Local chores use local Git branches. A read-only investigation instead splits into two parallel specialist tasks, with half the remaining budget each. Their reports appear together in the parent. The default chore spend ceiling is $50.
 
 Specialists report findings and completion only. If either cannot finish, the parent keeps both
 reports and shows **Chore incomplete**. Conductor dispatches the specialists. The Codex SDK and

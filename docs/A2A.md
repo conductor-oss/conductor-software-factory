@@ -22,6 +22,9 @@ Call the console from the same machine.
 
 Use a data part for launch form fields and an optional `worker` for a specific worker. Omitted settings inherit the same defaults as the console. All six agents accept A2A text parts. Name a single repository in the text, or supply the target in a data part and put the request in text. A review needs a pull request. For deploy, supply the cloud target via the configured defaults, structured fields, or separate lines reading `GCP project: example-project` and `Region: us-central1`. Authenticated `GET /api/launchers` from the console session lists the launch form fields.
 
+The Build agent at `/a2a/build` starts `swarm_coder`. It accepts the same repository,
+request and publication settings as the console. A repeated message ID returns the original build.
+
 ## Make the same request from Conductor or an A2A client
 
 For a chore, specify **where** (`repoPath` on the selected worker or a repository `link`) and **what to do** (a `command`, a selected `tool`, or a plain-language request). The examples below both list the tracked files. Replace `/path/to/repo` with your checkout. You can add `"worker": "workstation"` inside `data` to choose a specific worker.

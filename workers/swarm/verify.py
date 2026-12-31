@@ -252,6 +252,8 @@ def verifiers_mode(value) -> str | int:
     text = str(value if value is not None else "").strip().lower()
     if text in ("", "auto"):
         return "auto"
+    if text == "none":
+        return 0
     try:
         return max(int(float(text)), 0)
     except ValueError as e:

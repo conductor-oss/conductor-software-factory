@@ -282,7 +282,7 @@ def test_swarm_run_list_titles_nests_children_and_falls_back_to_the_board(monkey
     assert rows["prog-1"]["repoName"] == "resp-cache" and rows["prog-1"]["ceilingUsd"] == 150
     assert rows["ci-1"]["parent"] == "prog-1"
     assert rows["ci-1"]["verdict"] == "DELIVERED" and rows["ci-1"]["spendUsd"] == 2.5
-    assert "workflowType IN (swarm)" in __import__("urllib.parse").parse.unquote(fake.calls[0][1])
+    assert "workflowType IN (swarm_coder,swarm)" in __import__("urllib.parse").parse.unquote(fake.calls[0][1])
     # Conductor unreachable: the endpoint still lists the runs on the board, and says why.
     monkeypatch.setenv("CONDUCTOR_SERVER_URL", "http://127.0.0.1:9/api")
     status, _, body = console.handle_get("/api/swarm-runs", {}, bb)
@@ -294,8 +294,9 @@ def test_launchers_come_from_the_catalog_and_launch_is_signed_and_validated(monk
     bb, cid = _seed(monkeypatch, tmp_path)
     s, _, body = console.handle_get("/api/launchers", {}, bb)
     forms = {f["workflow"]: f for f in json.loads(body)["launchers"]}
-    assert set(forms) == {"chore", "swarm", "qa", "product", "deploy", "pr_review"}
-    fields = {f["name"]: f for f in forms["swarm"]["fields"]}
+    assert set(forms) == {"chore", "swarm_coder", "qa", "product", "deploy", "pr_review"}
+    fields = {f["name"]: f for f in forms["swarm_coder"]["fields"]}
+    assert "buildV2" not in fields
     # A link (issue, pull request, repository) or a local checkout with a request: neither field alone is
     # required, the pair is (checked at launch).
     assert fields["link"]["required"] is False and fields["repoPath"]["required"] is False
@@ -320,18 +321,18 @@ def test_launchers_come_from_the_catalog_and_launch_is_signed_and_validated(monk
     out = console.launch({"workflow": "swarm", "values": {
         "repoPath": str(tmp_path), "description": "build it", "ceilingUsd": 60, "maxWidth": 8}},
         author="human:a@b", opener=fake, server_url="http://c/api")
-    assert out == {"ok": True, "run": "new-run-1", "workflow": "swarm", "author": "human:a@b"}
+    assert out == {"ok": True, "run": "new-run-1", "workflow": "swarm_coder", "author": "human:a@b"}
     method, url, payload = fake.calls[-1]
     assert method == "POST" and url == "http://c/api/workflow"  # no version anywhere in the start
     # The result branch reads as what was asked for (the run id is appended by the workspace).
-    assert payload == {"name": "swarm", "input": {"repoPath": str(tmp_path), "description": "build it",
+    assert payload == {"name": "swarm_coder", "input": {"repoPath": str(tmp_path), "description": "build it",
                                                        "maxWidth": 8, "branchName": "swarm/run"}}
     # From a link alone: no repository path or request needed, and the branch is named by intake (after
     # the issue), not by the console.
     out = console.launch({"workflow": "swarm", "values": {"link": "https://github.com/o/r/issues/7"}},
                          author="h", opener=fake)
     assert out["ok"] is True
-    assert fake.calls[-1][2] == {"name": "swarm", "input": {"link": "https://github.com/o/r/issues/7"}}
+    assert fake.calls[-1][2] == {"name": "swarm_coder", "input": {"link": "https://github.com/o/r/issues/7"}}
 
 
 def test_whoami_names_the_actor_behind_a_token(monkeypatch, tmp_path):
@@ -402,10 +403,10 @@ def test_a_run_that_did_not_deliver_is_retried_on_its_own_branch(monkeypatch, tm
 
     fake = _FakeConductor({"prog-i": undelivered, "prog-d": delivered}, start_id="retry-1")
     out = console.retry_run("prog-i", opener=fake, server_url="http://c/api")
-    assert out == {"ok": True, "run": "retry-1", "from": "prog-i", "workflow": "swarm"}
+    assert out == {"ok": True, "run": "retry-1", "from": "prog-i", "workflow": "swarm_coder"}
     method, url, body = fake.calls[-1]
     assert (method, url) == ("POST", "http://c/api/workflow") and body["correlationId"] == "continue:prog-i"
-    assert body["name"] == "swarm" and body["input"]["ceilingUsd"] == 100
+    assert body["name"] == "swarm_coder" and body["input"]["ceilingUsd"] == 100
     text = body["input"]["description"]
     assert "Build a cache" in text and "resp-reader blocked" in text and "swarm/x-prog" in text
     assert body["input"]["repoPath"] != repo and git._current_branch(body["input"]["repoPath"]) == "swarm/x-prog"
@@ -475,9 +476,9 @@ def test_finished_runs_offer_retry_start_over_and_run_again(monkeypatch, tmp_pat
     refused = console.retry_run("prog-r", opener=fake, server_url="http://c/api")
     assert refused["ok"] is False and "running" in refused["error"]
     out = console.start_over("prog-f", opener=fake, server_url="http://c/api")
-    assert out == {"ok": True, "run": "prog-new", "from": "prog-f", "workflow": "swarm"}
+    assert out == {"ok": True, "run": "prog-new", "from": "prog-f", "workflow": "swarm_coder"}
     method, url, body = fake.calls[-1]
-    assert method == "POST" and url == "http://c/api/workflow" and body == {"name": "swarm",
+    assert method == "POST" and url == "http://c/api/workflow" and body == {"name": "swarm_coder",
                                                                             "input": failed["input"]}
     # The run view tells the page which actions apply and hands it the input to prefill a new run.
     bb, cid = _seed(monkeypatch, tmp_path)
@@ -938,10 +939,10 @@ def test_qa_is_its_own_area_never_listed_with_the_builds(monkeypatch, tmp_path):
     assert rows[0]["title"] == "QA of notes" and rows[0]["verdict"] == "QA_FINDINGS" and rows[0]["tested"] == "build-9"
     assert rows[0]["report"].startswith("QA_FINDINGS: 3 confirmed") and rows[0]["focus"] == "Look at the save path"
     console.list_swarm_runs(opener=fake, server_url="http://c/api")
-    assert "workflowType%20IN%20%28swarm%29" in fake.calls[-1][1]  # the Build list asks for builds only
+    assert "workflowType%20IN%20%28swarm_coder%2Cswarm%29" in fake.calls[-1][1]  # the Build list asks for builds only
     monkeypatch.setattr(console, "list_swarm_runs", lambda **k: {"items": [{"types": k.get("types")}], "error": ""})
     assert json.loads(console.handle_get("/api/swarm-runs", {"area": ["qa"]}, bb)[2])["items"] == [{"types": ["qa"]}]
-    assert json.loads(console.handle_get("/api/swarm-runs", {}, bb)[2])["items"] == [{"types": ["swarm"]}]
+    assert json.loads(console.handle_get("/api/swarm-runs", {}, bb)[2])["items"] == [{"types": ["swarm_coder", "swarm"]}]
 
 
 def test_the_qa_form_becomes_the_workflows_input_and_refuses_what_qa_would_not_run(monkeypatch, tmp_path):
@@ -1477,7 +1478,7 @@ def test_building_every_roadmap_step_starts_the_next_once_and_stops_at_a_step_no
     console._record_start("b1", "human:a@b.c", allSteps=True)
     console._record_start("b2", "human:a@b.c", allSteps=True)
     acted = console.advance_all_steps()
-    assert started == [({"workflow": "swarm", "continueFrom": "b1", "allSteps": True,
+    assert started == [({"workflow": "swarm_coder", "continueFrom": "b1", "allSteps": True,
                          "values": {"ceilingUsd": 30, "specs": "none", "description": "Build step 2"}}, "human:a@b.c")]
     assert {"run": "b2", "stopped": "step not delivered (incomplete): the chain stops here"} in acted
     children["b1"] = [{"id": "b1-next", "workflow": "swarm", "current": False, "children": []}]  # now continued
@@ -1546,7 +1547,7 @@ def test_every_repository_link_reaches_the_workflows_intake_task():
     import catalog
     with_link = [n for n, spec in catalog.CATALOG.items() if n in console.LAUNCH_TYPES
                  and n not in console.REVIEW_TYPES and any(f.name == "link" for f in spec.fields)]
-    assert sorted(with_link) == ["chore", "deploy", "product", "qa", "swarm"]
+    assert sorted(with_link) == ["chore", "deploy", "product", "qa", "swarm_coder"]
     for name in with_link:
         wf = json.loads((ROOT / "workers" / "workflows" / f"{name}.json").read_text())
         intake = list(_tasks_named(wf.get("tasks"), "chore_intake" if name == "chore" else "swarm_intake"))

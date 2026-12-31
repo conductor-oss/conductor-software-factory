@@ -221,7 +221,17 @@ def ensure(suites: list[str], *, perf_tool: str = "auto", run: str = "", workdir
     for suite in suites:
         if suite in blocked:
             continue
-        missing = npm_install(list(NPM.get(suite, ())))
+        packages = list(NPM.get(suite, ()))
+        if run and (any(not _has(p) for p in packages) or (suite in NEEDS_BROWSER and not _has("playwright"))):
+            from . import capabilities
+            try:
+                capabilities.require_repositories(run, workdir, hosts={"registry.npmjs.org"}, repo=repo_path)
+            except capabilities.RepositoryPermission as exc:
+                if exc.pending:
+                    raise
+                blocked[suite] = str(exc)
+                continue
+        missing = npm_install(packages)
         if missing:
             blocked[suite] = f"npm could not install {', '.join(missing)} into the harness's cache"
     if any(s in NEEDS_BROWSER and s not in blocked for s in suites) and not browser_service.ensure():

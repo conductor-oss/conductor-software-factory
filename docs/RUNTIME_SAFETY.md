@@ -36,9 +36,47 @@ Run `.venv-ci/bin/python formal/runtime/live.py`. It installs the two helpers in
 launches real servers, exercises Chromium, checks QA and shared QA, and cleans up its processes.
 To reproduce the former failure, set `RUNTIME_SOURCE` to an unmodified checkout and add `--baseline`.
 
-The proof assumes probes return, observed child status is accurate, the URL belongs to this run,
+The original runtime model assumes probes return, observed child status is accurate, the URL belongs to this run,
 and the execution backend uses its configured hook or PATH. HTTP status below 500 is the existing
 transport readiness rule. The scenario still has to assert application behavior. The proof establishes
 safety for this finite abstraction. It cannot establish that arbitrary prose is classified correctly,
 that arbitrary code cannot enumerate files, that an external service will respond, or that a future
 implementation preserves these properties without rerunning the checks.
+
+## Listener ownership and recovery
+
+Run `make prove-ports` for the launch audit, the TLA+ model in `formal/runtime/Ports.tla`,
+the production decision replay and live listeners. The independent single-listener model exercises
+96 combinations of ownership, HTTP response, exit, collision, deadline and cancellation. TLC produces
+the transition graph for replay against the same Python decision used by the JS launch helpers.
+The concurrent model covers two clients, three candidate ports, a two-tick startup window and up to
+three generations. Each of nine safety invariants must catch its own mutant. Under weak fairness,
+both clients eventually reach a terminal state. A terminal state can be failure or cancellation.
+
+The runtime chooses random dynamic ports and leases them locally through handoff. Project checks
+and QA use a registry under the writable worktree cache. The harness sets `CSF_PORT_CACHE` for
+project commands. Independent worktrees can race, so ownership is checked even after allocation.
+The runtime checks listener ownership before probing and again before publishing the URL. A process marker, process-group
+membership and recorded start times distinguish a launched child from an unrelated server. Docker
+port publications use the scoped project identity. The operating system can change between observations,
+so the model assumes accurate process and socket observations. It does not prove OS scheduling,
+process visibility inside arbitrary sandboxes, or the correctness of custom scripts.
+When the sandbox denies process listings, an active launcher can verify that every listener
+belongs to its live child's new process group. That observation expires with the child. It
+cannot authorize reuse or cleanup of a stored PID.
+
+App startup has a 120-second deadline and infrastructure startup has a 300-second deadline per attempt.
+Probes use two-second timeouts. A slow start reports progress every ten seconds. A collision or
+expired startup can trigger at most two new attempts. An application crash or an assertion inside
+a running test remains a failure. Explicit chaos operations run outside startup recovery.
+The console and externally managed URLs retain their configured addresses.
+
+Additional live checks require Docker, Playwright and the relevant starter toolchains.
+
+- Run `.venv-ci/bin/python formal/runtime/live_ports.py --docker` to force a PostgreSQL publication race.
+- Run `python scripts/prove_starter_signin.py --parallel` with Playwright installed for two independent
+  browser sessions, each with its own application, PostgreSQL database and Dex issuer.
+- Run the browser evaluation above to exercise foreground, background and detached processes.
+  A shared launch journal lets a subsequent standalone QA runner detect an interrupted launch.
+  To verify a fleet rollout, record the worker domain and task IDs before and after a worker restart
+  and confirm that the same Conductor workflow resumes.

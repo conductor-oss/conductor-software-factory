@@ -147,15 +147,19 @@ default to posting the review unless you pass `approve: true`.
 
 ## How a build works
 
-1. **Plan.** The lead architect turns the request into work items, dependencies, and acceptance
-   checks. Optional [formal specifications](docs/FORMAL_SPEC_DESIGN.md) describe expected behavior.
-2. **Build.** Conductor schedules independent items in parallel. Agents coordinate on a shared
-   board, implement changes, and review each item.
-3. **Verify.** The [measurement workflow](docs/MEASUREMENT.md) checks the committed tree and
-   records results per task. Complete, passing reviews go straight to the decision. The architect
-   resolves outstanding gaps. Automatic verifiers probe specific unanswered requirements.
+The console, factory API and A2A Build agent launch [`swarm_coder`](docs/workflows.md#build).
+The [build workflow contract](docs/proposals/swarm_coder/README.md) covers the planning and
+execution limits, human and supervisor messages, and what a run reports when it ends incomplete.
+
+1. **Plan.** The architect assesses the requested change, decides whether it needs a
+   [specification](docs/FORMAL_SPEC_DESIGN.md), and plans workstreams and dependencies.
+2. **Build and test.** Conductor schedules independent workstreams in parallel. Each owner
+   implements its changes, writes tests and fixes failures. Integration runs when the plan calls for it.
+3. **Review.** The architect reviews the combined evidence and requests focused changes if needed.
 4. **Deliver and learn.** The result includes the verdict, branch, commit, and spend.
    A retrospective records lessons for future work. Retrospectives [keep lessons in the learning store](docs/workflows.md#where-the-learnings-are-kept) and never open pull requests. [See how learning is evaluated](docs/LEARNING_EFFECTIVENESS.md).
+
+Use **All repositories** above search to filter any run list by location. Choose **All runs** to include finished work.
 
 You can steer a run with a message, stop it, or answer a [permission request](docs/PERMISSIONS.md).
 Check [workflow inputs](docs/workflow-inputs.md) for the full set of controls.
@@ -163,8 +167,6 @@ Check [workflow inputs](docs/workflow-inputs.md) for the full set of controls.
 | Build input | Default | Meaning |
 | --- | --- | --- |
 | `ceilingUsd` | $60 | Initial spending budget. The team requests more when it cannot fund remaining work. |
-| `maxRounds` | 8 | Initial round allowance. Unfinished work can trigger a request for more rounds. |
-| `maxWidth` | 10 | Limit on repair items assigned in a round. Independent tasks can run concurrently. |
 | `specs` | `auto` | Let the lead choose, or specify `tla`, `openspec`, or `none`. |
 
 ## Configuration and troubleshooting

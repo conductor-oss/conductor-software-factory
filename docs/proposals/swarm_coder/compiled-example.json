@@ -1,0 +1,124 @@
+{
+  "name": "swarm_coder_work_graph",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "description": "Example of a single pass. The parent reviews the writer, reader and exchange test results. Worker names illustrate the contracts.",
+  "inputParameters": [
+    "request",
+    "revision",
+    "writer",
+    "reader",
+    "integration",
+    "priorEvidence"
+  ],
+  "tasks": [
+    {
+      "name": "fork",
+      "taskReferenceName": "implement",
+      "type": "FORK_JOIN",
+      "forkTasks": [
+        [
+          {
+            "name": "swarm_coder_work",
+            "taskReferenceName": "writer_code",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "assignment": "${workflow.input.writer}",
+              "run": "${workflow.workflowId}",
+              "revision": "${workflow.input.revision}",
+              "stream": "writer"
+            }
+          },
+          {
+            "name": "swarm_coder_test",
+            "taskReferenceName": "writer_test",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "assignment": "${workflow.input.writer}",
+              "candidate": "${writer_code.output.candidate}",
+              "run": "${workflow.workflowId}",
+              "revision": "${workflow.input.revision}",
+              "stream": "writer"
+            }
+          }
+        ],
+        [
+          {
+            "name": "swarm_coder_work",
+            "taskReferenceName": "reader_code",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "assignment": "${workflow.input.reader}",
+              "run": "${workflow.workflowId}",
+              "revision": "${workflow.input.revision}",
+              "stream": "reader"
+            }
+          },
+          {
+            "name": "swarm_coder_test",
+            "taskReferenceName": "reader_test",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "assignment": "${workflow.input.reader}",
+              "candidate": "${reader_code.output.candidate}",
+              "run": "${workflow.workflowId}",
+              "revision": "${workflow.input.revision}",
+              "stream": "reader"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "implemented",
+      "type": "JOIN",
+      "joinMode": "SYNC",
+      "joinOn": [
+        "writer_test",
+        "reader_test"
+      ]
+    },
+    {
+      "name": "swarm_coder_work",
+      "taskReferenceName": "format_integration_code",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "assignment": {
+          "contract": "${workflow.input.integration}",
+          "requires": [
+            "writer",
+            "reader"
+          ]
+        },
+        "run": "${workflow.workflowId}",
+        "revision": "${workflow.input.revision}",
+        "stream": "format_integration"
+      }
+    },
+    {
+      "name": "swarm_coder_test",
+      "taskReferenceName": "format_integration_test",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "assignment": {
+          "contract": "${workflow.input.integration}",
+          "requires": [
+            "writer",
+            "reader"
+          ]
+        },
+        "candidate": "${format_integration_code.output.candidate}",
+        "run": "${workflow.workflowId}",
+        "revision": "${workflow.input.revision}",
+        "stream": "format_integration"
+      }
+    }
+  ],
+  "outputParameters": {
+    "writer": "${writer_test.output}",
+    "reader": "${reader_test.output}",
+    "format_integration": "${format_integration_test.output}"
+  }
+}

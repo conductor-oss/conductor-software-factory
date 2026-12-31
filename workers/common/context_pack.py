@@ -438,22 +438,40 @@ def template_files(work: str) -> list[tuple[str, str]]:
     return list(out.items())
 
 
-def _files_part(work: str, heading: str, files: list[tuple[str, str]]) -> tuple[str, bool]:
+def _files_part(work: str, heading: str, files: list[tuple[str, str]], *,
+                planning: bool = False, compact: bool = False) -> tuple[str, bool]:
     """Each file whole, or its outline when it is large or the budget is spent; and whether every file was whole
     but the large ones."""
     parts, used, whole = [heading], 0, True
+    budget = TEMPLATE_BUDGET + OUTLINE_BUDGET if planning else TEMPLATE_BUDGET
     for f, what in files:
-        text = _read(os.path.join(work, f), FILE_BUDGET * 8)
+        if planning:
+            text, partial = _source_text(work, f, FILE_BUDGET * 8)
+            if partial or (not text and os.path.islink(os.path.join(work, f))):
+                whole = False
+        else:
+            text = _read(os.path.join(work, f), FILE_BUDGET * 8)
         if not text:
             continue
         label = f"`{f}`: {what}" if what else f"`{f}`"
-        if len(text) <= FILE_BUDGET and used + len(text) <= TEMPLATE_BUDGET:
-            parts.append(f"### {label}\n```\n{text.rstrip()}\n```")
-            used += len(text)
+        block = f"### {label}\n```\n{text.rstrip()}\n```"
+        definitions = outline(text) if compact and len(text) > FILE_BUDGET // 4 else ""
+        shorten = bool(definitions) and len(definitions) < len(text)
+        if not shorten and len(text) <= FILE_BUDGET and used + (len(block) + 2 if planning else len(text)) <= budget:
+            parts.append(block)
+            used += len(block) + 2 if planning else len(text)
         else:
-            whole = whole and len(text) > FILE_BUDGET
-            parts.append(f"### {label}. {len(text.splitlines())} lines; its definitions, by line:\n"
-                         f"```\n{outline(text)}\n```")
+            whole = whole and (shorten or len(text) > FILE_BUDGET)
+            definitions = definitions or outline(text)
+            if planning and not definitions:
+                definitions = text[:600]
+            block = f"### {label}. {len(text.splitlines())} lines, outline:\n```\n{definitions}\n```"
+            if planning:
+                used += len(block) + 2
+                if used > budget:
+                    whole = False
+                    break
+            parts.append(block)
     return ("\n\n".join(parts) if len(parts) > 1 else ""), whole
 
 
@@ -522,6 +540,27 @@ def project_part(work: str) -> str | None:
     text, whole = _files_part(work, "## The project's files, as they are now (all of its code: read nothing else)",
                               [*described.items(), *[(f, "") for f in code]])
     return text if whole else None
+
+
+def planning_part(work: str) -> tuple[str, bool]:
+    """One source and outline allowance for the read-only graph planner. In 156bac63 a
+    small overflow discarded every template source and required a full agent session.
+    Keep the useful prefix even when the planner still needs to inspect omitted files."""
+    if not work or not os.path.isdir(work):
+        return "", False
+    files = dict(template_files(work))
+    for path in code_files(work):
+        files.setdefault(path, "")
+    heading = "## Current project files (large files are outlined)"
+    entries = list(files.items())
+    pack, complete = _files_part(work, heading, entries, planning=True)
+    if not complete:
+        # ea069217 missed six files because early files consumed the entire
+        # allowance. Prefer more outlines to losing the tail of the inventory.
+        compact, covered = _files_part(work, heading, entries, planning=True, compact=True)
+        if covered:
+            return compact, True
+    return pack, complete
 
 
 def _given_paths(work: str) -> list[str]:
@@ -733,6 +772,48 @@ def item_part(work: str, item: dict, *, review: bool = False, shown: set | None 
     return "\n\n".join(parts)
 
 
+def workstream_part(work: str, item: dict) -> str:
+    """The approved interfaces, this owner's design and its exact test commands."""
+    # An incremental owner has its current contract and component brief in the graph.
+    # An older .cc/design.md may describe the behavior this request replaces.
+    incremental = item.get("incrementalBrief")
+    design, partial = ("", False) if incremental else _source_text(work, ".cc/design.md", ROUND_BUDGET)
+    architecture, *sections = design.split("\n## ")
+    title = item.get("title")
+    section = next((s for s in sections if s.partition("\n")[0] == title), "")
+    names = set(item.get("checks") or []) | set(item.get("fixes") or [])
+    raw, truncated = _source_text(work, ".cc/checks.json", 512_000)
+    checks = json.loads(raw) if raw and not truncated else []
+    lines = [architecture, section]
+    if isinstance(checks, list):
+        for check in checks:
+            if check.get("id") in names:
+                lines.append(f"{check['id']} · {check.get('file', '')} · {check.get('command', '')}")
+                if incremental and check.get("scenario") and check["id"] not in item.get("retainedChecks", []):
+                    lines.append(check["scenario"])
+                if check.get("fixCommand"):
+                    lines.append("Repair selector: " + check["fixCommand"])
+    if truncated or (not incremental and (partial or not section)):
+        lines.append("Read any missing details from .cc/design.md and .cc/checks.json.")
+    # c2b2ed42 and 8a068b22 each handed the same prerequisite paths to
+    # siblings, which then spent separate tool turns opening each file.
+    # Read only current sources. Never follow a link in the shared tree.
+    left = PREFILL_BUDGET
+    paths = _item_files(work, item)
+    for path in sorted(paths, key=lambda p: bool(_words(p) & {"test", "tests", "spec"})):
+        if (any(p.startswith(".") for p in path.split("/")) or
+                _words(path) & {"secret", "secrets", "credentials", "privatekey", "keystore"} or
+                path.rsplit(".", 1)[-1] not in _SOURCE | {"toml", "sql"}):
+            continue
+        source, partial = _source_text(work, path, left)
+        if source and not partial:
+            lines.append(f"### `{path}` (complete at start)\n```\n{source.rstrip()}\n```")
+            left -= len(source)
+            if left < 250:
+                break
+    return "\n".join(filter(None, lines))
+
+
 def board_part(work: str) -> str:
     """The board as `board show` prints it now."""
     try:
@@ -908,7 +989,7 @@ def verifier_part(work: str, request: str, base: str, focus: str) -> str:
                      'ports:["WEB_PORT"],url:"http://127.0.0.1:{WEB_PORT}"})`. It starts and closes the app and '
                      'browser. A passing build or a DOM mock does not prove the requested interaction works.')
     elif os.path.isfile(os.path.join(work, 'start.sh')):
-        parts.append('Application entry point: ./start.sh prints READY URLs; use a free port and clean up with ./stop.sh.')
+        parts.append('Application entry point: ./start.sh prints READY URLs; override default test ports with `csf-port` and clean up your own instance with ./stop.sh.')
     if focus == 'fidelity':
         return '\n'.join(parts)
     if focus in {"checks", "seams"}:
@@ -973,6 +1054,13 @@ def _qa_prepare_command(work):
     """Only publish a recipe when every build setting can be represented without exposing host values."""
     app = _qa_record(work, ".cc/app.json")
     build = _qa_record(work, ".cc/build.json")
+    if not build:
+        checks = _qa_record(work, ".cc/checks.json")
+        # An unambiguous build-only check is sufficient. Never infer a shell pipeline or a suite.
+        commands = {row.get("command") for row in checks if isinstance(row, dict) and
+                    re.fullmatch(r"cargo build(?: --(?:release|locked|workspace)| -p [\w-]+)*", str(row.get("command")))} if isinstance(checks, list) else set()
+        if len(commands) == 1:
+            build = {"command": commands.pop()}
     if not isinstance(app, dict) or app.get("type") not in ("cli", "library") or not isinstance(build, dict):
         return ""
     command, env = build.get("command"), build.get("env", {})

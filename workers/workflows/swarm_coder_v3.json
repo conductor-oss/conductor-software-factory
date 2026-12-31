@@ -1,0 +1,984 @@
+{
+  "metadata": {
+    "a2a.enabled": true,
+    "a2a.tags": [
+      "software-factory",
+      "build"
+    ]
+  },
+  "name": "swarm_coder_v3",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "description": "Break a request into components: the architect lists them from the core up with their dependencies, a check runs on the list, and the accepted list becomes a workflow that builds the components in the order of their dependencies. The finished build is handed over, published, followed through CI and settled.",
+  "inputParameters": [
+    "descriptionImages",
+    "repoPath",
+    "description",
+    "branchName",
+    "maxRounds",
+    "maxWidth",
+    "ceilingUsd",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "link",
+    "base",
+    "publish",
+    "ready",
+    "ciRounds",
+    "ciRound",
+    "repair",
+    "commentOnIssue",
+    "closesIssue",
+    "permissionWaitMinutes",
+    "specs",
+    "design",
+    "skills",
+    "publishHarnessFiles",
+    "restoreHarnessFrom",
+    "architects",
+    "verifiers",
+    "continueFrom",
+    "contextFiles",
+    "mergeBranch",
+    "mergeStrategy",
+    "mobilePlatform",
+    "template",
+    "authentication",
+    "theme",
+    "requiredCi",
+    "requiredChecks",
+    "requireCi",
+    "usedExecutionPasses",
+    "browserTests"
+  ],
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.repoPath}"
+      }
+    },
+    {
+      "name": "swarm_intake",
+      "taskReferenceName": "intake",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "link": "${workflow.input.link}",
+        "resolveChange": true,
+        "closesIssue": "${workflow.input.closesIssue}",
+        "repoPath": "${workflow.input.repoPath}",
+        "description": "${workflow.input.description}",
+        "branchName": "${workflow.input.branchName}",
+        "base": "${workflow.input.base}",
+        "publish": "${workflow.input.publish}",
+        "ready": "${workflow.input.ready}",
+        "runId": "${workflow.workflowId}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "requiredCi": "${workflow.input.requiredCi}",
+        "requiredChecks": "${workflow.input.requiredChecks}",
+        "requireCi": "${workflow.input.requireCi}",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "ciRound": "${workflow.input.ciRound}",
+        "repair": "${workflow.input.repair}"
+      }
+    },
+    {
+      "name": "repo_memory_read",
+      "taskReferenceName": "memory_read",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}"
+      }
+    },
+    {
+      "name": "swarm_setup",
+      "taskReferenceName": "setup",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "attachments": "${intake.output.attachments}",
+        "repair": "${workflow.input.repair}",
+        "ciFailed": "${intake.output.ciFailed}",
+        "ciRound": "${workflow.input.ciRound}",
+        "repoPath": "${intake.output.repoPath}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "branchName": "${intake.output.branchName}",
+        "modelResolution": "${model_policy.output}",
+        "startFrom": "${intake.output.startFrom}",
+        "specs": "${workflow.input.specs}",
+        "design": "${workflow.input.design}",
+        "skills": "${workflow.input.skills}",
+        "restoreHarnessFrom": "${intake.output.restoreHarnessFrom}",
+        "architects": "${workflow.input.architects}",
+        "verifiers": "${workflow.input.verifiers}",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "contextFiles": "${workflow.input.contextFiles}",
+        "mergeBranch": "${workflow.input.mergeBranch}",
+        "mergeStrategy": "${workflow.input.mergeStrategy}",
+        "mobilePlatform": "${workflow.input.mobilePlatform}",
+        "template": "${workflow.input.template}",
+        "authentication": "${workflow.input.authentication}",
+        "theme": "${workflow.input.theme}",
+        "target": "${intake.output.target}",
+        "workstreamChecks": true,
+        "boundedPass": true
+      }
+    },
+    {
+      "name": "coding_agent",
+      "taskReferenceName": "expectations",
+      "type": "SIMPLE",
+      "description": "Lists what the finished product must be able to do, without seeing the plan, and decides how much planning the request needs.",
+      "optional": true,
+      "inputParameters": {
+        "worktreePath": "${setup.output.workdir}",
+        "templateKey": "swarm_coder_expectations",
+        "modelRole": "design",
+        "modelResolution": "${model_policy.output}",
+        "effort": "high",
+        "sharedTree": true,
+        "web": false,
+        "skills": "${setup.output.skills}",
+        "tools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "allowedTools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "disallowedTools": "${setup.output.disallowedTools}",
+        "allowedWriteRoots": [],
+        "promptContext": {
+          "request": "${intake.output.description}",
+          "project": "${setup.output.assessment.policy.project}",
+          "product_specs": "${setup.output.assessment.policy.productSources}"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected",
+            "planning"
+          ],
+          "properties": {
+            "expected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "planning": {
+              "type": "string",
+              "enum": [
+                "none",
+                "update",
+                "full"
+              ]
+            }
+          }
+        },
+        "feedbackRunId": "${workflow.workflowId}",
+        "feedbackCorrelationId": "${workflow.workflowId}",
+        "feedbackItem": "architect",
+        "spendRunId": "${workflow.workflowId}",
+        "spendAuthor": "architect",
+        "feedbackSince": 1
+      }
+    },
+    {
+      "name": "needs_plan",
+      "taskReferenceName": "needs_plan",
+      "type": "SWITCH",
+      "description": "A small request is built without a plan, unless a spec was chosen for it.",
+      "evaluatorType": "graaljs",
+      "expression": "$.planning === 'none' && $.specs !== 'openspec' && $.specs !== 'tla' ? 'no' : 'yes'",
+      "inputParameters": {
+        "planning": "${expectations.output.structured.planning}",
+        "specs": "${workflow.input.specs}"
+      },
+      "decisionCases": {
+        "yes": [
+          {
+            "name": "planning",
+            "taskReferenceName": "planning",
+            "type": "DO_WHILE",
+            "description": "Plan, then review the plan. When it passes, list the components, otherwise plan again. At most three passes.",
+            "evaluatorType": "graaljs",
+            "inputParameters": {
+              "planning": "${planning.output}"
+            },
+            "loopCondition": "(function(){var p=$.planning;var c=p[String(p.iteration)]||{};return p.iteration<3 && (c.plan_review||{}).status==='needs_changes';})()",
+            "loopOver": [
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "plan",
+                "type": "SIMPLE",
+                "description": "The architect decides what has to be delivered and what all parts share, before the work is split.",
+                "inputParameters": {
+                  "worktreePath": "${setup.output.workdir}",
+                  "templateKey": "swarm_coder_requirements",
+                  "modelRole": "design",
+                  "modelResolution": "${model_policy.output}",
+                  "effort": "high",
+                  "sharedTree": true,
+                  "web": true,
+                  "skills": "${setup.output.skills}",
+                  "tools": [
+                    "Read",
+                    "Grep",
+                    "Glob",
+                    "Edit",
+                    "Write",
+                    "Bash"
+                  ],
+                  "allowedTools": [
+                    "Read",
+                    "Grep",
+                    "Glob",
+                    "Edit",
+                    "Write",
+                    "Bash(check-model)"
+                  ],
+                  "disallowedTools": "${setup.output.disallowedTools}",
+                  "allowedWriteRoots": [
+                    ".cc"
+                  ],
+                  "learningsGiven": "${memory_read.output.leadGiven}",
+                  "promptContext": {
+                    "request": "${intake.output.description}",
+                    "project": "${setup.output.assessment.policy.project}",
+                    "product_specs": "${setup.output.assessment.policy.productSources}",
+                    "stacks_guide": "${setup.output.stacksGuide}",
+                    "memory": "${memory_read.output.digest}",
+                    "previous_requirements": "${plan.output.structured.requirements}",
+                    "problems": "${plan_review.output.structured.problems}",
+                    "expected": "${expectations.output.structured.expected}",
+                    "spec": "${setup.output.specRules}"
+                  },
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "requirements",
+                      "stacks",
+                      "split"
+                    ],
+                    "properties": {
+                      "split": {
+                        "type": "string",
+                        "enum": ["yes", "no"]
+                      },
+                      "requirements": {
+                        "type": "string"
+                      },
+                      "stacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "web",
+                            "node",
+                            "jvm",
+                            "go",
+                            "python",
+                            "rust",
+                            "dotnet",
+                            "cpp",
+                            "ruby",
+                            "php",
+                            "elixir",
+                            "ios",
+                            "android",
+                            "flutter",
+                            "react-native",
+                            "electron",
+                            "tauri",
+                            "iac",
+                            "docker",
+                            "data-ml"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "feedbackRunId": "${workflow.workflowId}",
+                  "feedbackCorrelationId": "${workflow.workflowId}",
+                  "feedbackItem": "architect",
+                  "spendRunId": "${workflow.workflowId}",
+                  "spendAuthor": "architect",
+                  "feedbackSince": 1,
+                  "browserTests": "${workflow.input.browserTests}"
+                }
+              },
+              {
+                "name": "another_pass",
+                "taskReferenceName": "another_pass",
+                "type": "SWITCH",
+                "evaluatorType": "graaljs",
+                "expression": "$.pass < 3 && $.planning !== 'update' ? 'yes' : 'no'",
+                "inputParameters": {
+                  "pass": "${planning.output.iteration}",
+                  "planning": "${expectations.output.structured.planning}"
+                },
+                "decisionCases": {
+                  "yes": [
+                    {
+                      "name": "coding_agent",
+                      "taskReferenceName": "plan_review",
+                      "type": "SIMPLE",
+                      "description": "Checks the plan against every line of that list. status is approved or needs_changes, and the loop reads it.",
+                      "optional": true,
+                      "inputParameters": {
+                        "worktreePath": "${setup.output.workdir}",
+                        "templateKey": "swarm_coder_plan_review",
+                        "modelRole": "design",
+                        "modelResolution": "${model_policy.output}",
+                        "effort": "high",
+                        "sharedTree": true,
+                        "web": false,
+                        "skills": "${setup.output.skills}",
+                        "tools": [
+                          "Read",
+                          "Grep",
+                          "Glob",
+                          "Bash"
+                        ],
+                        "allowedTools": [
+                          "Read",
+                          "Grep",
+                          "Glob",
+                          "Bash(check-model)"
+                        ],
+                        "disallowedTools": "${setup.output.disallowedTools}",
+                        "allowedWriteRoots": [".cc/conformance"],
+                        "promptContext": {
+                          "request": "${intake.output.description}",
+                          "project": "${setup.output.assessment.policy.project}",
+                          "product_specs": "${setup.output.assessment.policy.productSources}",
+                          "memory": "${memory_read.output.digest}",
+                          "requirements": "${plan.output.structured.requirements}\nIf the plan has a spec, it belongs to the requirements. Read it: `.cc/openspec/specs/` (OpenSpec) or `.cc/spec/` (TLA+).",
+                          "earlier_problems": "${plan_review.output.structured.problems}",
+                          "expected": "${expectations.output.structured.expected}"
+                        },
+                        "schema": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "checked",
+                            "problems",
+                            "status"
+                          ],
+                          "properties": {
+                            "checked": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "line",
+                                  "not_covered"
+                                ],
+                                "properties": {
+                                  "line": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "not_covered": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "problems": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "kind",
+                                  "problem",
+                                  "change"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "missing",
+                                      "too_much",
+                                      "unclear",
+                                      "wrong"
+                                    ]
+                                  },
+                                  "problem": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "change": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                }
+                              }
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "approved",
+                                "needs_changes"
+                              ]
+                            }
+                          }
+                        },
+                        "feedbackRunId": "${workflow.workflowId}",
+                        "feedbackCorrelationId": "${workflow.workflowId}",
+                        "feedbackItem": "architect",
+                        "spendRunId": "${workflow.workflowId}",
+                        "spendAuthor": "architect",
+                        "feedbackSince": 1,
+                        "statusFromAnswer": true,
+                        "browserTests": "${workflow.input.browserTests}"
+                      }
+                    }
+                  ]
+                },
+                "defaultCase": [],
+                "description": "Only a full plan is reviewed. Pass 3 has no review."
+              },
+              {
+                "name": "review_passed",
+                "taskReferenceName": "review_passed",
+                "type": "SWITCH",
+                "description": "Once the review has passed, the components are listed if the plan says split. Otherwise one component builds the whole request. A failed review goes back to the plan. Pass 3 has no review.",
+                "evaluatorType": "graaljs",
+                "expression": "$.pass < 3 && $.status === 'needs_changes' ? 'no' : ($.split === 'yes' ? 'yes' : 'one')",
+                "inputParameters": {
+                  "pass": "${planning.output.iteration}",
+                  "status": "${plan_review.output.status}",
+                  "split": "${plan.output.structured.split}"
+                },
+                "decisionCases": {
+                  "yes": [
+                    {
+                      "name": "coding_agent",
+                      "taskReferenceName": "component_list",
+                      "type": "SIMPLE",
+                      "description": "The architect lists every component, from the core up, with what it provides and depends on.",
+                      "inputParameters": {
+                        "worktreePath": "${setup.output.workdir}",
+                        "templateKey": "swarm_coder_component_list",
+                        "modelRole": "code",
+                        "modelResolution": "${model_policy.output}",
+                        "effort": "medium",
+                        "sharedTree": true,
+                        "web": false,
+                        "skills": "${setup.output.skills}",
+                        "tools": [
+                          "Read",
+                          "Grep",
+                          "Glob"
+                        ],
+                        "allowedTools": [
+                          "Read",
+                          "Grep",
+                          "Glob"
+                        ],
+                        "disallowedTools": "${setup.output.disallowedTools}",
+                        "allowedWriteRoots": [],
+                        "promptContext": {
+                          "request": "${intake.output.description}",
+                          "requirements": "${plan.output.structured.requirements}",
+                          "product_specs": "${setup.output.assessment.policy.productSources}",
+                          "project": "${setup.output.assessment.policy.project}"
+                        },
+                        "schema": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "components",
+                            "left_out"
+                          ],
+                          "properties": {
+                            "components": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "purpose",
+                                  "done_when",
+                                  "provides",
+                                  "dependencies"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9_]*$"
+                                  },
+                                  "purpose": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "done_when": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "minItems": 1
+                                  },
+                                  "provides": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "name",
+                                        "description"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_]*$"
+                                        },
+                                        "description": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "dependencies": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "component",
+                                        "uses"
+                                      ],
+                                      "properties": {
+                                        "component": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_]*$"
+                                        },
+                                        "uses": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]*$"
+                                          },
+                                          "minItems": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "minItems": 1
+                            },
+                            "left_out": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          }
+                        },
+                        "feedbackRunId": "${workflow.workflowId}",
+                        "feedbackCorrelationId": "${workflow.workflowId}",
+                        "feedbackItem": "architect",
+                        "spendRunId": "${workflow.workflowId}",
+                        "spendAuthor": "architect",
+                        "contextPaths": [
+                          "${setup.output.workdir}/.cc/design.md"
+                        ],
+                        "feedbackSince": 1,
+                        "browserTests": "${workflow.input.browserTests}"
+                      }
+                    }
+                  ]
+                },
+                "defaultCase": []
+              }
+            ]
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "swarm_host_check",
+      "taskReferenceName": "host_check",
+      "type": "SIMPLE",
+      "description": "Are the tools for these stacks installed on this machine? If not, ask for permission.",
+      "inputParameters": {
+        "planStacks": "${plan.output.structured.stacks}",
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "repoPath": "${intake.output.repoPath}",
+        "target": "${intake.output.target}",
+        "waitMinutes": "${workflow.input.permissionWaitMinutes}"
+      }
+    },
+    {
+      "name": "rounds",
+      "taskReferenceName": "rounds",
+      "type": "DO_WHILE",
+      "description": "Build until every component is delivered and every statement is proven, or three rounds in a row leave the same ones undelivered.",
+      "evaluatorType": "graaljs",
+      "inputParameters": {
+        "rounds": "${rounds.output}"
+      },
+      "loopCondition": "(function(){var r=$.rounds;var c=r[String(r.iteration)]||{};return (c.build_review||{}).action==='continue';})()",
+      "loopOver": [
+        {
+          "name": "swarm_coder_component_graph",
+          "taskReferenceName": "component_graph",
+          "type": "SIMPLE",
+          "description": "Turn what is not delivered yet into a workflow that follows the dependencies.",
+          "inputParameters": {
+            "list": "${component_list.output.structured}",
+            "requirements": "${plan.output.structured.requirements}",
+            "split": "${plan.output.structured.split}",
+            "results": "${build_review.output.results}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "stacks": "${plan.output.structured.stacks}",
+            "exactWaits": true,
+            "browserTests": "${workflow.input.browserTests}",
+            "specs": "${workflow.input.specs}"
+          }
+        },
+        {
+          "name": "swarm_coder_work_graph",
+          "taskReferenceName": "components",
+          "type": "SUB_WORKFLOW",
+          "description": "Build the components in the order of their dependencies.",
+          "inputParameters": {
+            "components": "${component_graph.output.components}",
+            "overview": "${component_graph.output.overview}",
+            "request": "${intake.output.description}",
+            "project": "${setup.output.assessment.policy.project}",
+            "productSpecs": "The design all parts share: .cc/design.md\nProduct specs: ${setup.output.assessment.policy.productSources}\nThe spec of the product, if there is one, is in `.cc/openspec/specs/` or `.cc/spec/`. Build and test what it says.",
+            "workdir": "${setup.output.workdir}",
+            "runId": "${workflow.workflowId}",
+            "modelResolution": "${model_policy.output}",
+            "skills": "${setup.output.skills}",
+            "disallowedTools": "${setup.output.disallowedTools}",
+            "results": "${build_review.output.results}",
+            "prove": "${component_graph.output.prove}",
+            "learnings": "${component_graph.output.learnings}",
+            "feedbackSince": 1,
+            "browserTests": "${workflow.input.browserTests}"
+          },
+          "subWorkflowParam": {
+            "name": "swarm_coder_work_graph",
+            "workflowDefinition": "${component_graph.output.workflowDefinition}"
+          }
+        },
+        {
+          "name": "swarm_coder_build_review",
+          "taskReferenceName": "build_review",
+          "type": "SIMPLE",
+          "description": "Is the build complete, and is every statement proven? What is missing goes round again.",
+          "inputParameters": {
+            "list": "${component_list.output.structured}",
+            "statements": "${component_graph.output.prove}",
+            "results": "${components.output.results}",
+            "proof": "${components.output.proof}",
+            "previous": "${build_review.output}",
+            "workdir": "${setup.output.workdir}",
+            "browserTests": "${workflow.input.browserTests}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "swarm_commit",
+      "taskReferenceName": "swarm_commit",
+      "type": "SIMPLE",
+      "description": "Commit what was built to the run's branch.",
+      "inputParameters": {
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "base": "${setup.output.base}",
+        "message": "Build the request"
+      }
+    },
+    {
+      "name": "swarm_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "delivered": "${build_review.output.delivered}",
+        "originalBranch": "${setup.output.originalBranch}",
+        "originalHead": "${setup.output.originalHead}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "swarm_publish",
+      "taskReferenceName": "publish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "target": "${intake.output.target}",
+        "publish": "${intake.output.publish}",
+        "repoPath": "${intake.output.repoPath}",
+        "branch": "${finish.output.branch}",
+        "head": "${finish.output.head}",
+        "delivered": "${finish.output.delivered}",
+        "workdir": "${setup.output.workdir}",
+        "base": "${setup.output.base}",
+        "spendUsd": "${finish.output.spentUsd}",
+        "rounds": "${rounds.output.iteration}",
+        "publishHarnessFiles": "${workflow.input.publishHarnessFiles}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "swarm_ci",
+      "taskReferenceName": "ci",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "target": "${intake.output.target}",
+        "pullRequest": "${publish.output.pullRequest}",
+        "ciRounds": "${workflow.input.ciRounds}",
+        "ciRound": "${workflow.input.ciRound}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "runId": "${workflow.workflowId}",
+        "spentUsd": "${finish.output.spentUsd}",
+        "ready": "${intake.output.ready}",
+        "contract": "${intake.output.contract}"
+      }
+    },
+    {
+      "name": "after_ci",
+      "taskReferenceName": "after_ci",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "next",
+      "inputParameters": {
+        "next": "${ci.output.next}"
+      },
+      "decisionCases": {
+        "ready": [
+          {
+            "name": "swarm_pr_ready",
+            "taskReferenceName": "pr_ready",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "target": "${intake.output.target}",
+              "pullRequest": "${publish.output.pullRequest}",
+              "ready": "${intake.output.ready}",
+              "commentOnIssue": "${workflow.input.commentOnIssue}",
+              "closesIssue": "${workflow.input.closesIssue}",
+              "ciState": "${ci.output.state}",
+              "draft": "${ci.output.draft}"
+            }
+          }
+        ],
+        "followup": [
+          {
+            "name": "swarm_coder_v3",
+            "taskReferenceName": "followup",
+            "type": "SUB_WORKFLOW",
+            "subWorkflowParam": {
+              "name": "swarm_coder_v3"
+            },
+            "inputParameters": {
+              "link": "${publish.output.pullRequest.url}",
+              "description": "${ci.output.request}",
+              "repoPath": "${intake.output.repoPath}",
+              "publish": "pr",
+              "ready": "${intake.output.ready}",
+              "ciRounds": "${workflow.input.ciRounds}",
+              "ciRound": "${ci.output.nextRound}",
+              "ceilingUsd": "${workflow.input.ceilingUsd}",
+              "maxRounds": "${workflow.input.maxRounds}",
+              "maxWidth": "${workflow.input.maxWidth}",
+              "commentOnIssue": "${workflow.input.commentOnIssue}",
+              "closesIssue": "${intake.output.issueNumber}",
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "specs": "${workflow.input.specs}",
+              "design": "${workflow.input.design}",
+              "skills": "${workflow.input.skills}",
+              "publishHarnessFiles": "${workflow.input.publishHarnessFiles}",
+              "restoreHarnessFrom": "${publish.output.harnessRef}",
+              "architects": "${workflow.input.architects}",
+              "verifiers": "${workflow.input.verifiers}",
+              "requiredCi": "${ci.output.requiredCi}",
+              "requireCi": true,
+              "requiredChecks": "${finish.output.requiredChecks}",
+              "repair": true,
+              "browserTests": "${workflow.input.browserTests}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "swarm_delivery",
+      "taskReferenceName": "delivery",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "local": {
+          "delivered": "${finish.output.delivered}",
+          "head": "${finish.output.head}",
+          "reason": "${finish.output.reason}",
+          "passedChecks": "${finish.output.passedChecks}"
+        },
+        "publication": {
+          "published": "${publish.output.published}",
+          "sourceHead": "${publish.output.sourceHead}",
+          "pushed": "${publish.output.pushed}",
+          "pullRequest": "${publish.output.pullRequest}"
+        },
+        "ci": {
+          "state": "${ci.output.state}",
+          "head": "${ci.output.head}",
+          "checks": "${ci.output.checks}",
+          "next": "${ci.output.next}",
+          "reason": "${ci.output.reason}",
+          "failing": "${ci.output.failing}",
+          "draft": "${ci.output.draft}"
+        },
+        "contract": "${intake.output.contract}",
+        "child": {
+          "delivery": "${followup.output.delivery}",
+          "sourceHandoff": "${followup.output.sourceHandoff}",
+          "branch": "${followup.output.branch}",
+          "readyForReview": "${followup.output.readyForReview}",
+          "spendUsd": "${followup.output.spendUsd}"
+        },
+        "handoff": "${finish.output.sourceHandoff}",
+        "branch": "${finish.output.branch}",
+        "ready": "${pr_ready.output.ready}",
+        "spent": "${finish.output.spentUsd}"
+      }
+    },
+    {
+      "name": "retrospective",
+      "taskReferenceName": "retrospective",
+      "type": "START_WORKFLOW",
+      "optional": true,
+      "inputParameters": {
+        "startWorkflow": {
+          "name": "run_retrospective",
+          "input": {
+            "runId": "${workflow.workflowId}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "verdict": "${delivery.output.verdict}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}"
+          }
+        }
+      }
+    }
+  ],
+  "outputParameters": {
+    "delivered": "${delivery.output.delivered}",
+    "spec": "${build_review.output.spec}",
+    "components": "${component_list.output.structured.components}",
+    "left_out": "${component_list.output.structured.left_out}",
+    "results": "${build_review.output.results}",
+    "verdict": "${delivery.output.verdict}",
+    "sourceHandoff": "${delivery.output.sourceHandoff}",
+    "branch": "${delivery.output.branch}",
+    "head": "${delivery.output.head}",
+    "spendUsd": "${delivery.output.spendUsd}",
+    "rounds": "${rounds.output.iteration}",
+    "pullRequest": "${delivery.output.pullRequest}",
+    "ci": "${delivery.output.ci}",
+    "readyForReview": "${delivery.output.ready}",
+    "followUp": "${followup.output.delivery}",
+    "target": "${intake.output.target}",
+    "testTime": "${finish.output.testTime}",
+    "phases": "${finish.output.phases}",
+    "delivery": "${delivery.output.delivery}"
+  },
+  "inputTemplate": {
+    "descriptionImages": [],
+    "maxRounds": 8,
+    "maxWidth": 10,
+    "ceilingUsd": 60,
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "branchName": "",
+    "repoPath": "",
+    "description": "",
+    "link": "",
+    "base": "",
+    "publish": "",
+    "ready": "",
+    "ciRounds": 2,
+    "ciRound": 0,
+    "repair": false,
+    "commentOnIssue": false,
+    "closesIssue": 0,
+    "permissionWaitMinutes": 0,
+    "specs": "auto",
+    "design": "auto",
+    "skills": "",
+    "publishHarnessFiles": false,
+    "restoreHarnessFrom": "",
+    "architects": "auto",
+    "verifiers": "auto",
+    "continueFrom": "",
+    "contextFiles": "",
+    "mergeBranch": "",
+    "mergeStrategy": "",
+    "mobilePlatform": "",
+    "template": "",
+    "authentication": false,
+    "theme": "",
+    "requireCi": false,
+    "requiredCi": [],
+    "requiredChecks": [],
+    "usedExecutionPasses": 0,
+    "browserTests": false
+  }
+}

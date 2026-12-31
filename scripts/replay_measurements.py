@@ -120,7 +120,22 @@ def steps(since_ms: int, only: str = "") -> list[list[dict]]:
                       "incremental": bool(said["incremental"]) if "incremental" in said
                       else (stage != "baseline" and not measure_steps.round_built(run, rnd)),
                       "afterReview": stage == "remeasure",
-                      "moved": said.get("moved")}})
+                      "changedInputs": said.get("changedInputs") or [], "moved": said.get("moved")}})
+    for w in _workflows(since_ms, "swarm_patch"):
+        plans = {}
+        for t in w.get("tasks") or []:
+            if t.get("status") != "COMPLETED" or t.get("retried"):
+                continue
+            i, o = t.get("inputData") or {}, t.get("outputData") or {}
+            key = i.get("patch")
+            if key and t.get("taskType") == "swarm_patch":
+                plans[key] = o
+            elif key in plans and t.get("taskType") == "measure_finish" and not o.get("skipped"):
+                said = plans[key]
+                runs.setdefault(w["workflowId"], []).append({
+                    "ref": key, "at": _ms(t.get("startTime")), "output": o, "workdir": i.get("workdir"),
+                    "input": {"incremental": True, "afterReview": False,
+                              "changedInputs": said.get("changedInputs") or [], "moved": said.get("moved")}})
     return [sorted(v, key=lambda x: x["at"]) for k, v in runs.items() if not only or k.startswith(only)]
 
 
@@ -148,7 +163,7 @@ def replay(runs: list[list[dict]], *, listing: bool = False) -> dict:
                                      incremental=bool(i.get("incremental")), after_review=bool(i.get("afterReview")),
                                      previous={"tree": prev.get("tree"), "results": prev.get("results")},
                                      last={"tree": before.get("tree"), "results": before.get("results") or []} if before else {},
-                                     shared=[], moved=moved)
+                                     shared=[], moved=moved, changed_inputs=i.get("changedInputs", []))
             if not plan["reuse"]:
                 # Compare the settled decisions in both reports. In R121 the totals counted
                 # 114 held checks as runs even though the per-round listing showed carries.

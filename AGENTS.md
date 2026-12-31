@@ -33,6 +33,13 @@ For setup and first use, follow the [quickstart](docs/quickstart.md). To operate
 5. Compare the same scenarios before and after the change. Follow [Verification](#verification)
    and [Reporting](#reporting) before declaring the work complete.
 
+**Workflow changes need permission.** There are two ways to change a workflow, a generated graph or a
+running execution. Either show the user the exact change first, wait for approval and then make it.
+Or the user tells you which change to make, and you make that one. Showing it means the tasks, loops
+or branches that are added, removed or rewired, where they go and what they cost in time and money.
+Show each change separately, in a message with nothing else in it. Be clear and as short as possible.
+Add nothing beyond what was approved or asked for. If an answer is unclear, ask again.
+
 **Protect active runs.** Never stop, restart or replace a service an active run depends on
 unless the user asks. Use an isolated checkout and services for live evaluations when needed.
 Never commit credentials, local environment files, database contents, board exports or
@@ -107,10 +114,10 @@ applies the decision. Apply the same funding and continuation rules to QA and pr
   prioritize the least assigned groups and escalate repeated work one rung.
 - Drop a lead repair only when a named check was red at review and all its targets are now
   green. Keep independent work and carry unstarted items forward. Never run an empty round.
-- Put every item in the graph. Reserve the applicable build or review floor atomically at
-  attempt start. Build floors account for twice the rung average, twice any exhausted cap
-  and the run's observed costs. Review floors use twice the median review cost with a $1
-  minimum. Never accept an agent error as completed work.
+- Put every item in the graph. Use one total spend limit per run, including delegated work.
+  Never divide it into round, role, model or session allowances. Check the balance before paid
+  work and on usage updates. Preserve completed work and session checkpoints on exhaustion.
+  Verify changes with `make prove-budget`. Never accept an agent error as completed work.
 - Ask for more budget as soon as an item must wait. Resume affordable work immediately when
   funds become available. Withdraw unused requests. Ask for rounds only when progress is blocked.
   With work outstanding, wait for a decision before ending incomplete. A denial ends the run

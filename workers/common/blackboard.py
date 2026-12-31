@@ -361,6 +361,21 @@ def post_fact(correlation_id: str, author: str, kind: str, data: dict, *, backen
     return key
 
 
+def facts_by_kind(*kinds):
+    """Read a cross-run history without loading unrelated agent transcripts."""
+    be = backend_from_env()
+    if isinstance(be, _PostgresBackend):
+        rows = be.query("SELECT body FROM swarm_blackboard WHERE kind = ANY(%s)", (list(kinds),))
+    elif isinstance(be, _SQLiteBackend):
+        marks = ",".join("?" for _ in kinds)
+        with factory_db.sqlite_db(be.path) as db:
+            rows = db.execute(f"SELECT body FROM swarm_blackboard WHERE kind IN ({marks})", kinds).fetchall()
+    else:
+        return [json.loads(raw) for key in be.list("facts/") if _board_columns(key)[1] in kinds
+                if (raw := be.get(key))]
+    return [json.loads(bytes(body)) for body, in rows]
+
+
 def list_runs(*, backend=None) -> list[str]:
     """Run ids that have facts on the board, most recently written first."""
     be = backend_from_env(backend)

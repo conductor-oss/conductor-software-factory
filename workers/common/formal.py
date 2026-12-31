@@ -439,6 +439,41 @@ def _cfg_without(cfg: str, keyword: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def examples(workdir: str, limit: int = 150) -> str:
+    """The model's behaviour as short examples a reader can judge: for each action, the result it gives and the visible
+    state after it, the shortest paths there from the start, up to three that take different actions on the way.
+    A model that is wrong about the real thing passes the model checker; it was found only when the finished product was
+    replayed against it (a Redis model kept a key after its expiry had passed, which Redis does not)."""
+    try:
+        with open(os.path.join(workdir, OUT_DIR, "traces.json"), encoding="utf-8") as fh:
+            suite = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    visible, result = list(suite.get("state") or []), str(suite.get("result") or "")
+    best: dict = {}
+    for trace in suite.get("traces") or []:
+        steps = trace.get("steps") or []
+        for n, step in enumerate(steps):
+            state = step.get("state") or {}
+            key = (step.get("action"), json.dumps(state.get(result), sort_keys=True),
+                   json.dumps({v: state.get(v) for v in visible}, sort_keys=True))
+            ways = best.setdefault(key, {})
+            on_the_way = frozenset(s.get("action") for s in steps[:n])
+            if on_the_way not in ways or n + 1 < len(ways[on_the_way]):
+                ways[on_the_way] = steps[:n + 1]
+
+    def short(v):
+        return json.dumps(v, sort_keys=True, separators=(",", ":"))
+
+    lines = []
+    for path in sorted((p for ways in best.values() for p in sorted(ways.values(), key=len)[:3]), key=len)[:limit]:
+        said = "; ".join(f"{s.get('action')}({', '.join(map(str, s.get('args') or []))})"
+                         + (f" → {short((s.get('state') or {}).get(result))}" if result else "") for s in path)
+        after = (path[-1].get("state") or {})
+        lines.append(f"- {said}. Then {', '.join(f'{v} = {short(after.get(v))}' for v in visible)}")
+    return "\n".join(lines)
+
+
 def prove(workdir: str) -> dict:
     """Model-check the spec, check its mutants, and write the trace suite. ``{"ok", "summary",
     "feedback", "traces", "transitions", "states", ...}``; ``ok`` is False with ``feedback`` (what to fix,

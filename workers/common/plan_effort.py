@@ -114,6 +114,9 @@ def judge(request: str, files: list[str], *, model: str, usage_run: str = "", au
                   + (f"\n\n<skills offered>\n{offered}</skills offered>" if names else ""))
         if backend == "claude":
             client = client or backend_auth.claude_client()
+            from common.run_budget import Meter
+            meter = Meter(usage_run, author, model)
+            meter.require()
             response = client.messages.create(
                 model=model, max_tokens=4096,
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema(names)}},
@@ -121,6 +124,7 @@ def judge(request: str, files: list[str], *, model: str, usage_run: str = "", au
             usage.anthropic_response(response, model, usage_run, author)
             counts = response.usage.model_dump() if hasattr(response.usage, "model_dump") else dict(vars(response.usage))
             usd = cost.price_usage(counts, model)
+            meter.update(usd, cost.usage_tokens(counts), final=True)
             answer = json.loads("".join(b.text for b in response.content if getattr(b, "type", "") == "text"))
         else:
             # Same single sizing response on backends without a Messages API.
@@ -128,7 +132,7 @@ def judge(request: str, files: list[str], *, model: str, usage_run: str = "", au
             from common.coding_agent import run_coding_agent
             result = asyncio.run(run_coding_agent(
                 prompt, worktree=work, model=model, backend=backend, effort="low", output_schema=schema(names),
-                tools=[], allowed_tools=[], include_file_tree=False, include_repo_guide=False, usage_run=usage_run))
+                tools=[], allowed_tools=[], include_file_tree=False, include_repo_guide=False, usage_run=usage_run, spend_author=author))
             answer = result.get("structured")
             if not isinstance(answer, dict):
                 raise ValueError("no structured sizing response")

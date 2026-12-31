@@ -105,7 +105,7 @@ def gather(me: str, force: bool, *, now: float | None = None) -> dict:
     ids = [d["run"] for d in digests]
     prior = sv.history(checks, ids)
     return {"skip": "no", "callModel": "yes" if digests else "no", "runs": digests,
-            "model": cfg["model"], "maxBudgetUsd": cfg["maxBudgetUsd"],
+            "model": cfg["model"],
             "worktreePath": _scratch(), "schema": sv.SCHEMA,
             "promptContext": {
                 "persona": cfg["persona"] or "(none: use your judgement)",

@@ -79,7 +79,7 @@
       "taskReferenceName": "attempts",
       "type": "DO_WHILE",
       "inputParameters": {},
-      "loopCondition": "(function(){ return $.attempts['iteration'] < 8 && $.release['again'] === true; })();",
+      "loopCondition": "(function(){ return $.release['again'] === true; })();",
       "loopOver": [
         {
           "name": "start_switch",
@@ -143,7 +143,6 @@
                 "feedbackRunId": "${workflow.input.runId}",
                 "feedbackItem": "${prep.output.itemId}",
                 "modelTier": "${prep.output.rung}",
-                "maxBudgetUsd": "${prep.output.capUsd}",
                 "spendRunId": "${workflow.input.runId}",
                 "spendAuthor": "${prep.output.agentAuthor}",
                 "modelProfile": "${workflow.input.modelProfile}",
@@ -264,7 +263,6 @@
                 "feedbackRunId": "${workflow.input.runId}",
                 "feedbackItem": "${attempt.output.result.prep.itemId}",
                 "modelTier": "${attempt.output.result.prep.reviewRung}",
-                "maxBudgetUsd": "${attempt.output.result.prep.capUsd}",
                 "spendRunId": "${workflow.input.runId}",
                 "spendAuthor": "${attempt.output.result.prep.reviewAuthor}",
                 "modelProfile": "${workflow.input.modelProfile}",

@@ -1,0 +1,975 @@
+{
+  "metadata": {
+    "a2a.enabled": true,
+    "a2a.tags": [
+      "software-factory",
+      "build"
+    ]
+  },
+  "name": "swarm_coder",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "factory@example.org",
+  "description": "Plan the work, break it into small tasks in one dependency graph, then loop: run the graph, one coding agent building and testing each task, and have the architect replan whatever was not delivered, until every task is delivered or five iterations are used.",
+  "inputParameters": [
+    "descriptionImages",
+    "repoPath",
+    "description",
+    "branchName",
+    "maxRounds",
+    "maxWidth",
+    "ceilingUsd",
+    "modelProfile",
+    "modelPolicy",
+    "modelPolicySource",
+    "modelPolicySha256",
+    "modelsConfig",
+    "modelOverrides",
+    "link",
+    "base",
+    "publish",
+    "ready",
+    "ciRounds",
+    "ciRound",
+    "repair",
+    "commentOnIssue",
+    "closesIssue",
+    "permissionWaitMinutes",
+    "specs",
+    "design",
+    "skills",
+    "publishHarnessFiles",
+    "restoreHarnessFrom",
+    "architects",
+    "verifiers",
+    "continueFrom",
+    "contextFiles",
+    "mergeBranch",
+    "mergeStrategy",
+    "mobilePlatform",
+    "template",
+    "authentication",
+    "theme",
+    "requiredCi",
+    "requiredChecks",
+    "requireCi",
+    "usedExecutionPasses"
+  ],
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "tasks": [
+    {
+      "name": "model_profile_resolve",
+      "taskReferenceName": "model_policy",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "repoPath": "${workflow.input.repoPath}"
+      }
+    },
+    {
+      "name": "swarm_intake",
+      "taskReferenceName": "intake",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "link": "${workflow.input.link}",
+        "resolveChange": true,
+        "closesIssue": "${workflow.input.closesIssue}",
+        "repoPath": "${workflow.input.repoPath}",
+        "description": "${workflow.input.description}",
+        "branchName": "${workflow.input.branchName}",
+        "base": "${workflow.input.base}",
+        "publish": "${workflow.input.publish}",
+        "ready": "${workflow.input.ready}",
+        "runId": "${workflow.workflowId}",
+        "restoreHarnessFrom": "${workflow.input.restoreHarnessFrom}",
+        "requiredCi": "${workflow.input.requiredCi}",
+        "requiredChecks": "${workflow.input.requiredChecks}",
+        "requireCi": "${workflow.input.requireCi}",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "ciRound": "${workflow.input.ciRound}",
+        "repair": "${workflow.input.repair}"
+      }
+    },
+    {
+      "name": "repo_memory_read",
+      "taskReferenceName": "memory_read",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}"
+      }
+    },
+    {
+      "name": "swarm_setup",
+      "taskReferenceName": "setup",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "descriptionImages": "${workflow.input.descriptionImages}",
+        "attachments": "${intake.output.attachments}",
+        "repair": "${workflow.input.repair}",
+        "ciFailed": "${intake.output.ciFailed}",
+        "ciRound": "${workflow.input.ciRound}",
+        "repoPath": "${intake.output.repoPath}",
+        "description": "${intake.output.description}",
+        "runId": "${workflow.workflowId}",
+        "branchName": "${intake.output.branchName}",
+        "modelResolution": "${model_policy.output}",
+        "startFrom": "${intake.output.startFrom}",
+        "specs": "${workflow.input.specs}",
+        "design": "${workflow.input.design}",
+        "skills": "${workflow.input.skills}",
+        "restoreHarnessFrom": "${intake.output.restoreHarnessFrom}",
+        "architects": "${workflow.input.architects}",
+        "verifiers": "${workflow.input.verifiers}",
+        "continueFrom": "${workflow.input.continueFrom}",
+        "contextFiles": "${workflow.input.contextFiles}",
+        "mergeBranch": "${workflow.input.mergeBranch}",
+        "mergeStrategy": "${workflow.input.mergeStrategy}",
+        "mobilePlatform": "${workflow.input.mobilePlatform}",
+        "template": "${workflow.input.template}",
+        "authentication": "${workflow.input.authentication}",
+        "theme": "${workflow.input.theme}",
+        "target": "${intake.output.target}",
+        "workstreamChecks": true,
+        "boundedPass": true
+      }
+    },
+    {
+      "name": "coding_agent",
+      "taskReferenceName": "assess",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "worktreePath": "${setup.output.workdir}",
+        "modelRole": "design",
+        "sharedTree": true,
+        "allowedWriteRoots": [],
+        "disallowedTools": "${setup.output.disallowedTools}",
+        "feedbackRunId": "${workflow.workflowId}",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelResolution": "${model_policy.output}",
+        "spendRunId": "${workflow.workflowId}",
+        "templateKey": "swarm_coder_assess",
+        "effort": "low",
+        "web": false,
+        "tools": [],
+        "allowedTools": [],
+        "feedbackItem": "assessment",
+        "spendAuthor": "architect:assessment",
+        "schema": "${setup.output.assessment.schema}",
+        "promptContext": {
+          "request": "${intake.output.description}",
+          "evidence": "${setup.output.assessment.evidence}"
+        },
+        "assessmentPolicy": "${setup.output.assessment.policy}",
+        "boundedPass": true
+      }
+    },
+    {
+      "name": "formal_feedback_init",
+      "taskReferenceName": "formal_feedback_init",
+      "type": "SET_VARIABLE",
+      "inputParameters": {
+        "planRevision": "",
+        "formalFeedback": "",
+        "repairParts": []
+      }
+    },
+    {
+      "name": "coding_agent",
+      "taskReferenceName": "plan",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "worktreePath": "${setup.output.workdir}",
+        "modelRole": "design",
+        "sharedTree": true,
+        "allowedWriteRoots": [],
+        "allowedTools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "disallowedTools": "${setup.output.disallowedTools}",
+        "feedbackCorrelationId": "${workflow.workflowId}",
+        "feedbackRunId": "${workflow.workflowId}",
+        "feedbackItem": "architect",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "templateKey": "swarm_coder_plan",
+        "web": false,
+        "completion": "auto",
+        "effort": "${assess.output.efforts.plan}",
+        "learningsGiven": "${memory_read.output.leadGiven}",
+        "promptContext": {
+          "request": "${intake.output.description}",
+          "branch": "${setup.output.branch}",
+          "memory": "${memory_read.output.digest}",
+          "history": "${setup.output.history}",
+          "ladder": "${setup.output.ladder}",
+          "maxRung": "${setup.output.maxRung}",
+          "existingChecks": "${setup.output.existingChecks}",
+          "precedence": "${setup.output.precedence}",
+          "stacksGuide": "${assess.output.stacksGuide}",
+          "specChoice": "${assess.output.change}",
+          "productBrief": "${assess.output.productBrief}"
+        },
+        "schema": "${setup.output.schemas.plan}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "modelResolution": "${model_policy.output}",
+        "skills": "${assess.output.skills}",
+        "promptTemplate": "",
+        "promptTemplateSource": "",
+        "spendRunId": "${workflow.workflowId}",
+        "spendAuthor": "architect",
+        "tools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ]
+      }
+    },
+    {
+      "name": "planning",
+      "taskReferenceName": "planning",
+      "type": "DO_WHILE",
+      "evaluatorType": "graaljs",
+      "loopCondition": "(function(){var p=$.planning;var c=p[String(p.iteration)]||{};return p.iteration<3 && (c.plan_decision||{}).action!=='accepted';})()",
+      "inputParameters": {
+        "keepLastN": 2,
+        "planning": "${planning.output}"
+      },
+      "loopOver": [
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "plan_messages",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "stage": "plan_messages",
+            "phase": "planning",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${planning.output.iteration}"
+          }
+        },
+        {
+          "type": "SIMPLE",
+          "name": "swarm_coder_sections",
+          "taskReferenceName": "sections",
+          "inputParameters": {
+            "workdir": "${setup.output.workdir}",
+            "runId": "${workflow.workflowId}",
+            "draft": "${plan.output.structured}",
+            "revision": "${workflow.variables.planRevision}",
+            "feedback": "${workflow.variables.formalFeedback}",
+            "repairParts": "${workflow.variables.repairParts}",
+            "inlineWorkflow": true,
+            "description": "${intake.output.description}",
+            "specs": "${setup.output.specs}",
+            "existingSpec": "${setup.output.existingSpec}",
+            "modelResolution": "${model_policy.output}",
+            "skills": "${assess.output.skills}",
+            "assessment": "${assess.output.change}",
+            "steering": "${plan_messages.output.messages}"
+          }
+        },
+        {
+          "type": "SUB_WORKFLOW",
+          "name": "swarm_coder_plan_graph",
+          "taskReferenceName": "plan_parts",
+          "inputParameters": {},
+          "subWorkflowParam": {
+            "name": "swarm_coder_plan_graph",
+            "workflowDefinition": "${sections.output.workflowDefinition}"
+          }
+        },
+        {
+          "type": "SIMPLE",
+          "name": "swarm_coder_assemble",
+          "taskReferenceName": "lead_plan",
+          "inputParameters": {
+            "workdir": "${setup.output.workdir}",
+            "runId": "${workflow.workflowId}",
+            "draft": "${plan.output.structured}",
+            "revision": "${workflow.variables.planRevision}",
+            "parts": "${plan_parts.output.parts}",
+            "detailParts": "${plan_parts.output.detailParts}",
+            "detailJobs": "${plan_parts.output.detailJobs}",
+            "jobs": "${sections.output.jobs}",
+            "design": "${setup.output.design}",
+            "assessment": "${assess.output.change}"
+          }
+        },
+        {
+          "name": "swarm_formal",
+          "taskReferenceName": "formal",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "workdir": "${setup.output.workdir}",
+            "plan": "${lead_plan.output.result}",
+            "specs": "${setup.output.specs}",
+            "design": "${setup.output.design}",
+            "existingSpec": "${setup.output.existingSpec}",
+            "architects": "${setup.output.architects}",
+            "team": "${setup.output.team}",
+            "workstreamChecks": true,
+            "planIssues": "${lead_plan.output.issues}",
+            "assessment": "${assess.output.change}"
+          }
+        },
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "plan_packet",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "stage": "plan_packet",
+            "phase": "planning",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${planning.output.iteration}",
+            "plan": "${lead_plan.output.result.structured}",
+            "formal": "${formal.output}",
+            "revision": "${lead_plan.output.revision}"
+          }
+        },
+        {
+          "name": "review_plan_if_valid",
+          "taskReferenceName": "review_plan_if_valid",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "route",
+          "inputParameters": {
+            "route": "${plan_packet.output.action}"
+          },
+          "decisionCases": {
+            "review": [
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "review_plan",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "worktreePath": "${setup.output.workdir}",
+                  "spendRunId": "${workflow.workflowId}",
+                  "spendAuthor": "review_plan",
+                  "modelRole": "review",
+                  "modelResolution": "${model_policy.output}",
+                  "templateKey": "swarm_coder_decision",
+                  "effort": "low",
+                  "web": false,
+                  "tools": [],
+                  "allowedTools": [],
+                  "allowedWriteRoots": [],
+                  "sharedTree": true,
+                  "promptContext": {
+                    "assignment": "${plan_packet.output.prompt}"
+                  },
+                  "schema": "${plan_packet.output.schema}"
+                }
+              }
+            ]
+          },
+          "defaultCase": []
+        },
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "plan_decision",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "stage": "plan_decision",
+            "phase": "planning",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${planning.output.iteration}",
+            "packet": "${plan_packet.output}",
+            "verdict": "${review_plan.output.structured}",
+            "formal": "${formal.output}",
+            "revision": "${lead_plan.output.revision}",
+            "branch": "${setup.output.branch}",
+            "plan": "${lead_plan.output.result.structured}"
+          }
+        },
+        {
+          "name": "formal_feedback",
+          "taskReferenceName": "formal_feedback",
+          "type": "SET_VARIABLE",
+          "inputParameters": {
+            "formalFeedback": "${plan_decision.output.feedback}",
+            "planRevision": "${lead_plan.output.revision}",
+            "repairParts": "${plan_decision.output.repairParts}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "planning_result",
+      "taskReferenceName": "planning_result",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "route",
+      "inputParameters": {
+        "route": "${plan_decision.output.action}"
+      },
+      "decisionCases": {
+        "incomplete": [
+          {
+            "name": "end_planning_result",
+            "taskReferenceName": "end_planning_result",
+            "type": "TERMINATE",
+            "inputParameters": {
+              "terminationStatus": "COMPLETED",
+              "workflowOutput": "${plan_decision.output.report}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "swarm_host_check",
+      "taskReferenceName": "host_check",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "planStacks": "${lead_plan.output.result.structured.stacks}",
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "repoPath": "${intake.output.repoPath}",
+        "target": "${intake.output.target}",
+        "waitMinutes": "${workflow.input.permissionWaitMinutes}"
+      }
+    },
+    {
+      "name": "swarm_authoring",
+      "taskReferenceName": "authoring",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "checkEffort": "${assess.output.efforts.checks}",
+        "workdir": "${setup.output.workdir}",
+        "plan": "${lead_plan.output.result}",
+        "runId": "${workflow.workflowId}",
+        "description": "${intake.output.description}",
+        "branch": "${setup.output.branch}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "modelProfile": "${workflow.input.modelProfile}",
+        "modelPolicy": "${workflow.input.modelPolicy}",
+        "modelPolicySource": "${workflow.input.modelPolicySource}",
+        "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+        "modelsConfig": "${workflow.input.modelsConfig}",
+        "modelOverrides": "${workflow.input.modelOverrides}",
+        "skills": "${assess.output.skills}",
+        "modelResolution": "${model_policy.output}",
+        "specKind": "${formal.output.kind}",
+        "verifiers": "${workflow.input.verifiers}",
+        "repoPath": "${intake.output.repoPath}",
+        "workstreamChecks": true
+      }
+    },
+    {
+      "name": "swarm_coder_checkpoint",
+      "taskReferenceName": "breakdown",
+      "type": "SIMPLE",
+      "description": "Start one architect session per workstream to break it into small, separately testable tasks.",
+      "inputParameters": {
+        "stage": "breakdown",
+        "phase": "execution",
+        "number": 0,
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "request": "${intake.output.description}",
+        "plan": "${lead_plan.output.result.structured}",
+        "revision": "${lead_plan.output.revision}",
+        "modelResolution": "${model_policy.output}",
+        "skills": "${assess.output.skills}"
+      }
+    },
+    {
+      "name": "swarm_coder_plan_graph",
+      "taskReferenceName": "task_parts",
+      "type": "SUB_WORKFLOW",
+      "description": "The architect breaks every workstream into tasks at the same time.",
+      "inputParameters": {},
+      "subWorkflowParam": {
+        "name": "swarm_coder_plan_graph",
+        "workflowDefinition": "${breakdown.output.workflowDefinition}"
+      }
+    },
+    {
+      "name": "swarm_coder_checkpoint",
+      "taskReferenceName": "task_graph",
+      "type": "SIMPLE",
+      "description": "Put every task and its check into one dependency graph for execution.",
+      "inputParameters": {
+        "stage": "task_graph",
+        "phase": "execution",
+        "number": 0,
+        "runId": "${workflow.workflowId}",
+        "workdir": "${setup.output.workdir}",
+        "request": "${intake.output.description}",
+        "plan": "${lead_plan.output.result.structured}",
+        "jobs": "${breakdown.output.jobs}",
+        "parts": "${task_parts.output.parts}"
+      }
+    },
+    {
+      "name": "rounds",
+      "taskReferenceName": "rounds",
+      "type": "DO_WHILE",
+      "evaluatorType": "graaljs",
+      "loopCondition": "(function(){var r=$.rounds;var c=r[String(r.iteration)]||{};return r.iteration<5 && (c.decision||{}).action==='retry';})()",
+      "inputParameters": {
+        "rounds": "${rounds.output}",
+        "keepLastN": 2
+      },
+      "loopOver": [
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "work_messages",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "stage": "work_messages",
+            "phase": "execution",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${rounds.output.iteration}"
+          }
+        },
+        {
+          "name": "replan_if_needed",
+          "taskReferenceName": "replan_if_needed",
+          "type": "SWITCH",
+          "evaluatorType": "value-param",
+          "expression": "route",
+          "inputParameters": {
+            "route": "${work_messages.output.route}"
+          },
+          "decisionCases": {
+            "replan": [
+              {
+                "name": "swarm_coder_checkpoint",
+                "taskReferenceName": "replan_packet",
+                "type": "SIMPLE",
+                "description": "The tasks, what is delivered and every note, for the architect.",
+                "inputParameters": {
+                  "stage": "replan_packet",
+                  "phase": "execution",
+                  "runId": "${workflow.workflowId}",
+                  "workdir": "${setup.output.workdir}",
+                  "request": "${intake.output.description}",
+                  "number": "${rounds.output.iteration}"
+                }
+              },
+              {
+                "name": "coding_agent",
+                "taskReferenceName": "replan",
+                "type": "SIMPLE",
+                "inputParameters": {
+                  "worktreePath": "${setup.output.workdir}",
+                  "spendRunId": "${workflow.workflowId}",
+                  "spendAuthor": "replan",
+                  "modelRole": "design",
+                  "modelResolution": "${model_policy.output}",
+                  "templateKey": "swarm_coder_replan",
+                  "web": false,
+                  "tools": [
+                    "Read",
+                    "Grep",
+                    "Glob"
+                  ],
+                  "allowedTools": [
+                    "Read",
+                    "Grep",
+                    "Glob"
+                  ],
+                  "allowedWriteRoots": [],
+                  "sharedTree": true,
+                  "promptContext": {
+                    "assignment": "${replan_packet.output.prompt}"
+                  },
+                  "schema": "${replan_packet.output.schema}"
+                },
+                "description": "The architect replans what is not delivered from the tasks' notes."
+              },
+              {
+                "name": "swarm_coder_checkpoint",
+                "taskReferenceName": "replan_check",
+                "type": "SIMPLE",
+                "description": "Apply the replan to the graph.",
+                "inputParameters": {
+                  "stage": "replan_check",
+                  "phase": "execution",
+                  "runId": "${workflow.workflowId}",
+                  "workdir": "${setup.output.workdir}",
+                  "request": "${intake.output.description}",
+                  "number": "${rounds.output.iteration}",
+                  "verdict": "${replan.output.structured}"
+                }
+              }
+            ]
+          },
+          "defaultCase": [],
+          "description": "From the second iteration on, the architect replans the outstanding work from the items' notes."
+        },
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "compile",
+          "type": "SIMPLE",
+          "description": "Put every task that is not delivered into this iteration's graph.",
+          "inputParameters": {
+            "stage": "compile",
+            "phase": "execution",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${rounds.output.iteration}",
+            "modelResolution": "${model_policy.output}",
+            "skills": "${assess.output.skills}"
+          }
+        },
+        {
+          "type": "SUB_WORKFLOW",
+          "name": "swarm_coder_work_graph",
+          "taskReferenceName": "graph",
+          "description": "Walk the graph: each task starts when the tasks it depends on are delivered.",
+          "inputParameters": {},
+          "subWorkflowParam": {
+            "name": "swarm_coder_work_graph",
+            "workflowDefinition": "${compile.output.workflowDefinition}"
+          }
+        },
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "outcome",
+          "type": "SIMPLE",
+          "description": "Record what this iteration delivered and commit it.",
+          "inputParameters": {
+            "stage": "outcome",
+            "phase": "execution",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${rounds.output.iteration}"
+          }
+        },
+        {
+          "name": "swarm_coder_checkpoint",
+          "taskReferenceName": "decision",
+          "type": "SIMPLE",
+          "description": "Finish, or loop while a task is not delivered.",
+          "inputParameters": {
+            "stage": "decision",
+            "phase": "execution",
+            "runId": "${workflow.workflowId}",
+            "workdir": "${setup.output.workdir}",
+            "request": "${intake.output.description}",
+            "number": "${rounds.output.iteration}",
+            "usedPasses": "${workflow.input.usedExecutionPasses}",
+            "branch": "${setup.output.branch}",
+            "opened": "${work_messages.output.messages}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "execution_result",
+      "taskReferenceName": "execution_result",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "route",
+      "inputParameters": {
+        "route": "${decision.output.action}"
+      },
+      "decisionCases": {
+        "incomplete": [
+          {
+            "name": "end_execution_result",
+            "taskReferenceName": "end_execution_result",
+            "type": "TERMINATE",
+            "inputParameters": {
+              "terminationStatus": "COMPLETED",
+              "workflowOutput": "${decision.output.report}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "swarm_finish",
+      "taskReferenceName": "finish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "repoPath": "${intake.output.repoPath}",
+        "workdir": "${setup.output.workdir}",
+        "branch": "${setup.output.branch}",
+        "delivered": "${decision.output.result.delivered}",
+        "originalBranch": "${setup.output.originalBranch}",
+        "originalHead": "${setup.output.originalHead}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "swarm_publish",
+      "taskReferenceName": "publish",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "target": "${intake.output.target}",
+        "publish": "${intake.output.publish}",
+        "repoPath": "${intake.output.repoPath}",
+        "branch": "${finish.output.branch}",
+        "head": "${finish.output.head}",
+        "delivered": "${finish.output.delivered}",
+        "workdir": "${setup.output.workdir}",
+        "base": "${setup.output.base}",
+        "assessment": "${decision.output.result.assessment}",
+        "spendUsd": "${finish.output.spentUsd}",
+        "rounds": "${rounds.output.iteration}",
+        "publishHarnessFiles": "${workflow.input.publishHarnessFiles}",
+        "specKind": "${formal.output.kind}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "swarm_ci",
+      "taskReferenceName": "ci",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "target": "${intake.output.target}",
+        "pullRequest": "${publish.output.pullRequest}",
+        "ciRounds": "${workflow.input.ciRounds}",
+        "ciRound": "${workflow.input.ciRound}",
+        "ceilingUsd": "${workflow.input.ceilingUsd}",
+        "runId": "${workflow.workflowId}",
+        "spentUsd": "${finish.output.spentUsd}",
+        "ready": "${intake.output.ready}",
+        "contract": "${intake.output.contract}",
+        "usedExecutionPasses": "${decision.output.totalPasses}"
+      }
+    },
+    {
+      "name": "after_ci",
+      "taskReferenceName": "after_ci",
+      "type": "SWITCH",
+      "evaluatorType": "value-param",
+      "expression": "next",
+      "inputParameters": {
+        "next": "${ci.output.next}"
+      },
+      "decisionCases": {
+        "ready": [
+          {
+            "name": "swarm_pr_ready",
+            "taskReferenceName": "pr_ready",
+            "type": "SIMPLE",
+            "inputParameters": {
+              "target": "${intake.output.target}",
+              "pullRequest": "${publish.output.pullRequest}",
+              "ready": "${intake.output.ready}",
+              "commentOnIssue": "${workflow.input.commentOnIssue}",
+              "closesIssue": "${workflow.input.closesIssue}",
+              "ciState": "${ci.output.state}",
+              "draft": "${ci.output.draft}"
+            }
+          }
+        ],
+        "followup": [
+          {
+            "name": "swarm_coder",
+            "taskReferenceName": "followup",
+            "type": "SUB_WORKFLOW",
+            "subWorkflowParam": {
+              "name": "swarm_coder"
+            },
+            "inputParameters": {
+              "link": "${publish.output.pullRequest.url}",
+              "description": "${ci.output.request}",
+              "repoPath": "${intake.output.repoPath}",
+              "publish": "pr",
+              "ready": "${intake.output.ready}",
+              "ciRounds": "${workflow.input.ciRounds}",
+              "ciRound": "${ci.output.nextRound}",
+              "ceilingUsd": "${workflow.input.ceilingUsd}",
+              "maxRounds": "${workflow.input.maxRounds}",
+              "maxWidth": "${workflow.input.maxWidth}",
+              "commentOnIssue": "${workflow.input.commentOnIssue}",
+              "closesIssue": "${intake.output.issueNumber}",
+              "modelProfile": "${workflow.input.modelProfile}",
+              "modelPolicy": "${workflow.input.modelPolicy}",
+              "modelPolicySource": "${workflow.input.modelPolicySource}",
+              "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+              "modelsConfig": "${workflow.input.modelsConfig}",
+              "modelOverrides": "${workflow.input.modelOverrides}",
+              "specs": "${workflow.input.specs}",
+              "design": "${workflow.input.design}",
+              "skills": "${workflow.input.skills}",
+              "publishHarnessFiles": "${workflow.input.publishHarnessFiles}",
+              "restoreHarnessFrom": "${publish.output.harnessRef}",
+              "architects": "${workflow.input.architects}",
+              "verifiers": "${workflow.input.verifiers}",
+              "requiredCi": "${ci.output.requiredCi}",
+              "requireCi": true,
+              "requiredChecks": "${finish.output.requiredChecks}",
+              "repair": true,
+              "usedExecutionPasses": "${decision.output.totalPasses}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "swarm_delivery",
+      "taskReferenceName": "delivery",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "local": {
+          "delivered": "${finish.output.delivered}",
+          "head": "${finish.output.head}",
+          "reason": "${finish.output.reason}",
+          "passedChecks": "${finish.output.passedChecks}"
+        },
+        "publication": {
+          "published": "${publish.output.published}",
+          "sourceHead": "${publish.output.sourceHead}",
+          "pushed": "${publish.output.pushed}",
+          "pullRequest": "${publish.output.pullRequest}"
+        },
+        "ci": {
+          "state": "${ci.output.state}",
+          "head": "${ci.output.head}",
+          "checks": "${ci.output.checks}",
+          "next": "${ci.output.next}",
+          "reason": "${ci.output.reason}",
+          "failing": "${ci.output.failing}",
+          "draft": "${ci.output.draft}"
+        },
+        "contract": "${intake.output.contract}",
+        "child": {
+          "delivery": "${followup.output.delivery}",
+          "sourceHandoff": "${followup.output.sourceHandoff}",
+          "branch": "${followup.output.branch}",
+          "readyForReview": "${followup.output.readyForReview}",
+          "spendUsd": "${followup.output.spendUsd}"
+        },
+        "handoff": "${finish.output.sourceHandoff}",
+        "branch": "${finish.output.branch}",
+        "ready": "${pr_ready.output.ready}",
+        "spent": "${finish.output.spentUsd}"
+      }
+    },
+    {
+      "name": "retrospective",
+      "taskReferenceName": "retrospective",
+      "type": "START_WORKFLOW",
+      "optional": true,
+      "inputParameters": {
+        "startWorkflow": {
+          "name": "run_retrospective",
+          "input": {
+            "runId": "${workflow.workflowId}",
+            "repoPath": "${intake.output.repoPath}",
+            "workdir": "${setup.output.workdir}",
+            "verdict": "${delivery.output.verdict}",
+            "report": "${decision.output.result.assessment}",
+            "modelProfile": "${workflow.input.modelProfile}",
+            "modelPolicy": "${workflow.input.modelPolicy}",
+            "modelPolicySource": "${workflow.input.modelPolicySource}",
+            "modelPolicySha256": "${workflow.input.modelPolicySha256}",
+            "modelsConfig": "${workflow.input.modelsConfig}",
+            "modelOverrides": "${workflow.input.modelOverrides}"
+          }
+        }
+      }
+    }
+  ],
+  "outputParameters": {
+    "verdict": "${delivery.output.verdict}",
+    "delivered": "${delivery.output.delivered}",
+    "sourceHandoff": "${delivery.output.sourceHandoff}",
+    "branch": "${delivery.output.branch}",
+    "head": "${delivery.output.head}",
+    "assessment": "${decision.output.result.assessment}",
+    "spendUsd": "${delivery.output.spendUsd}",
+    "rounds": "${rounds.output.iteration}",
+    "pullRequest": "${delivery.output.pullRequest}",
+    "ci": "${delivery.output.ci}",
+    "readyForReview": "${delivery.output.ready}",
+    "followUp": "${followup.output.delivery}",
+    "target": "${intake.output.target}",
+    "spec": {
+      "kind": "${formal.output.kind}",
+      "why": "${formal.output.why}",
+      "summary": "${formal.output.summary}",
+      "action": "${formal.output.action}"
+    },
+    "designDocs": "${formal.output.designDocs}",
+    "skills": "${assess.output.skills}",
+    "verification": "${workflow.variables.verification}",
+    "followUps": "${workflow.variables.followUps}",
+    "testTime": "${finish.output.testTime}",
+    "phases": "${finish.output.phases}",
+    "intermittent": "${finish.output.intermittent}",
+    "size": "${authoring.output.size}",
+    "sizeWhy": "${authoring.output.sizeWhy}",
+    "delivery": "${delivery.output.delivery}",
+    "changeAssessment": "${assess.output.change}",
+    "buildReport": "${decision.output.report}"
+  },
+  "inputTemplate": {
+    "descriptionImages": [],
+    "maxRounds": 8,
+    "maxWidth": 10,
+    "ceilingUsd": 60,
+    "modelProfile": "",
+    "modelPolicy": {},
+    "modelPolicySource": "",
+    "modelPolicySha256": "",
+    "modelsConfig": "",
+    "modelOverrides": {},
+    "branchName": "",
+    "repoPath": "",
+    "description": "",
+    "link": "",
+    "base": "",
+    "publish": "",
+    "ready": "",
+    "ciRounds": 2,
+    "ciRound": 0,
+    "repair": false,
+    "commentOnIssue": false,
+    "closesIssue": 0,
+    "permissionWaitMinutes": 0,
+    "specs": "auto",
+    "design": "auto",
+    "skills": "",
+    "publishHarnessFiles": false,
+    "restoreHarnessFrom": "",
+    "architects": "auto",
+    "verifiers": "auto",
+    "continueFrom": "",
+    "contextFiles": "",
+    "mergeBranch": "",
+    "mergeStrategy": "",
+    "mobilePlatform": "",
+    "template": "",
+    "authentication": false,
+    "theme": "",
+    "requireCi": false,
+    "requiredCi": [],
+    "requiredChecks": [],
+    "usedExecutionPasses": 0
+  },
+  "failureWorkflow": "run_retrospective"
+}

@@ -17,6 +17,8 @@ daemon answered `/info` in 5 ms, and nothing was left to say why. Now the measur
 `with-network <command>` is the same relay for a command that needs the network: Antigravity's command sandbox has
 none at all (DNS fails, measured 2026-12-01), so a dependency install there runs through the harness.
 
+`ps` and `lsof` use the same way (``look``), only to see what runs and who has a port.
+
 The shim, the requests and the answers live in the tree's `.cc-cache` (the one place the sandbox writes):
 `.cc-cache/docker/<id>.json` the request, `<id>.out` its output as it runs, `<id>.exit` its exit code,
 `<id>.cancel` the agent stopped waiting (its command was interrupted), and the harness stops the command.
@@ -26,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -105,6 +108,22 @@ docker = real_tool("docker")
 if not docker:
     print("docker: not installed on this machine", file=sys.stderr)
     sys.exit(127)
+# The Docker daemon outlives its CLI. Mark only disposable runs of a
+# managed launch. Compose and shared services retain their own lifetimes.
+marker = os.environ.get("CONDUCTOR_LAUNCH_ID", "")
+folder = os.environ.get("CSF_LAUNCH_DIRECTORY")
+pos = 3 if cmd[1:3] == ["container", "run"] else 2 if cmd[1:2] == ["run"] else 0
+if pos and folder and len(marker) == 32 and all(c in "0123456789abcdef" for c in marker):
+    if "--rm" in cmd[pos:] or "--rm=true" in cmd[pos:]:
+        lease = os.path.join(folder, marker)
+        if not os.path.isfile(lease):
+            sys.exit("Docker launch owner has ended")
+        try:
+            with open(lease + ".docker", "x"):
+                pass
+        except FileExistsError:
+            pass
+        cmd[pos:pos] = ["--label", "csf.check=" + marker]
 if sys.stderr.isatty():
     os.execv(docker, cmd)
 child = subprocess.Popen([docker, *cmd[1:]], stderr=subprocess.PIPE)
@@ -155,6 +174,53 @@ def _carried(asked: dict, base: dict) -> dict:
     return out
 
 
+def _read(*argv) -> str:
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, errors="replace").stdout
+
+
+def look(work: str, name: str, args: list[str]) -> tuple[int, str, str]:
+    """`ps` and `lsof` for an agent (agent_bin/ps), outside its sandbox: ``(exit code, output, note)``. The arguments
+    only narrow what is shown and never reach the real command. Command lines are left out: they can hold a password."""
+    root, pid, folders = os.path.realpath(work), "", {}
+    for line in _read("lsof", "-nP", "-w", "-d", "cwd", "-Fpn").splitlines():
+        if line[:1] == "p":
+            pid = line[1:]
+        elif line[:1] == "n":
+            folders[pid] = line[1:]
+    programs = {p: (parent, os.path.basename(path)) for p, parent, path in (
+        line.split(None, 2) for line in _read("ps", "-axo", "pid=,ppid=,comm=").splitlines() if len(line.split(None, 2)) == 3)}
+
+    def whose(p):
+        folder = folders.get(p, "")
+        return "this project" if folder == root or folder.startswith(root + os.sep) else "other"
+
+    text = " ".join(args)
+    asked = set(re.findall(r"\d+", " ".join(re.findall(r"(?:^|\s)-p\s*([\d,\s]+)", text))))
+    if name == "ps":
+        rows = [f"{p:>7} {parent:>7}  {whose(p):<12}  {program}" for p, (parent, program) in programs.items()
+                if not asked or p in asked]
+        return (0 if rows else 1), "\n".join(["    PID    PPID  BELONGS TO    NAME", *rows]) + "\n", (
+            "ps: shows only names here, never command lines. A search for a script or a file name finds nothing.")
+    ports, found, pid = set(re.findall(r":(\d+)", text)), {}, ""
+    for line in _read("lsof", "-nP", "-w", "-iTCP", "-sTCP:LISTEN", "-Fpn").splitlines():
+        if line[:1] == "p":
+            pid = line[1:]
+        elif line[:1] == "n":
+            address = line[1:]
+            if (not ports or address.rsplit(":", 1)[-1] in ports) and (not asked or pid in asked):
+                found[pid, address] = None
+    note = "lsof: shows only listening TCP ports here."
+    if any(whose(p) == "other" for p, _ in found):
+        note += " A program marked other does not belong to this project: leave it running."
+    if any(re.match(r"-[a-hj-z]*t", a) for a in args):  # -t, -ti:4000: only the numbers
+        out = list(dict.fromkeys(p for p, _ in found))
+    else:
+        out = [f"{p:>7}  {whose(p):<12}  {programs.get(p, ('', '?'))[1]:<20}  {address}" for p, address in found]
+        out = ["    PID  BELONGS TO    NAME                  LISTENS ON", *out] if out else []
+    return (0 if found else 1), "".join(line + "\n" for line in out), note
+
+
 def _run(work: str, base: str, req: dict, readiness=None) -> None:
     from . import check_execution
     from .coding_agent import _tool_cache_env
@@ -163,6 +229,15 @@ def _run(work: str, base: str, req: dict, readiness=None) -> None:
     try:
         wrapper = req.get("wrapper")
         args = req.get("argv") or []
+        if wrapper in ("ps", "lsof"):
+            try:
+                code, out, note = look(work, wrapper, [str(a) for a in args])
+            except OSError as e:
+                code, out, note = 127, "", f"{wrapper}: {e}"
+            with open(out_path, "w", encoding="utf-8") as fh:
+                json.dump({"out": out, "note": note}, fh)
+            _finish(base, code)
+            return
         if wrapper == "require-tool":
             if len(args) != 1 or not readiness:
                 raise ValueError("require-tool needs a worker session and one executable name")
@@ -175,9 +250,13 @@ def _run(work: str, base: str, req: dict, readiness=None) -> None:
         env = check_execution.inherited_environment(_tool_cache_env(work))
         env.pop(ASK_ENV, None)
         env.update(_carried(req.get("env") or {}, env))
+        from . import launch_guard
+        env.pop(launch_guard.DIRECTORY, None)
         marker = str((req.get("env") or {}).get(check_execution.LAUNCH_MARKER) or "")
         if marker:  # the session's own: what the command leaves running is stopped when the session ends
             env[check_execution.LAUNCH_MARKER] = marker
+            if readiness and readiness.marker == marker:
+                env[launch_guard.DIRECTORY] = str(launch_guard.directory())
         root = os.path.realpath(work)
         cwd = os.path.realpath(os.path.join(root, str(req.get("cwd") or ".")))
         if cwd != root and not cwd.startswith(root + os.sep):
@@ -185,6 +264,8 @@ def _run(work: str, base: str, req: dict, readiness=None) -> None:
         argv = [str(a) for a in req.get("argv") or []]
         if not argv:
             raise ValueError("no command")
+        if readiness and wrapper == "with-network":
+            readiness.authorize_build(cwd, argv, base)
         r = check_execution.execute(["/bin/sh", "-c", 'out=$1; shift; exec "$@" >>"$out" 2>&1', "sh", out_path, *argv],
                                     cwd=cwd, env=env, reap_escaped=False, capture_limit=4000,
                                     stop_if=lambda: "the agent stopped waiting" if os.path.isfile(base + ".cancel") else "")

@@ -42,6 +42,10 @@
           "type": "string",
           "description": "Explicit gh review event override (APPROVE/REQUEST_CHANGES/COMMENT). When omitted, derived from structured.verdict: 'request_changes' -> REQUEST_CHANGES, else APPROVE."
         },
+        "expectedHead": {
+          "type": "string",
+          "description": "Exact commit checked out for this review. Recover from the checkout task for old executions."
+        },
         "prState": {
           "type": "string",
           "description": "The PR's state from pr_checkout. MERGED, CLOSED or NOT_OPEN posts an APPROVE review as COMMENT, and says so in note."

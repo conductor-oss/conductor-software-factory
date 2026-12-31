@@ -24,7 +24,7 @@
       "inputParameters": {
         "agent": "${workflow.input.agent}",
         "allowed": [
-          "swarm",
+          "swarm_coder",
           "qa",
           "product",
           "deploy",

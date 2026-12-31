@@ -7,9 +7,9 @@ was measuring (2026-12-02). Now:
 
   measure_prepare   commit the shared tree; the planner (common/measure_plan.py) decides every check; the harness's
                     in-process checks; the checks that run are grouped
-  measure_build     build the app once for every check (``.cc/build.json``), or nothing
-  check_run × N     one task per check run side by side (FORK_JOIN_DYNAMIC); a build tool's checks are one task, one
-                    after another (they share a build directory); the TLA+ spec is one task
+  measure_build     compatibility build for unscoped app commands
+  check_run × N     explicit preparation and check branches, joining only their prerequisites and shared writers
+                    (measure_graph.py). The proof and immutable inputs feed private trace lanes.
   measure_settle    the re-runs that must run alone, one after another; whether the checks held back (rule 6) run
   check_run × M     those checks, if they run
   measure_finish    the re-runs of those; every result in the planner's order; the clone's last measurement
@@ -28,10 +28,10 @@ import time
 
 from conductor.client.worker.worker_task import worker_task
 
-from swarm import fix_targets
+from swarm import fix_targets, measure_graph
 from common import check_outcomes as verification
-from common import experience, git, polling
-from common.results import fail, ok
+from common import capabilities, experience, git, polling
+from common.results import fail, ok, wait
 
 STATE_DIR = os.path.join(".cc-cache", "measurement")
 _FILES_LOCK = threading.Lock()   # the time history and the run-alone list: every check_run of a fleet is in one process
@@ -95,13 +95,13 @@ def _slug(text: str) -> str:
 
 
 # ─────────────────────────────── one check ───────────────────────────────
-def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=None) -> dict:
+def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=None, commit="") -> dict:
     from common import measure_plan
     problem = verification.preflight(work, c)
     if problem and not (c.get("fixTarget") and not fix_targets.runnable(c)):
         row = {"exitCode": 2, "invalidCheck": True, "output": problem, "seconds": 0}
     else:
-        row = _execute(work, tree, env, c, alone=alone, stop_if=stop_if)
+        row = _execute(work, tree, env, c, alone=alone, stop_if=stop_if, commit=commit)
     result = verification.annotate({"id": c.get("id"), "command": c.get("command"),
                                     "fixTarget": bool(c.get("fixTarget")), **row})
     if tree and result["outcome"] == "PASS":
@@ -111,7 +111,7 @@ def run_one(work: str, tree: str, env: dict, c: dict, *, alone: bool, stop_if=No
     return result
 
 
-def _execute(work, tree, env, c, *, alone, stop_if):
+def _execute(work, tree, env, c, *, alone, stop_if, commit=""):
     """Run one check on the committed tree, as swarm_measure did: the progress and overrun rules, a device token for a
     smoke check, docker errors under a failure, its pass recorded the moment it finishes, its time in the history."""
     from common import check_execution, device_service as _devices, docker_relay as _docker
@@ -147,8 +147,36 @@ def _execute(work, tree, env, c, *, alone, stop_if):
         render_dir = os.path.join(".cc-cache", "renders", _uuid.uuid4().hex)
         env_c["FACTORY_RENDER_DIR"] = os.path.join(work, render_dir)
     try:
-        r = check_execution.execute(check_execution.check_argv(str(c.get("command") or "")), cwd=work, env=env_c,
-                                    stall_after_s=t.STALL_AFTER_S, expected_s=expected, stop_if=stop_if)
+        with measure_graph.workspace(work, env_c, commit) as (cwd, isolated):
+            argv = check_execution.check_argv(str(c.get("command") or ""))
+            if fix_targets._qa_test(c.get("command")):
+                # A QA repair must run against the exact candidate *with* its
+                # declared prerequisites. QA's immutable cache serializes
+                # simultaneous consumers and binds artifacts to this tree.
+                from common import qa_run
+                config = qa_run.app_config(cwd)
+                prepare = config.get("prepare") or []
+                if prepare and not config.get("targetUrl"):
+                    from common import git
+                    head = git.head(cwd)
+                    if git.git(cwd, "rev-parse", head + "^{tree}").stdout.strip() != tree:
+                        # Never substitute the last commit for a dirty repair.
+                        with measure_graph.workspace(cwd, isolated, git.git(
+                                cwd, "commit-tree", tree, "-p", head, "-m", "QA repair inputs").stdout.strip()
+                                ) as (candidate, private):
+                            return _execute(candidate, tree, private, c, alone=alone, stop_if=stop_if)
+                    problem = _qa_tasks.build_base(cwd, head, _qa_tasks._prepare_commands(cwd, prepare), isolated)
+                    if problem:
+                        return {"exitCode": None, "seconds": 0, "dependencyBlocked": True,
+                                "failedProducer": "qa.prepare", "output": problem}
+                    # Default mode copies the prepared candidate. --tree would
+                    # throw it away and copy only the unbuilt sources again.
+                    argv = [argv[0], *argv[2:]]
+            r = check_execution.execute(argv, cwd=cwd, env=isolated,
+                                        stall_after_s=t.STALL_AFTER_S, expected_s=expected, stop_if=stop_if)
+            if render_dir and cwd != work and os.path.isdir(os.path.join(cwd, render_dir)):
+                import shutil
+                shutil.copytree(os.path.join(cwd, render_dir), os.path.join(work, render_dir), dirs_exist_ok=True)
     except (ValueError, OSError) as e:
         return {"id": c.get("id"), "command": c.get("command"), "exitCode": None, "output": str(e), "alone": alone}
     out = (r.stdout or "") + (r.stderr or "")
@@ -162,6 +190,12 @@ def _execute(work, tree, env, c, *, alone, stop_if):
             "[no tests to run]" in out or "[no test files]" in out):
         return {"id": c.get("id"), "command": c.get("command"), "exitCode": 2, "seconds": r.duration_seconds,
                 "fixTarget": True, "output": f"{fix_targets.UNRESOLVED}: Go found no matching test."}
+    if c.get("fixTarget") and str(c.get("command")).startswith("cargo test ") and r.exit_code == 0:
+        case = c["command"].split()[-3]
+        if re.findall(r"(?m)^test (\S+) \.\.\. ok\s*$", out) != [case]:
+            return {"exitCode": 2, "invalidCheck": True, "seconds": r.duration_seconds,
+                    "output": f"{fix_targets.UNRESOLVED}: Cargo did not report exactly one pass for {case}.\n"
+                              + t._check_output(out, True)}
     if r.exit_code != 0:
         out = _docker.with_errors(out, calls)
     k = _key(c)
@@ -179,6 +213,10 @@ def _execute(work, tree, env, c, *, alone, stop_if):
     res = {"id": c.get("id"), "command": c.get("command"), "exitCode": r.exit_code, "seconds": r.duration_seconds,
            "stalled": r.stalled, "overran": r.overran, **({"stoppedBy": r.limited} if r.limited else {}),
            "typicalSeconds": typical, "output": t._check_output(out, r.exit_code != 0), "alone": alone}
+    from common import runner_evidence
+    observation = runner_evidence.report(out, r.exit_code)
+    if observation:
+        res["runnerEvidence"] = observation
     if render_dir:
         from pathlib import Path
         renders = sorted(str(p.relative_to(work)) for p in Path(work, render_dir).glob("*.jpg"))
@@ -213,7 +251,7 @@ def _add_alone(work: str, keys: set) -> None:
 def groups(work: str, checks: list[dict], *, spec: bool, prefix: str) -> tuple[list[dict], list[int]]:
     """The fork's tasks for ``checks`` (numbered in the planner's order): each check run side by side is a task of its
     own, the slowest first; a build tool's checks are one task (they share its build directory: run R230's six
-    Gradle checks clobbered one test-results folder side by side); the TLA+ spec is one task. Checks known to fail beside
+    Gradle checks clobbered one test-results folder side by side); the TLA+ proof precedes parallel trace lanes. Checks known to fail beside
     others and pass alone are not forked: they run alone afterwards (``alone`` numbers)."""
     t = _t()
     known = _alone_known(work)
@@ -280,7 +318,10 @@ def fork_inputs(work: str, measurement: str, grouped: list[dict]) -> tuple[list[
     retry for all six (2026-12-03, Graph Policy)."""
     tasks, inputs = [], {}
     for g in grouped:
-        if len(g.get("checks") or []) > 1:
+        if g.get("spec"):
+            from swarm import spec_replay
+            t, i = spec_replay.workflow(g["ref"], work, measurement)
+        elif len(g.get("checks") or []) > 1:
             lane = [{"ref": f"{g['ref']}_{k + 1}_{_slug(str(c.get('id')))}", "checks": [c], "alone": True}
                     for k, c in enumerate(g["checks"])]
             t, i = chain(work, measurement, lane, f"{g['ref']}_chain", "measure_lane_chain")
@@ -356,15 +397,15 @@ def _confirmable(r: dict) -> bool:
                                                        or r.get("stoppedBy"))
 
 
-def run_alone(work: str, tree: str, env: dict, group: dict, *, stop_if=None) -> dict:
+def run_alone(work: str, tree: str, env: dict, group: dict, *, stop_if=None, commit="") -> dict:
     """One check of the alone chain (``alone_groups``), with its own second run when its mode asks for one."""
     t = _t()
     c = _list(group.get("checks"))[0]
-    r = run_one(work, tree, env, c, alone=True, stop_if=stop_if)
+    r = run_one(work, tree, env, c, alone=True, stop_if=stop_if, commit=commit)
     passed = r.get("exitCode") == 0 and not r.get("stalled")
     mode = str(group.get("mode") or "alone")
     if mode == "alone" and group.get("confirm") and _confirmable(r) and not (stop_if and stop_if()):
-        again = run_one(work, tree, env, c, alone=True, stop_if=stop_if)
+        again = run_one(work, tree, env, c, alone=True, stop_if=stop_if, commit=commit)
         if again.get("exitCode") == 0 and not again.get("stalled"):
             again.update(intermittent=True, firstFailure=t._check_output(str(r.get("output") or ""), True, 1500),
                          note="INTERMITTENT: it failed once and passed when run again alone")
@@ -393,6 +434,12 @@ def merged(checks: list[dict], ran: dict[int, dict], alone_ran: dict[int, dict])
 # ─────────────────────────────── the steps ───────────────────────────────
 def _planned_spec(decisions: dict) -> list[dict]:
     return [{**d["result"], "note": d.get("note", ""), "planned": True} for d in decisions.values()]
+
+
+def assigned_repairs(review):
+    return any(isinstance(x, dict) and not _t().qa_only_item(x)
+               and str(x.get("kind") or "").strip().lower() != "none"
+               for x in _list(_mapping(review).get("items")))
 
 
 def prepare(i: dict, *, run: str, measurement: str) -> dict:
@@ -449,21 +496,15 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     # will not come. Run face0176's round 13 was 9 of 9 green; its lead named three journey and load repairs, this
     # measurement was skipped for them, the decision dropped them as QA's, and the run, neither green on record nor
     # with anything to build, asked an approver for "rounds" at round 13 of 20 (2026-12-03).
-    build_work = [x for x in _list(review.get("items")) if not t.qa_only_item(_mapping(x))]
+    build_work = assigned_repairs(review)
     follows = t._last_measurement(work)
-    # ...and only while the tree is the one already measured. When the lead's review changed the tree (it fixed
-    # something itself), what was red is measured again now (the planner runs what failed or changed, and keeps the
-    # passes), so the next round's items are written from what is red after the fix. Run R147's first measurement
-    # had 41 of 44 checks red on ONE compile error; its lead fixed the line, named five items "for the checks never
-    # exercised", this measurement was skipped, and round 2 started five sessions with no failure to work from, when 36
-    # seconds of checks would have said which of the 41 were still red (2026-12-03).
-    lead_changed = bool(follows.get("tree")) and follows.get("tree") != tree
+    # Already-dispatched workflows still ask for remeasurement. A named repair must land
+    # before that tree can answer its checks, even if review also edited a producer.
+    if build_work and stage in ("remeasure", "patch"):
+        return done({**base, "results": None, "allGreen": False, "reused": False, "skipped": True,
+                     "summary": "Repair assigned. Check its inputs after implementation."})
     targets = fix_targets.round_targets(run, work) if stage != "baseline" else None
     follows_targeted = any(r.get("fixTarget") for r in follows.get("results") or [])
-    if (targets is None and not follows_targeted and review and not review.get("delivered")
-            and build_work and not lead_changed):
-        return done({**base, "results": None, "allGreen": False, "reused": False, "skipped": True,
-                     "summary": "not measured again: the review names more work, and the next round measures it"})
     if follows.get("tree") and follows.get("tree") != tree and follows.get("results") is not None:
         rows = [_mapping(r) for r in _list(follows["results"])]
         previous = {**previous, "tree": follows["tree"], "results": rows,
@@ -478,6 +519,7 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     # A round of review findings only: no finding has a test selector of its own, so a check it must run needs a
     # targeted command, as in a repair (below).
     review_only = targets == []
+    comparison = previous
     # A targeted pass cannot answer a full-build request, or a request for a different selector.
     if targets is not None or follows_targeted or any(r.get("fixTarget") for r in previous.get("results") or []):
         previous = {}
@@ -534,10 +576,13 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
                             else c)
                       for c in checks] + [c for cid, c in by_id.items() if cid not in ids]
         from swarm import spec as _spec_mod
+        graph = measure_graph.read(work, checks, targeted=targets is not None) if stage != "baseline" else {}
+        if graph:
+            graph["commit"] = commit
         qa_only = [str(c.get("id")) for c in checks if not _spec_mod.build_runs(work, c)]
         checks = [c for c in checks if _spec_mod.build_runs(work, c)]
     except (OSError, ValueError) as e:
-        return done({**base, "results": [], "allGreen": False, "summary": f"no readable .cc/checks.json: {e}",
+        return done({**base, "results": [], "allGreen": False, "summary": f"Invalid check or build definition: {e}",
                      "brief": "", "reused": False})
     # A repair never starts the formal suite (its spec gate skips TLC too): published-head CI and the build it repairs
     # own the spec. Any other round's measurement reports the spec's checks with the rest.
@@ -545,16 +590,22 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     spec_checks = t._spec_checks(kind, work)
     last = t._last_measurement(work)
     own = [_mapping(r) for r in _list(last.get("results"))]
-    moved = ([p for p in git.git(work, "diff", "--name-only", str(previous["tree"]), tree, check=False).stdout.split() if p]
-             if previous.get("tree") and previous.get("results") is not None else [])
-    incremental = targets is not None or not built_this_round(run, i.get("round"), work)
+    moved, changed_inputs = measure_graph.invalidation(work, tree, graph, [*checks, *spec_checks],
+                                                        comparison, last)
+    # Conductor snapshots a workflow at launch. Later rounds of old definitions still send
+    # measure/remeasure after a worker upgrade. Apply the same scope without rewriting their history.
+    number = str(i.get("round") or "")
+    legacy_patch = stage == "remeasure" or (stage == "measure" and number.isdigit() and int(number) > 1)
+    incremental = (stage == "patch" or legacy_patch or targets is not None
+                   or not built_this_round(run, i.get("round"), work))
     decided = measure_plan.plan([*checks, *spec_checks], tree=tree, incremental=incremental,
                                 after_review=targets is None and stage == "remeasure",
                                 previous={"tree": previous.get("tree"),
                                           "results": None if previous.get("results") is None
                                           else [_mapping(r) for r in _list(previous.get("results"))]},
                                 last={"tree": last.get("tree"), "results": own},
-                                shared=t._measured_tree(tree), moved=moved, env_changed=granted)["decisions"]
+                                shared=t._measured_tree(tree), moved=moved, env_changed=granted,
+                                changed_inputs=changed_inputs)["decisions"]
     spec_ids = {s["id"] for s in spec_checks}
     kept = [{**d["result"], "note": d["note"]} for cid, d in decided.items()
             if d["action"] != measure_plan.RUN and cid not in spec_ids]
@@ -578,6 +629,8 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
     first = [c for c in checks if str(c.get("id")) in first_ids]
     later = [c for c in checks if str(c.get("id")) in later_ids]
     spec_decided = {s["id"]: decided[s["id"]] for s in spec_checks}
+    if graph and "spec-conformance" not in first_ids | later_ids:
+        graph["users"].pop("spec-conformance", None)
     spec_later = bool(spec_ids & later_ids)
     # Round 8 of R121 scheduled a worker solely to return two carried passes.
     # A missing spec still needs the check task to report the missing abstraction.
@@ -598,20 +651,20 @@ def prepare(i: dict, *, run: str, measurement: str) -> dict:
                  for r in [*_list(previous.get("results")), *own]
                  if _mapping(r).get("exitCode") not in (0, None) and not _mapping(r).get("stalled")}
     grouped, alone = groups(work, first, spec=spec_first, prefix="check")
-    write_state(work, measurement, {
+    state = {
         "done": False, "run": run, "tree": tree, "commit": commit, "changes": changes, "kind": kind,
         "targeted": targets is not None, "reviewOnly": review_only, "decided": decided, "kept": kept,
         "required": [{"id": c["id"], "command": c.get("command", "")} for c in checks],
         "harness": harness, "qaOnly": qa_only, "first": first, "later": later,
-        "firstAlone": alone, "specDecided": spec_decided, "specLater": spec_later,
-        "redBefore": red_before, "greenBefore": green_before, "redTails": red_tails, "env": {}, "sharedBuild": None})
-    tasks, inputs = fork_inputs(work, measurement, grouped)
+        "graph": graph, "firstAlone": alone, "specDecided": spec_decided, "specLater": spec_later,
+        "redBefore": red_before, "greenBefore": green_before, "redTails": red_tails, "env": {}, "sharedBuild": None}
+    tasks, inputs = (measure_graph.compile_fork(work, measurement, graph, grouped, [first[n - 1] for n in alone])
+                     if graph else fork_inputs(work, measurement, grouped))
     # What the planner was given beside the results: a replay of this measurement needs both (scripts/replay_measurements.py).
     out = {"firstTasks": tasks, "firstInputs": inputs, "tree": tree, "incremental": incremental,
-           "afterReview": stage == "remeasure", "moved": moved[:200],
+           "afterReview": stage == "remeasure", "moved": moved[:200], "changedInputs": changed_inputs,
            "summary": f"{len(first) + int(spec_first)} task(s) due now, {len(later) + int(spec_later)} held, {len(kept)} kept or carried"}
-    state = read_state(work, measurement)
-    if not state["targeted"] and (first or later):
+    if not graph and not state["targeted"] and (first or later):
         state["buildPlan"] = t._build_plan(work)
         if state["buildPlan"].get("error"):
             out["summary"] += f". Checks will build independently. {state['buildPlan']['error']}"
@@ -680,6 +733,13 @@ def own_check_tasks(work: str, item: dict, rnd: int, run: str = "") -> dict:
     """``{"tasks", "inputs", "ids"}`` for the item's FORK_JOIN_DYNAMIC: a check_run task per check of ``own_checks``
     (a build tool's checks one chain, as in a measurement), each optional: a check the harness cannot run stops no
     item, it only proves nothing. Empty for an item that fixes no check."""
+    if item.get("workstreamChecks"):
+        from swarm import coder
+        checks = coder.check_set(work, item, run)
+        workstream_groups = [{"ref": f"check_{_slug(item['id'])}_{n}", "checks": [{**c, "n": n}],
+                   "workstream": item, "run": run} for n, c in enumerate(checks, 1)]
+        tasks, inputs = _task_inputs(work, f"item-{_slug(item['id'])}-r{rnd}", workstream_groups)
+        return {"tasks": tasks, "inputs": inputs, "ids": [c["id"] for c in checks]}
     checks = own_checks(work, item, run)
     if not checks:
         return dict(OWN_NONE)
@@ -719,7 +779,7 @@ def build(work: str, measurement: str) -> dict:
     from common.coding_agent import _tool_cache_env
     t = _t()
     state = read_state(work, measurement)
-    if state.get("done") or state.get("targeted") or not (state.get("first") or state.get("later")):
+    if state.get("done") or state.get("graph") or state.get("targeted") or not (state.get("first") or state.get("later")):
         return {"built": False}
     if "targeted" not in state and state.get("run") and fix_targets.round_targets(state["run"], work) is not None:
         return {"built": False}
@@ -727,8 +787,17 @@ def build(work: str, measurement: str) -> dict:
     from common import device_service as _devices
     if os.path.isfile(os.path.join(work, _devices.CLIENT_REL)):
         _devices._install_client(work)
-    built, record = t._shared_build(work, str(state.get("tree") or ""), env, check_execution,
-                                    plan=state.get("buildPlan"))
+    plan = state.get("buildPlan")
+    if plan is None:
+        plan = t._build_plan(work)
+    if plan.get("command") and not plan.get("error") and state.get("run"):
+        try:
+            capabilities.require_repositories(state["run"], work, commands=[plan["command"]])
+        except capabilities.RepositoryPermission as exc:
+            if exc.pending:
+                raise
+            plan = {**plan, "error": str(exc)}
+    built, record = t._shared_build(work, str(state.get("tree") or ""), env, check_execution, plan=plan)
     state.update(env=built, sharedBuild=record)
     write_state(work, measurement, state)
     return {"built": bool(record and record.get("ok")), "sharedBuild": record}
@@ -746,6 +815,9 @@ def run_group(work: str, measurement: str, group: dict, *, stop_if=None, progres
     t = _t()
     state = read_state(work, measurement)
     env, tree = _env(state, work), str(state.get("tree") or "")
+    if group.get("workstream"):
+        from swarm import coder
+        return coder.run_check_group(work, group, env, stop_if)
     # Tasks queued before a worker reload still hold the old broad command.
     repair = os.path.isfile(os.path.join(work, fix_targets.REPAIR_MARKER))
     if "targeted" not in state and state.get("run") and not group.get("own") and repair:
@@ -780,9 +852,33 @@ def run_group(work: str, measurement: str, group: dict, *, stop_if=None, progres
         current = {"tree": tree, "stop_if": stop_if, "progress": progress}
         t._run_formal(results, current, work, env, _mapping(state.get("specDecided")))
         return results
-    if group.get("mode"):
-        return [run_alone(work, tree, env, group, stop_if=stop_if)]
-    return [{**(blocked_results.get(c["n"]) or run_one(work, tree, env, c, alone=bool(group.get("alone")), stop_if=stop_if)), "n": c["n"]}
+    commit = ""
+    if state.get("graph") and not group.get("own"):
+        check, = group["checks"]
+        graph = state["graph"]
+        needs = graph["users"].get(check["id"], [])
+        extra, why = measure_graph.environment(work, measurement, graph, needs)
+        if why:
+            return [{**measure_graph.blocked(check, why), "n": check["n"]}]
+        env.update(extra)
+        if needs and "app" not in needs:
+            commit = state["commit"]
+    run = group.get("run") or state.get("run")
+    if run:
+        for check in _list(group.get("checks")):
+            if check["n"] in blocked_results:
+                continue
+            try:
+                capabilities.require_repositories(run, work, commands=[check["command"]])
+            except capabilities.RepositoryPermission as exc:
+                if exc.pending:
+                    raise
+                blocked_results[check["n"]] = measure_graph.blocked(check, {"output": str(exc),
+                                                                           "failedProducer": "dependencies"})
+    if group.get("mode") and not blocked_results:
+        return [run_alone(work, tree, env, group, stop_if=stop_if, commit=commit)]
+    return [{**(blocked_results.get(c["n"]) or run_one(work, tree, env, c, alone=bool(group.get("alone")),
+                                                      stop_if=stop_if, commit=commit)), "n": c["n"]}
             for c in _list(group.get("checks"))]
 
 
@@ -801,7 +897,8 @@ def alone_step(work: str, measurement: str, phase: str, joined) -> dict:
                            {tuple(x) for x in _list(state.get("redBefore"))},
                            {tuple(x) for x in _list(state.get("greenBefore"))},
                            prefix=f"alone_{phase}", red_tails=_mapping(state.get("redTails")))
-    tasks, inputs = chain(work, measurement, grouped, f"alone_{phase}_chain", "measure_alone_chain")
+    prefix = "edit_" if "-edit-" in measurement else ""
+    tasks, inputs = chain(work, measurement, grouped, f"{prefix}alone_{phase}_chain", "measure_alone_chain")
     out = {"aloneTasks": tasks, "aloneInputs": inputs, "alone": [g["checks"][0].get("id") for g in grouped]}
     state[key] = out
     write_state(work, measurement, state)
@@ -845,7 +942,9 @@ def settle(work: str, measurement: str, joined, *, alone=None) -> dict:
     grouped, alone = groups(work, later, spec=bool(run_spec), prefix="later")
     state.update(firstResults=results, held=held, laterAlone=alone, green=green)
     write_state(work, measurement, state)
-    tasks, inputs = fork_inputs(work, measurement, grouped)
+    graph = state.get("graph")
+    tasks, inputs = (measure_graph.compile_fork(work, measurement, graph, grouped, [later[n - 1] for n in alone])
+                     if graph else fork_inputs(work, measurement, grouped))
     return {"laterTasks": tasks, "laterInputs": inputs, "green": green,
             "summary": (f"{sum(1 for r in first if r.get('exitCode') == 0)}/{len(first)} passed"
                         + (f"; {len(later)} held check(s) run now" if later else ""))}
@@ -863,7 +962,7 @@ def finish(work: str, measurement: str, joined, *, stop_if=None, alone=None) -> 
             # R143 handed its verifiers a blank summary when it reused all 29 passing checks.
             return {**final, "brief": t._brief(_list(final.get("results")))}
         return final
-    env, tree = _env(state, work), str(state.get("tree") or "")
+    tree = str(state.get("tree") or "")
     ran, spec = ran_in(joined)
     alone_ran, _ = ran_in(alone)
     later = merged(_list(state.get("later")), ran, alone_ran) if state.get("green", True) else []
@@ -885,12 +984,19 @@ def finish(work: str, measurement: str, joined, *, stop_if=None, alone=None) -> 
     if flaky and state.get("run"):
         from common import blackboard as bb
         bb.post_fact(str(state["run"]), "harness", t.INTERMITTENT_KIND, {"checks": flaky})
+    if state.get("graph"):
+        state["sharedBuild"] = measure_graph.record(measure_graph.root(work, measurement), "app") or None
     out = t.measured_output(results, tree=tree, commit=str(state.get("commit") or ""), changes=str(state.get("changes") or ""),
                             qa_only=qa_only, shared_build=state.get("sharedBuild"))
     if state.get("reviewOnly") and not results:
         out.update(allGreen=True, summary="No executable repair targets. The required review skill judges these findings.")
     state.update(done=True, final=out)   # a retry of this step answers the same, running nothing again
     write_state(work, measurement, state)
+    if state.get("graph"):
+        from common import fs
+        folder = measure_graph.root(work, measurement)
+        measure_graph.retain(work, folder, state["graph"])
+        fs.remove_tree(str(folder))
     return out
 
 
@@ -898,6 +1004,41 @@ def finish(work: str, measurement: str, joined, *, stop_if=None, alone=None) -> 
 def _watch(task):
     from common import task_watch
     return task_watch.Watch(getattr(task, "task_id", "") or "").start()
+
+
+def _scope(task):
+    patch = (task.input_data or {}).get("patch")
+    if patch:
+        if not re.fullmatch(r"(?:repair|edit)-[1-9][0-9]*", str(patch)):
+            raise ValueError("Invalid repair checkpoint")
+        return f"{task.workflow_instance_id}-{patch}"
+    return str(task.workflow_instance_id or "")
+
+
+@worker_task(task_definition_name="swarm_patch")
+def swarm_patch(task):
+    """Plan only missing evidence. Never release held suites or start a full measurement here."""
+    i = task.input_data
+    try:
+        work, key = str(i["workdir"]), _scope(task)
+        if not i.get("patch"):
+            raise ValueError("Missing repair checkpoint")
+        plan = prepare({**i, "stage": "patch"}, run=str(task.workflow_instance_id), measurement=key)
+        state = read_state(work, key)
+        if state.get("later") or state.get("specLater"):
+            raise ValueError("Repair checks cannot schedule a held suite")
+        # The two forks of one iteration share Conductor's reference namespace.
+        # Keep IDs distinct even when the architect edits the same check that just failed.
+        tasks, inputs = [], {}
+        for entry in plan.get("firstTasks") or []:
+            old = entry["taskReferenceName"]
+            new = i["patch"].split("-")[0] + "_" + old
+            tasks.append({**entry, "taskReferenceName": new})
+            inputs[new] = plan["firstInputs"][old]
+        return ok(task, {**plan, "firstTasks": tasks, "firstInputs": inputs,
+                         "build": bool(plan.get("buildPlan", {}).get("command") and not state.get("done"))})
+    except Exception as e:
+        return fail(task, "swarm_patch", e)
 
 
 @worker_task(task_definition_name="measure_prepare")
@@ -916,8 +1057,10 @@ def measure_build(task):
     """Build the app once for every check of this measurement (``.cc/build.json``), when there is one to run."""
     i = task.input_data or {}
     try:
-        out = build(str(i["workdir"]), str(task.workflow_instance_id or ""))
+        out = build(str(i["workdir"]), _scope(task))
         return ok(task, out, [f"[measure_build] {out}"])
+    except capabilities.RepositoryPermission as exc:
+        return wait(task, 10, {"progress": str(exc)}, [str(exc)])
     except Exception as e:  # noqa: BLE001
         return fail(task, "measure_build", e)
 
@@ -928,23 +1071,109 @@ def check_run(task):
     """Run one check (or a build tool's lane of checks, or the TLA+ spec) on the measurement's committed tree."""
     i = task.input_data or {}
     watch = _watch(task)
-    reporter = None
+    reporter = parent = None
     try:
-        group = _mapping(i.get("group"))
+        from swarm.verify import read_group
+        group = read_group(i["group"]) if isinstance(i.get("group"), str) else _mapping(i.get("group"))
+        if i.get("requiredReleases"):
+            pending = [k for k, accepted in i["requiredReleases"].items() if accepted is not True]
+            if pending:
+                return ok(task, {"results":[],"deferredBy":pending})
+        if group.get("workstream") and i.get("deferredBy"):
+            # The prerequisite failed. No build, test or successful receipt.
+            return ok(task, {"results": [], "deferredBy": i["deferredBy"]})
+        if group.get("workstream") and group.get("producer"):
+            from swarm import coder
+            work = str(i["workdir"])
+            return ok(task, coder.prepare(work, group, task.task_id, _env({}, work), watch.reason))
+        if group.get("workstream") and i.get("prepared"):
+            group = {**group, "prepared": i["prepared"]}
+        if group.get("prepare"):
+            work, measurement = str(i["workdir"]), str(i["measurement"])
+            state = read_state(work, measurement)
+            consumers = group.get("consumers")
+            if consumers is None:
+                # Older queued graphs did not transport demand. Recover it from the durable plan.
+                phase = "later" if "firstResults" in state else "first"
+                consumers = [c["id"] for c in state.get(phase, [])]
+                if bool(state.get("specLater")) == (phase == "later"):
+                    consumers.append("spec-conformance")
+            out = measure_graph.materialize(work, measurement, state["graph"], group["prepare"],
+                                            _env(state, work), watch.reason, consumers=consumers, run=state.get("run"))
+            return ok(task, out)
+        if group.get("spec") and not group.get("phase"):
+            from swarm import spec_replay
+            return spec_replay.resume_queued(task)
         if group.get("spec"):
             from common.progress import ProgressReporter
             reporter = ProgressReporter(task).start()
+        if group.get("spec") and group.get("phase"):
+            from swarm import spec_replay
+            work, measurement = str(i["workdir"]), str(i["measurement"])
+            state = read_state(work, measurement)
+            if i.get("sourceTask"):
+                from common import task_watch, conductor_config
+                source = str(i["sourceTask"])
+                if task_watch.ended_reason(conductor_config.api("GET", "/tasks/" + source)):
+                    raise RuntimeError("Original measurement has ended")
+                parent = task_watch.Watch(source).start()
+
+            def stopped():
+                return watch.reason() or (parent.reason() if parent else "")
+            graph = state.get("graph") or {}
+            needs = graph.get("users", {}).get("spec-conformance", [])
+            if group["phase"] in ("proof", "proof_only", "fanout"):
+                if group["phase"] == "fanout":
+                    results = i["proof"]["results"]
+                    current = {"tree": state["tree"], "replay": i["proof"].get("replay")}
+                    if current["replay"]:
+                        _, why = measure_graph.environment(work, measurement, graph, needs)
+                        if why:
+                            results.append(measure_graph.blocked({"id": "spec-conformance",
+                                                                  "command": current.pop("replay")}, why))
+                else:
+                    results = []
+                    current = {"tree": state["tree"], "forkReplay": True}
+                    _t()._run_formal(results, current, work, _env(state, work), state["specDecided"])
+                    if group["phase"] == "proof_only":
+                        if not current.get("replay") and not stopped():
+                            measure_graph.no_replay(work, measurement)
+                        return ok(task, {"results": results, "replay": current.get("replay", "")})
+                current.update(graph=graph, commit=state.get("commit"))
+                return ok(task, spec_replay.prepare(work, measurement, results, current, i.get("sourceTask") or ""))
+            if group["phase"] == "recover":
+                extra, why = measure_graph.environment(work, measurement, graph, needs)
+                if why or stopped():
+                    return ok(task, {"attempted": False})
+                return ok(task, spec_replay.recover(work, measurement, i.get("plan"), i.get("joined") or {},
+                                                    {**_env(state, work), **extra}, stopped, reporter.update))
+            if group["phase"] == "lane":
+                extra, why = measure_graph.environment(work, measurement, graph, needs)
+                if why:
+                    return ok(task, {"index": group["index"], "stopped": why["output"], "stalled": False})
+                return ok(task, spec_replay.lane(work, measurement, i["plan"], group["index"],
+                                                 {**_env(state, work), **extra}, stopped, reporter.update))
+            if group["phase"] == "verdict":
+                return ok(task, spec_replay.verdict(work, measurement, i.get("plan"), i["results"],
+                                                    i.get("joined") or {}, i.get("recovery")))
+            raise ValueError("Unknown replay phase")
         results = run_group(str(i["workdir"]), str(i["measurement"]), group, stop_if=watch.reason,
                             progress=reporter.update if reporter else None)
         bad = [r for r in results if r.get("exitCode") != 0]
         return ok(task, {"results": results, "passed": not bad},
                   [f"[check_run] {r.get('id')}: " + ("stalled" if r.get("stalled") else f"exit {r.get('exitCode')}")
                    + f" in {float(r.get('seconds') or 0):.0f} s" for r in results])
+    except capabilities.RepositoryPermission as exc:
+        if exc.pending:
+            return wait(task, 10, {"progress": str(exc), "reason": str(exc)}, [str(exc)])
+        return ok(task, {"ok": False, "passed": False, "output": str(exc)}, [str(exc)])
     except Exception as e:  # noqa: BLE001
         return fail(task, "check_run", e)
     finally:
         if reporter:
             reporter.stop()
+        if parent:
+            parent.stop()
         watch.stop()
 
 
@@ -953,7 +1182,7 @@ def measure_alone(task):
     """Which checks run alone now, one after another, each a check_run task of its own (alone_step)."""
     i = task.input_data or {}
     try:
-        out = alone_step(str(i["workdir"]), str(task.workflow_instance_id or ""), str(i.get("phase") or "first"),
+        out = alone_step(str(i["workdir"]), _scope(task), str(i.get("phase") or "first"),
                          i.get("joined"))
         return ok(task, out, [f"[measure_alone] {len(out.get('alone') or [])} check(s) run alone, one after another: "
                               + ", ".join(str(x) for x in (out.get("alone") or [])[:12])])
@@ -973,28 +1202,37 @@ def measure_settle(task):
         return fail(task, "measure_settle", e)
 
 
+def evidence(work, context, out):
+    out = {**out, "reds": [str(_mapping(r).get("id")) for r in _list(out.get("results"))
+                           if _mapping(r).get("exitCode") != 0]}
+    if context:
+        from common import blackboard
+        from swarm import verify
+        reason = verify.review_reason(work, context, out)
+        out.update(review="lead" if reason else "none",
+                   reviewReason=reason or "Every item independently reviewed and the measured checks passed")
+        blackboard.post_fact(context["run"], "harness", "round_review",
+                             {"round": context["round"], "review": out["review"], "reason": out["reviewReason"],
+                              "tree": out.get("tree")})
+    return out
+
+
 @worker_task(task_definition_name="measure_finish")
 def measure_finish(task):
     """Every result, in the planner's order: the measurement's output."""
     i = task.input_data or {}
     watch = _watch(task)
     try:
-        out = finish(str(i["workdir"]), str(task.workflow_instance_id or ""), i.get("joined"), stop_if=watch.reason,
-                     alone=i.get("alone"))
-        # The ids of what is red, for the round's decision: it must know which checks were red when the lead
-        # reviewed, and this measurement's results are replaced by the next one's before it decides.
-        out = {**out, "reds": [str(_mapping(r).get("id")) for r in _list(out.get("results"))
-                               if _mapping(r).get("exitCode") != 0]}
-        context = _mapping(i.get("reviewContext"))
-        if context:
-            from common import blackboard
-            from swarm import verify
-            reason = verify.review_reason(str(i["workdir"]), context, out)
-            out.update(review="lead" if reason else "none",
-                       reviewReason=reason or "Every item independently reviewed and the measured checks passed")
-            blackboard.post_fact(context["run"], "harness", "round_review",
-                                 {"round": context["round"], "review": out["review"], "reason": out["reviewReason"],
-                                  "tree": out.get("tree")})
+        work, key = str(i["workdir"]), _scope(task)
+        if i.get("patch"):
+            if not read_state(work, key):
+                raise ValueError("Missing repair checkpoint")
+            remaining = settle(work, key, i.get("joined"), alone=i.get("alone"))
+            if remaining.get("laterTasks"):
+                raise ValueError("Unexpected held checks after repair")
+        out = finish(work, key, {} if i.get("patch") else i.get("joined"), stop_if=watch.reason,
+                     alone=None if i.get("patch") else i.get("alone"))
+        out = evidence(str(i["workdir"]), _mapping(i.get("reviewContext")), out)
         green = sum(1 for r in _list(out.get("results")) if _mapping(r).get("exitCode") == 0)
         return ok(task, out, [f"[measure_finish] {green}/{len(_list(out.get('results')))} green"])
     except Exception as e:  # noqa: BLE001

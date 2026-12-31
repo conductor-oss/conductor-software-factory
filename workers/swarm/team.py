@@ -146,12 +146,26 @@ def recorded_size(run: str) -> dict:
 
 
 def lead_reviews(item: dict, required_review_skills: list | None = None) -> bool:
-    """Design still has its own integration review. Every build attempt has a reviewer."""
-    return (is_design(item) and int(item.get("attempt") or 1) == 1 and not required_review_skills
-            and str(item.get("flow") or "") in ("", "build"))
+    """Send a spec-only fix to the review that has its measured evidence."""
+    from swarm import fix_targets
+    if required_review_skills or int(item.get("attempt") or 1) != 1:
+        return False
+    if item.get("flow") == "qa":
+        # The QA lead receives the complete evidence packet once the parallel testers finish.
+        return True
+    if str(item.get("flow") or "") not in ("", "build"):
+        return False
+    # cf186a0a: an item reviewer removed two finished packages and compiled
+    # them again. Spec targets have no item selector or reviewable check file.
+    # reviewBy=lead forces integration review even on a green measurement.
+    fixes = item.get("fixes") or []
+    return is_design(item) or (bool(fixes) and
+                               all(name in fix_targets.SPEC_CHECKS for name in [*fixes, *(item.get("checks") or [])]))
 
 
 def lead_reviews_note(item: dict) -> str:
+    if item.get("flow") == "qa":
+        return "The QA lead reviews this charter with the round's recorded evidence."
     return LEAD_REVIEWS.format(review="design review" if is_design(item) else "round review")
 
 
@@ -608,7 +622,7 @@ def restore(work: str, rnd: int, grants: list[str]) -> list[dict]:
     return out
 
 
-def tests_problems(plan: dict) -> list[str]:
+def tests_problems(plan: dict, *, owner_tests=False) -> list[str]:
     """Tests the person asked for are part of what the project gets: an item of kind ``tests`` writes them where
     the project keeps its tests, and an acceptance check marked ``projectTests`` runs them every round. The swarm's
     own checks live in ``.cc/`` and stay out of a pull request, so a request saying "include tests" was delivered
@@ -623,7 +637,7 @@ def tests_problems(plan: dict) -> list[str]:
     if not str(want.get("where") or "").strip() or not str(want.get("command") or "").strip():
         out.append("`projectTests` asks for the project's tests but does not say where they go (`where`) and the "
                    "command that runs them (`command`)")
-    if not any(str(i.get("kind") or "").strip().lower() == "tests" for i in builds):
+    if not owner_tests and not any(str(i.get("kind") or "").strip().lower() == "tests" for i in builds):
         out.append("the person asked for tests and no item writes them: plan an item of kind `tests` (one per part for "
                    "a large system) that writes the project's own tests in " + (str(want.get("where") or "").strip()
                    or "the project's test location") + ", against the design's contract")

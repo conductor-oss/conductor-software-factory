@@ -407,7 +407,7 @@ def test_a_follow_up_is_started_from_a_finished_run_and_a_running_one_is_steered
                                  "Reply yes to start it, no to drop it.")
     ch.router = _no_model
     said(ch, twilio, OPS, "yes")
-    assert launched == [({"workflow": "swarm", "continueFrom": "run-a",
+    assert launched == [({"workflow": "swarm_coder", "continueFrom": "run-a",
                           "values": {"description": "add docs", "repoPath": "/code/alpha", "ceilingUsd": 60.0}},
                          "human:ops@example.com")]
 

@@ -327,7 +327,6 @@
                       "summary"
                     ]
                   },
-                  "maxBudgetUsd": "${workflow.input.ceilingUsd}",
                   "spendRunId": "${workflow.workflowId}",
                   "spendAuthor": "deploy-package"
                 }

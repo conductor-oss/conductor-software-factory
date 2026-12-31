@@ -76,6 +76,12 @@ def read_checks(work: str, *, indexed: bool = False) -> list[dict]:
         return []
     checks = [c for c in data if isinstance(c, dict) and c.get("id") and c.get("command")
               and not app_launch.legacy_gate(c)] if isinstance(data, list) else []
+    if not indexed:
+        # An embedded revision may predate runner binding. Check execution,
+        # acceptance and delivery must agree on the exact effective command.
+        from common import app_templates
+        for check in checks:
+            check["command"] = app_templates.test_command(work, check)
     # R306 planned three times for the level of a reproduction adopted in R274.
     # Recognize the old writer's record, leaving unrelated unlabelled checks to the lead.
     for c in checks:
@@ -183,6 +189,8 @@ def merge_checks(existing: list[dict], plan: dict) -> list[dict]:
              **{k: c[k] for k in ("file", "scenario") if c.get(k)},
              **({"fixCommand": c["fixCommand"]} if c.get("fixCommand") else {}),
              **({"journeys": list(c["journeys"])} if c.get("journeys") else {}),  # the bar's journeys it proves
+             # Preserve the owner's suite declaration through validation, registration and execution.
+             **{k: c[k] for k in ("projectTests", "serial") if k in c},
              **({"smoke": True} if c.get("smoke") else {}), **({"level": level(c)} if level(c) else {})}
             for c in keep + planned if not app_launch.legacy_gate(c)]
 
@@ -234,14 +242,16 @@ def design_docs(work: str) -> list[str]:
 
 
 # ─────────────────────────────── the architect's instructions ───────────────────────────────
-TLA_GUIDE = """Write the TLA+ SPEC of the program's SEMANTIC CORE, the mathematical source of truth the code is derived from and proven against, in `.cc/spec/`. Model what is subtle and must stay correct (the state and its rules: identity, types and type errors, expiry against a logical clock, ordering, atomic multi-part operations, what a query must return), with each family of commands as an action over that core. Do not model every command or field: the long tail of simple commands is covered by the acceptance checks.
+TLA_MODEL_GUIDE = """Write the TLA+ SPEC of the program's SEMANTIC CORE, the mathematical source of truth the code is derived from and proven against, in `.cc/spec/`. Model what is subtle and must stay correct (the state and its rules: identity, types and type errors, expiry against a logical clock, ordering, atomic multi-part operations, what a query must return), with each family of commands as an action over that core. Do not model every command or field: the long tail of simple commands is covered by the acceptance checks.
    - `<Module>.tla`: a TLA+ state machine. VARIABLES: the abstract state (for example `users`, a function from id to a record of the fields that matter) and one variable holding the observable RESULT of the last action (for example `result`, a string such as "created", "conflict", "notfound", or the value a query returns). `Init`, one operator per user-visible action with explicit parameters (`Create(id, name)`, `Delete(id)`, `Search(q)`), each covering its success AND its failure cases and setting the result, and `Next == \\E ...: Action(...) \\/ ...`. INVARIANTS that state what must always hold (ids unique, a deleted item is never returned, a search returns exactly the matching items, ...). Use only `Naturals`, `Sequences`, `FiniteSets`, `TLC`; strings in double quotes; the empty function is `[x \\in {} |-> 0]`; a function update is `[f EXCEPT ![k] = v]` or `[j \\in DOMAIN f \\cup {k} |-> IF j = k THEN v ELSE f[j]]`.
    - `<Module>.cfg`: `CONSTANTS` with SMALL bounded domains (2 or 3 values each, e.g. `Ids = {"u1", "u2"}`), `INIT Init`, `NEXT Next`, one `INVARIANT` line per invariant. A .cfg constant can only be a string, a number or a set of them (no tuples, records or functions): define anything else (a lookup table, a relation) as an operator in the .tla. Abstract away fields that do not change behaviour (give them one or two values); the model checker visits every reachable state and the code is replayed against every transition, so keep the model to at most a few thousand transitions.
    - `abstraction.json`: `{"module": "<Module>", "config": "<Module>.cfg", "state": [the variables compared after every step], "result": "<the result variable>", "adapter": "node .cc/conformance/adapter.mjs", "mutants": [{"invariant": "<Inv>", "next": "<NextWithAFault>"}, ...]}`. For EVERY invariant, define in the .tla a faulty variant of `Next` (one action deliberately wrong) that breaks it; the harness proves each one is caught, so no invariant is vacuous.
-   - in `abstraction.json`, also `"mapping"`: how each spec action is performed through the program's public interface (the request or command, its arguments) and how each answer maps to the spec's result value, and how each state variable is read back (the calls, and how their answers become the spec's shape). An adapter author writes `.cc/conformance/adapter.mjs` from it after you, so make it complete and exact.
+   - in `abstraction.json`, also `"mapping"`: how each spec action is performed through the program's public interface (the request or command, its arguments) and how each answer maps to the spec's result value, and how each state variable is read back (the calls, and how their answers become the spec's shape)."""
+
+TLA_GUIDE = TLA_MODEL_GUIDE + """ An adapter author writes `.cc/conformance/adapter.mjs` from it after you, so make it complete and exact.
    Do NOT run TLC or any model checker yourself: the harness model-checks the spec the moment you finish and returns TLC's message (a violated invariant, a fault it did not catch, a model too large, a parse error) for you to fix. Then the code is replayed against every transition of the model after every round."""
 
-OPENSPEC_GUIDE = """Write the OPENSPEC SPEC: the requirements the program must meet, each with the scenarios that show it, in `.cc/openspec/specs/<capability>/spec.md` (one file per capability, a short kebab-case name such as `user-directory`). The format:
+OPENSPEC_FORMAT = """Write the OPENSPEC SPEC: the requirements the program must meet, each with the scenarios that show it, in `.cc/openspec/specs/<capability>/spec.md` (one file per capability, a short kebab-case name such as `user-directory`). The format:
    ```
    ## Purpose
    <one or two sentences: what the capability is for>
@@ -255,7 +265,9 @@ OPENSPEC_GUIDE = """Write the OPENSPEC SPEC: the requirements the program must m
    - **THEN** <what is observed>
    - **AND** <more that is observed>
    ```
-   Every requirement says SHALL or MUST and has at least one scenario; cover its failure cases (invalid input, a conflict, something not found) as scenarios too. Every scenario must be proven by an acceptance check: name the scenarios each check proves in its `covers` (the exact scenario names). The harness validates the spec and the coverage the moment you finish and returns what to fix; then a scenario holds exactly when its checks pass on the committed tree."""
+   Every requirement says SHALL or MUST and has at least one scenario; cover its failure cases (invalid input, a conflict, something not found) as scenarios too."""
+
+OPENSPEC_GUIDE = OPENSPEC_FORMAT + """ Every scenario must be proven by an acceptance check: name the scenarios each check proves in its `covers` (the exact scenario names). The harness validates the spec and the coverage the moment you finish and returns what to fix; then a scenario holds exactly when its checks pass on the committed tree."""
 
 CHOICE_GUIDE = """Return `spec` with `kind` and a one-sentence `why`.
 """ + SPEC_CHOICE + """
@@ -278,6 +290,26 @@ def judged_guide(kind: str, why: str) -> str:
     if kind == "openspec":
         return criteria + told + "   " + OPENSPEC_GUIDE
     return criteria + told + f"   Should you write one after all, the format of each kind is in `{SPEC_RULES_REL}`."
+
+
+def architect_rules(specs: str, have: str) -> str:
+    """What the architect of swarm_coder_v3 is told about the spec (the plan prompt's ``{{spec}}``)."""
+    if specs == "none":
+        return "Write no spec." + (f" Leave the one in `{WHERE[have]}` as it is." if have else "")
+    rules = dict(
+        openspec=OPENSPEC_FORMAT + " The scenarios are your requirements, and what is said about requirements above holds "
+        "for each of them. Only the spec is read: write every requirement there and leave `requirements` in your answer "
+        "empty.",
+        tla=TLA_MODEL_GUIDE + f" The agent that puts the finished product together writes `{formal.OUT_DIR}/adapter.mjs` from "
+        "it, so make it complete and exact.\n   Check the model with the command `check-model`. Correct what it reports and run "
+        "it again until it says that the model holds. You can run no other command. Later every step of it is replayed against the finished product. "
+        "The requirements of your answer are the same as without a model.")
+    keep = (f"The project already has {A[have]} spec in `{WHERE[have]}`. It is the truth about what it covers. Read what this request "
+            "touches. Change what the request changes, add what it adds, and keep everything else word for word.\n") if have else ""
+    if specs == "auto" and not have:
+        return ("Decide which spec this request needs. " + SPEC_CHOICE + "\n- none: write no spec.\n- openspec: "
+                + rules["openspec"] + "\n- tla: " + rules["tla"])
+    return (keep if specs in ("auto", have) else "") + rules[have if specs == "auto" else specs]
 
 
 def plan_guide(specs: str, design: str, have: str, checks: list[dict], docs: list[str]) -> dict:
@@ -365,7 +397,8 @@ def plan_guide(specs: str, design: str, have: str, checks: list[dict], docs: lis
 
 
 # ─────────────────────────────── the gate after planning ───────────────────────────────
-def gate(work: str, plan: dict, specs: str, design: str, have: str, *, repair: bool = False) -> dict:
+def gate(work: str, plan: dict, specs: str, design: str, have: str, *, repair: bool = False,
+         assessment: dict | None = None) -> dict:
     """Did the architect deliver what this run's choices ask for? Proves the spec of the chosen kind,
     checks the design documents it names exist. ``{"ok", "kind", "why", "summary", "feedback", "brief",
     "designDocs", ...}``; ``feedback`` is what the architect reads on its next attempt."""
@@ -400,10 +433,27 @@ def gate(work: str, plan: dict, specs: str, design: str, have: str, *, repair: b
                             "`design.docs`.")
     problems += level_problems(read_checks(work), plan)
     out = {"kind": kind, "why": why, "designDocs": docs, "designWhy": str(d.get("why") or "")}
+    action = (assessment or {}).get("action")
+    if action:
+        out["action"] = action
+        if kind != assessment["kind"]:
+            problems.append(f"Use the assessed specification kind {assessment['kind']}.")
     if problems:
         return {**out, "ok": False, "summary": "the plan does not give what this run asks for",
                 "feedback": "\n".join(problems), "brief": ""}
-    if kind == "tla" and repair:
+    if action in ("PRESERVE", "UPDATE"):
+        from swarm import coder_plan
+        unchanged = coder_plan.fingerprint(coder_plan._sources(work, kind)) == assessment["digest"]
+        if action == "PRESERVE":
+            if kind != have or not unchanged:
+                raise ValueError("The preserved specification changed outside the approved plan")
+            return {**out, "ok": True, "summary": f"Existing {NAMES[kind]} specification preserved. {why}",
+                    "feedback": "", "brief": brief(kind, docs, workstreams=True, preserved=True)}
+        if unchanged:
+            return {**out, "ok": False, "summary": "Specification update missing",
+                    "feedback": f"The existing specification was returned unchanged. Revise the affected behavior. {why}",
+                    "brief": ""}
+    if kind == "tla" and repair and not action:
         proof = {"ok": True, "summary": "Repair plan uses targeted tests. Whole-model verification was skipped.",
                  "feedback": ""}
     elif kind == "tla":
@@ -412,6 +462,8 @@ def gate(work: str, plan: dict, specs: str, design: str, have: str, *, repair: b
     elif kind == "openspec":
         proof = openspec_spec.prove(work, merge_checks(read_checks(work), plan))
         out.update({k: proof.get(k) for k in ("requirements", "scenarios", "missing")})
+        if proof.get("coverageOnly"):
+            out["coverageOnly"] = True
     else:
         proof = {"ok": True, "summary": f"no spec ({why or 'not needed'})", "feedback": ""}
     out.update(ok=bool(proof.get("ok")), summary=proof.get("summary") or "", feedback=proof.get("feedback") or "")
@@ -419,14 +471,23 @@ def gate(work: str, plan: dict, specs: str, design: str, have: str, *, repair: b
     return out
 
 
-def brief(kind: str, docs: list[str]) -> str:
+def brief(kind: str, docs: list[str], *, workstreams: bool = False, preserved: bool = False,
+          contract: str = "") -> str:
     """What every implementer, reviewer and the round review read about the spec and the design."""
-    if docs:
+    if contract:
+        design = "Current workstream contract\n" + contract
+    elif docs:
         design = ("THE DESIGN: " + ", ".join(f"`{p}`" for p in docs) + " (read the documents that cover your part); "
                   "the team's brief with THE CONTRACT THE CHECKS USE is `.cc/design.md`.")
     else:
         design = "THE DESIGN: the team's brief with THE CONTRACT THE CHECKS USE is `.cc/design.md`."
-    if kind == "tla":
+    if preserved:
+        spec = (f"Keep the existing specification under {WHERE[kind]} unchanged. Use it as reference for existing "
+                "behavior. The current request and the workstream brief describe the change.")
+    elif workstreams and kind in ("tla", "openspec"):
+        spec = (f"Follow the validated specification under {WHERE[kind]}. "
+                "Exercise the requirements assigned to your component in its own tests.")
+    elif kind == "tla":
         spec = ("THE SPEC (TLA+) in `.cc/spec/` is the mathematical definition of the behaviour: every action the "
                 "program implements must do exactly what its operator in the .tla says, in its success and its failure "
                 "cases, with exactly the result values it names. After every round the harness model-checks it "

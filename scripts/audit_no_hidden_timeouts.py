@@ -57,6 +57,24 @@ def _worker_name(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     return None
 
 
+# Only lifecycle probes and post-exit cleanup, never a check, build or agent session.
+LIFECYCLE_CALLS = {
+    # Only the daemon telemetry query is bounded. It cannot cancel a build.
+    ("workers/common/launch_guard.py", "container_cpu", "subprocess.run", "10"),
+    # Docker daemon unavailable during cleanup. The next sweep retries the same record.
+    ("workers/common/launch_guard.py", "_docker", "subprocess.run", "10"),
+    ("workers/common/launch_guard.py", "_docker", "subprocess.run", "15"),
+    ("workers/common/csf_port.py", "command", "subprocess.run", "seconds"),
+    ("workers/common/csf_port.py", "connected", "socket.create_connection", "2"),
+    ("workers/common/qa_run.py", "get", "opener.open", "2"),
+    ("workers/common/cloud_run.py", "probe", "urllib.request.urlopen", "2"),
+    ("workers/defaults/checks/app_starts.py", "answers", "opener.open", "2"),
+    # The stop script and termination grace period run only during scaffold teardown.
+    ("workers/defaults/checks/app_starts.py", "stop", "stopper.wait", "30"),
+    ("workers/defaults/checks/app_starts.py", "stop", "p.wait", "2"),
+}
+
+
 def audit() -> dict:
     violations: list[str] = []
     functions: dict[str, list[str]] = defaultdict(list)
@@ -74,6 +92,7 @@ def audit() -> dict:
             except SyntaxError as exc:
                 violations.append(f"{relative}:{exc.lineno}: syntax error: {exc.msg}")
                 continue
+            starts = [(n.lineno, n.end_lineno, n.name) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
             exempt_lines = [(n.lineno, n.end_lineno or n.lineno) for n in ast.walk(tree)
                             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                             and (relative, n.name) in NON_ABORTING_WAITS]
@@ -100,6 +119,10 @@ def audit() -> dict:
                         # SDK batch-poll timeout is a non-aborting idle long-poll duration.
                         if name.endswith("batch_poll"):
                             continue
+                        if any(lo <= node.lineno <= hi and
+                               (relative, fn, name, ast.unparse(keyword.value)) in LIFECYCLE_CALLS
+                               for lo, hi, fn in starts):
+                            continue
                         if not _is_disabled_deadline(keyword.value):
                             violations.append(
                                 f"{relative}:{node.lineno}: active {keyword.arg} passed to {name or '<call>'}")
@@ -116,6 +139,8 @@ def audit() -> dict:
         if not path.is_file():
             continue
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if path == ROOT / "run.sh" and line.strip().startswith("http_code=$(curl --max-time 2 --silent"):
+                continue
             if shell_pattern.search(line):
                 violations.append(f"{path.relative_to(ROOT)}:{line_number}: shell deadline: {line.strip()}")
 

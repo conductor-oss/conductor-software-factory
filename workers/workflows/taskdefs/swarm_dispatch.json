@@ -1,6 +1,6 @@
 {
   "name": "swarm_dispatch",
-  "description": "One agent session per item in the shared clone (a dynamic fork).",
+  "description": "Compile the round into a Conductor workflow using the declared item dependencies.",
   "retryCount": 40,
   "retryLogic": "EXPONENTIAL_BACKOFF",
   "retryDelaySeconds": 5,

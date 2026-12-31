@@ -1,4 +1,4 @@
-"""The Board tab's dependency graph (console.html ``graphLayout``): lines that do not cross, and none behind a box.
+"""The Dependency graph tab (console.html ``graphLayout``): lines that do not cross, and none behind a box.
 
 Each column once listed its items in plan order, whatever they were joined to: run R134's round 1 drew eight lines
 up to ``server-wiring`` across the six coming down from ``console-foundation`` (48 crossings), and run face0176's

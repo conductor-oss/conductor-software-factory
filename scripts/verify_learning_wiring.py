@@ -21,7 +21,7 @@ def main():
     session = conductor_config.session()
     definitions = Path(__file__).resolve().parents[1] / "workers/workflows"
     stale = []
-    for name in ("deploy", "product", "qa", "swarm", "swarm_item"):
+    for name in ("deploy", "product", "qa", "swarm_coder", "swarm", "swarm_item"):
         source = definitions / f"{name}.json"
         definition = json.loads(source.read_text())
         wanted = dict(handoffs(definition))

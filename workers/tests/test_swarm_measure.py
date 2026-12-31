@@ -100,7 +100,7 @@ def test_authoring_writes_the_checks_list_and_starts_one_cheap_author_per_check_
     refs = out["authorRefs"]
     assert refs == ["author_check_strings", "author_check_lists", "author_adapter"]
     ins = {t["taskReferenceName"]: given for t, given in _authors("r1")}
-    assert all(ins[r]["modelRole"] == "code" and ins[r]["modelTier"] == 0 and ins[r]["maxBudgetUsd"] > 0 for r in refs)
+    assert all(ins[r]["modelRole"] == "code" and ins[r]["modelTier"] == 0 and "maxBudgetUsd" not in ins[r] for r in refs)
     assert ins["author_adapter"]["templateKey"] == "swarm_author_adapter" and "SET then GET" in ins["author_check_strings"]["promptContext"]["check"]
     # Each author declares the learnings it was handed, as a check author (none on file here).
     assert all(ins[r]["learningsGiven"] == {"role": "check-author", "ids": []} for r in refs)
@@ -620,7 +620,6 @@ def test_a_rounds_graph_holds_the_leads_items_and_every_open_planned_item_never_
     for x in plan:
         tb.post_item(run, "architect", {"id": x["id"], "title": x["id"]})
         tb.set_state(run, "harness", x["id"], tb.BACKLOG, reason="waits for a free slot")
-    monkeypatch.setattr(st, "_affordable", lambda run, rnd, ceiling, roots: (roots, [], 0))
     out, _ = st._dispatch({"runId": run, "maxWidth": 4, "workdir": str(tmp_path)}, [{"id": "fix-a", "brief": "fix it"}], 2,
                           protect=False)
     before, _ = round_graph(out)
@@ -692,76 +691,26 @@ def test_go_modules_live_in_the_tree_and_come_first_from_the_hosts_cache(tmp_pat
     assert env["GOFLAGS"] == "-modcacherw"
 
 
-def test_an_item_the_money_does_not_pay_for_waits_in_its_round_asks_at_once_and_starts_when_money_comes(tmp_path, monkeypatch):
-    """The person's rule (2026-12-04): nobody is ever stuck because of funding. Run R015 left 13 items waiting
-    until its round ended, with $75 its person had added during the round unused. Sessions cost what this run's
-    sessions really cost (run face0176: $3 to $5 on a $1 floor, 17 of 94 out of their cap)."""
-    monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
-    from conductor.client.http.models.task import Task
-    from common import blackboard as bb, permissions, team_board as tb, budget_gate
-    from swarm import tasks as st
-    run = "run-floor"
-    for cost in (3.0, 4.0, 5.0):
-        bb.post_fact(run, "harness", st.REPORT_KIND, {"round": 1, "item": f"i{cost}", "status": "success", "costUsd": cost})
-    assert st.run_session_floor(run) == 6.0 and st._session_floor(run, {"id": "x", "rung": 0}) == 6.0
-    for iid in ("x", "y"):
-        tb.post_item(run, "architect", {"id": iid, "title": iid})
-    # The round: x and y, and z behind y (not started either): what is asked for covers all three.
-    bb.post_fact(run, "harness", st.ROUND_KIND, {"round": 2, "items": [{"id": "x", "rung": 0}, {"id": "y", "rung": 0},
-                                                                       {"id": "z", "rung": 0}]})
-    room = {"usd": 5.0}
-    monkeypatch.setattr(st, "_room", lambda run, rnd, ceiling: room["usd"])
-    monkeypatch.setattr(budget_gate, "read_spend", lambda run: {"usd": 95.0})
-    gate = st._budget_gate(run, 2, 100.0, {"id": "x", "rung": 0})
-    assert gate == {"state": "wait", "need": 6.0, "room": 5.0}               # $6 implementer > $5 left (no review: the lead's)
-
-    def task(prev=None):
-        return Task(input_data={}, task_id="t-x", workflow_instance_id="wf", worker_id="w", task_def_name="swarm_item_prep",
-                    output_data=prev or {})
-    first = st._wait_for_budget(task(), run, 2, {"ceilingUsd": 100}, {"id": "x"}, gate, 100.0)
-    assert first.status.name == "IN_PROGRESS" and first.callback_after_seconds == st.BUDGET_RECHECK_S
-    assert tb.fold_board(run)["items"]["x"]["state"] == tb.BUDGET
-    st._wait_for_budget(task(first.output_data), run, 2, {"ceilingUsd": 100}, {"id": "y"},
-                        st._budget_gate(run, 2, 100.0, {"id": "y", "rung": 0}), 100.0)
-    reqs = [r for r in permissions.pending(run) if r["kind"] == "budget"]
-    # Asked at once, once per ceiling, for what the round's three unstarted items lack (3 x $6 - $5), naming the two
-    # that wait; the second item's look brought the request up to date.
-    assert len(reqs) == 1 and reqs[0]["needUsd"] == 13.0 and "x" in reqs[0]["why"] and "y" in reqs[0]["why"]
-    assert "(3 in all) they need about $13 more" in reqs[0]["why"]
-    room["usd"] = 50.0                                                         # money came: the next look starts it
-    assert st._budget_gate(run, 2, 100.0, {"id": "x", "rung": 0})["state"] == "go"
-    permissions.decide(run, reqs[0]["id"], "deny", by="human:test")
-    assert st._budget_gate(run, 2, 100.0, {"id": "x", "rung": 0})["state"] == "no"   # a no: nothing more starts
+def test_exhaustion_opens_one_request_and_additional_funding_resumes_work():
+    from common import budget_gate, run_budget, permissions
+    run = "approval"
+    budget_gate.record_spend(run, "builder", usd=10)
+    first = run_budget.check(run, 10, 2)
+    assert first["state"] == "wait" and first["request"] == run_budget.check(run, 10, 2)["request"]
+    permissions.add_budget(run, .01, by="operator")
+    assert run_budget.check(run, 10)["state"] == "go"
+    budget_gate.record_spend(run, "review", usd=.01)
+    req = run_budget.check(run, 10, 2)
+    permissions.decide(run, req["request"], "deny", by="operator")
+    assert run_budget.check(run, 10)["state"] == "no"
 
 
-def test_work_that_waits_only_for_money_running_work_holds_asks_nobody(tmp_path, monkeypatch):
-    """Run R020's design round: $0.28 of $15 spent, three running attempts held $12.40 (two caps each), and three
-    designers needing $2.60 each waited. Its person was asked for $6 at 14 s; the holds came back as each attempt
-    finished having spent about $0.55, and the designers started on their own."""
-    monkeypatch.setenv("SWARM_BLACKBOARD_DIR", str(tmp_path / "board"))
-    from conductor.client.http.models.task import Task
-    from common import blackboard as bb, permissions, team_board as tb, budget_gate
-    from swarm import tasks as st
-    run = "run-held"
-    designers = [{"id": d, "rung": 0} for d in ("design-queue", "design-decider", "design-store")]
-    for d in designers:
-        tb.post_item(run, "architect", {"id": d["id"], "title": d["id"]})
-    bb.post_fact(run, "harness", st.ROUND_KIND, {"round": 0, "items": designers})
-    spent = {"usd": 0.28}
-    monkeypatch.setattr(st, "_room", lambda run, rnd, ceiling: 2.32)
-    monkeypatch.setattr(st, "_session_need", lambda run, it: 2.60)
-    monkeypatch.setattr(budget_gate, "read_spend", lambda run: {"usd": spent["usd"]})
-    gate = {"state": "wait", "need": 2.60, "room": 2.32}
-    task = Task(input_data={}, task_id="t-q", workflow_instance_id="wf", worker_id="w", task_def_name="swarm_item_prep",
-                output_data={})
-    out = st._wait_for_budget(task, run, 0, {"ceilingUsd": 15}, designers[0], gate, 15.0)
-    assert out.status.name == "IN_PROGRESS" and out.callback_after_seconds == st.BUDGET_RECHECK_S
-    assert not [r for r in permissions.pending(run) if r["kind"] == "budget"]
-    assert "the work running now holds the rest" in tb.fold_board(run)["items"]["design-queue"]["reason"]
-    spent["usd"] = 13.0          # what is not yet spent no longer pays for the three: now a person is asked
-    st._wait_for_budget(task, run, 0, {"ceilingUsd": 15}, designers[0], gate, 15.0)
-    (req,) = [r for r in permissions.pending(run) if r["kind"] == "budget"]
-    assert req["needUsd"] == 6.0   # 3 x $2.60 - $2.00 unspent = $5.80, asked in whole dollars
+def test_concurrent_sessions_do_not_hold_a_reservation():
+    from common import blackboard as bb, run_budget
+    run = "live-sessions"
+    for n in range(8):
+        bb.post_fact(run, "harness", "dispatch", {"item": str(n), "round": 1, "capUsd": 3})
+    assert run_budget.check(run, 1)["room"] == 1
 
 
 def test_a_budget_request_no_work_waits_on_is_withdrawn_so_the_run_does_not_wait_for_it(tmp_path, monkeypatch):

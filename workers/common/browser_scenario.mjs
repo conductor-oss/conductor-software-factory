@@ -20,12 +20,12 @@
 //   an evaluation or another run started the app at once, and the loser's "port in use" sent agents
 //   to write port-reuse logic into the launcher (run R067).
 // - the verdict: a thrown error prints one line (plus the app's log tail when the app never answered)
-//   and sets exit code 1; the body may also set process.exitCode itself.
+//   and rejects the caller's await. A caller must never continue into its success path.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { waitForApp } from './readiness.mjs';
+import { waitForApp, launch, dispose } from './readiness.mjs';
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE + '/index.mjs');
 
@@ -33,26 +33,11 @@ function startApp(start, env) {
   const log = [];
   const child = spawn(start[0], start.slice(1), {
     cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...(env || {}) },
+    env: { ...process.env, PORT: undefined, ...(env || {}) },
   });
   for (const s of [child.stdout, child.stderr]) s.on('data', c => { log.push(String(c)); if (log.length > 400) log.shift(); });
   child.on('error', error => { child.spawnError = error; });
   return { child, tail: () => log.join('').slice(-1500) };
-}
-
-function stopApp(app) {
-  if (!app) return;
-  try { process.kill(-app.child.pid, 'SIGTERM'); } catch {}
-  app.child.stdout?.destroy(); app.child.stderr?.destroy(); app.child.unref();
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); });
-  });
 }
 
 // A text box can fit the rectangle but cross a curved outline (R095). Look at
@@ -140,7 +125,7 @@ async function captureView(page, label) {
       const { height, notes, detail } = await page.evaluate(layoutEvidence);
       const stem = name + '-' + size.width + 'x' + size.height + '-page' + height;
       if (notes.length) await writeFile(join(dir, stem + '.txt'), notes.join('\n'));
-      const shot = { quality: 88, scale: 'css', animations: 'disabled', type: 'jpeg' };
+      const shot = { quality: 88, scale: 'css', animations: 'disabled', type: 'jpeg', timeout: 30_000 };
       if (detail !== undefined && height > size.height) {
         await page.screenshot({ ...shot, path: join(dir, stem + '-detail.jpg'), fullPage: true,
           clip: { x: 0, y: detail, width: size.width, height: size.height } });
@@ -163,14 +148,26 @@ async function captureView(page, label) {
 }
 
 export async function scenario(body, { viewport, context: contextOptions, setup, start, env, url, ports } = {}) {
-  let browser, app;
+  let browser, app, state;
   try {
-    const given = {};
-    for (const name of ports || []) given[name] = String(await freePort());
-    if (url) url = url.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => given[name] ?? m);
-    if (start) app = startApp(start, { ...(env || {}), ...given });
-    if (url) await waitForApp(url, app?.child, () => app?.tail() || '', fetch);
+    if (start) {
+      state = await launch({ start, env, url, ports }, process.cwd(), {}, false, async attempt => {
+        app = startApp(attempt.cfg.start.map(attempt.fill), attempt.env);
+        url = attempt.url;
+        if (url) await waitForApp(url, app.child, app.tail, fetch, attempt);
+      }, attempt => dispose(attempt, app?.child));
+    } else if (url) await waitForApp(url, null, () => '', fetch);
+    const given = state?.ports || {};
     browser = await chromium.connect(process.env.PLAYWRIGHT_WS_ENDPOINT);
+    // A script that waits for something that never appears fails after 10 seconds instead of Playwright's 30, also in
+    // the contexts it opens itself. Loading a page keeps its 30, and a script can set a longer wait where it needs one.
+    const open = browser.newContext.bind(browser);
+    browser.newContext = async options => {
+      const opened = await open(options);
+      opened.setDefaultTimeout(10_000);
+      opened.setDefaultNavigationTimeout(30_000);
+      return opened;
+    };
     // `context`: Playwright's context options, e.g. { geolocation: { latitude, longitude }, permissions: ['geolocation'],
     // timezoneId, colorScheme, locale }. Granting them here is what a real browser does; a script that replaced
     // navigator.geolocation instead raced the app's first load (run R271).
@@ -188,12 +185,13 @@ export async function scenario(body, { viewport, context: contextOptions, setup,
     const inspect = () => page.evaluate(layoutEvidence);
     await body({ page, context, browser, url, ports: given, capture, inspect });
     if (!captured) await captureView(page, 'smoke');
-    if (process.exitCode === undefined) process.exitCode = 0;
+    if (process.exitCode) throw new Error('scenario set exit code ' + process.exitCode);
   } catch (error) {
     console.error(`scenario failed: ${error?.message ?? error}`);
-    process.exitCode = 1;
+    process.exitCode ||= 1;
+    throw error;
   } finally {
     if (browser) await browser.close().catch(() => {});
-    stopApp(app);
+    dispose(state, app?.child);
   }
 }

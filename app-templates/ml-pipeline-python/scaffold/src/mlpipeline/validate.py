@@ -3,7 +3,7 @@
 * every workflow is version 1 and starts no other workflow at a pinned version;
 * every SIMPLE task has its task definition (workflows/tasks/<name>.json) and a worker in workers.py, and every
   worker and definition is used;
-* every task definition retries (retryCount >= 1) and sets no timeout (timeoutSeconds and responseTimeoutSeconds 0);
+* every task definition retries (retryCount >= 1) and has no execution timeout and uses the server response lease by default;
 * no JSON_JQ_TRANSFORM, no WAIT and no HUMAN task: the pipeline decides everything itself;
 * the evaluation gate is a SWITCH on the evaluate task's decision, with the register task in its `register` case.
 """

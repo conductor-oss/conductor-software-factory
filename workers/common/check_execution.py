@@ -181,7 +181,10 @@ def inherited_environment(overrides: dict[str, str] | None = None) -> dict[str, 
     """Install runtimes without forwarding publisher and factory credentials to project code."""
     from .capabilities import private_keys
     hidden = private_keys() | {"CSF_GITHUB_READ_TOKEN"}
-    env = {k: v for k, v in os.environ.items() if k not in hidden}
+    # Only a measurement can bind prepared inputs. A worker's parent shell may
+    # still reference a different checkout, even for an independent rebuild.
+    env = {k: v for k, v in os.environ.items() if k not in hidden and not k.startswith("CSF_DEP_")}
+    env.pop("PORT", None)  # the console address is never an application default
     if overrides:
         env.update(overrides)
     install_runtime_environment(env)
@@ -431,8 +434,17 @@ def _watch_progress(proc: subprocess.Popen, marker: str, streams: list, stall_af
     window_start = time.monotonic()
     while not done.wait(interval):
         output, cpu = sample()
-        if output != last_output or cpu - window_cpu >= STALL_CPU_SHARE * stall_after_s:
+        from common import launch_guard
+        # Host ps sees a sleeping Docker client even when the VM is compiling a kernel.
+        # Consult only this launch's containers during otherwise quiet intervals.
+        if (output != last_output or cpu - window_cpu >= STALL_CPU_SHARE * stall_after_s
+                or launch_guard.container_cpu(marker) >= STALL_CPU_SHARE):
             last_output, window_cpu, window_start = output, cpu, time.monotonic()
+            continue
+        # A daemon sample may take seconds. Output or exit during that interval wins.
+        if done.is_set() or proc.poll() is not None:
+            return
+        if sum(s.seen for s in streams) != last_output:
             continue
         if time.monotonic() - window_start >= stall_after_s:
             stalled.set()
@@ -608,7 +620,8 @@ def reap_marked(marker: str) -> int:
             return len(pids)
         time.sleep(0.1)
         waited += 1
-    for pid in pids:
+    # Recheck ownership after the grace period. A PID can have been reused.
+    for pid in _marked_pids(marker):
         try:
             os.kill(pid, signal.SIGKILL)
         except OSError:
@@ -746,75 +759,83 @@ def execute(
         scratch = tempfile.mkdtemp(prefix="cc-cmd-")
         env = {**env, LAUNCH_MARKER: marker, "TMPDIR": scratch + os.sep, "TMP": scratch, "TEMP": scratch,
                "FACTORY_VITE_CACHE_ROOT": os.path.join(scratch, "vite")}
-    proc = None
-    for attempt, delay in enumerate((0.0, 0.1, 0.25, 0.5)):
-        if delay:
-            time.sleep(delay)
-        try:
-            proc = subprocess.Popen(
-                argv,
-                cwd=cwd,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=os.name == "posix",
-            )
-            break
-        except OSError as exc:
-            if exc.errno not in _TRANSIENT_SPAWN_ERRNOS or attempt == 3:
-                raise
-    assert proc is not None
-    if marker and os.name == "posix":
-        LINEAGE.watch(proc.pid)
-    stdout_stream = _BoundedStream(proc.stdout, capture_limit)
-    stderr_stream = _BoundedStream(proc.stderr, capture_limit)
-    stdout_stream.start()
-    stderr_stream.start()
-    stalled, finished, overran = threading.Event(), threading.Event(), threading.Event()
-    if expected_s:
-        threading.Thread(target=_watch_budget, daemon=True,
-                         args=(proc, marker, float(expected_s), overran, finished)).start()
-    limit_reason = watch_process(proc, marker, [stdout_stream, stderr_stream], stop_if, stall_after_s, stalled, finished)
+    from . import launch_guard
+    guard = launch_guard.Guard(marker) if marker and os.name == "posix" else None
     try:
-        proc.wait()
-        finished.set()
-        _reap_leftovers(proc)
-        if marker:
-            reap_marked(marker)
-            reap_lineage(proc.pid)
-        if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
-        stdout, stderr = stdout_stream.join(), stderr_stream.join()
-        if stalled.is_set():
-            stderr += (f"\n[harness] stopped: no output and next to no CPU for {float(stall_after_s):.0f} s "
-                       "(the command and everything it started were idle; it was waiting on something "
-                       "that never came)\n")
-        elif limit_reason:
-            stderr += f"\n[harness] stopped: {limit_reason[0]}\n"
-        elif overran.is_set():
-            stderr += (f"\n[harness] stopped after {float(expected_s):.0f} s, far past how long this command has "
-                       "taken before: it is hung (a server, socket or child it never closed, a port another run "
-                       "holds, a wait with no bound), not slow\n")
-        stopped = stalled.is_set() or overran.is_set() or bool(limit_reason)
-        return CommandResult(argv, (proc.returncode or 0) if not stopped else (proc.returncode or 1),
-                             stdout, stderr, round(time.monotonic() - started, 3),
-                             output_truncated=stdout_stream.truncated or stderr_stream.truncated,
-                             stalled=stalled.is_set(), overran=overran.is_set(),
-                             limited=limit_reason[0] if limit_reason else "")
-    except KeyboardInterrupt:
-        finished.set()
-        _terminate_process_group(proc)
-        if marker:
-            reap_marked(marker)
-            reap_lineage(proc.pid)
-        if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
-        stdout, stderr = stdout_stream.join(), stderr_stream.join()
-        return CommandResult(argv, 130, stdout, stderr,
-                             round(time.monotonic() - started, 3), cancelled=True,
-                             output_truncated=stdout_stream.truncated or stderr_stream.truncated)
+        if guard:
+            guard.configure(env)
+        proc = None
+        for attempt, delay in enumerate((0.0, 0.1, 0.25, 0.5)):
+            if delay:
+                time.sleep(delay)
+            try:
+                proc = subprocess.Popen(
+                    argv,
+                    cwd=cwd,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    start_new_session=os.name == "posix",
+                )
+                break
+            except OSError as exc:
+                if exc.errno not in _TRANSIENT_SPAWN_ERRNOS or attempt == 3:
+                    raise
+        assert proc is not None
+        if marker and os.name == "posix":
+            LINEAGE.watch(proc.pid)
+        stdout_stream = _BoundedStream(proc.stdout, capture_limit)
+        stderr_stream = _BoundedStream(proc.stderr, capture_limit)
+        stdout_stream.start()
+        stderr_stream.start()
+        stalled, finished, overran = threading.Event(), threading.Event(), threading.Event()
+        if expected_s:
+            threading.Thread(target=_watch_budget, daemon=True,
+                             args=(proc, marker, float(expected_s), overran, finished)).start()
+        limit_reason = watch_process(proc, marker, [stdout_stream, stderr_stream], stop_if, stall_after_s, stalled, finished)
+        try:
+            proc.wait()
+            finished.set()
+            _reap_leftovers(proc)
+            if marker:
+                reap_marked(marker)
+                reap_lineage(proc.pid)
+            if scratch:
+                shutil.rmtree(scratch, ignore_errors=True)
+            stdout, stderr = stdout_stream.join(), stderr_stream.join()
+            if stalled.is_set():
+                stderr += (f"\n[harness] stopped: no output and next to no CPU for {float(stall_after_s):.0f} s "
+                           "(the command and everything it started were idle; it was waiting on something "
+                           "that never came)\n")
+            elif limit_reason:
+                stderr += f"\n[harness] stopped: {limit_reason[0]}\n"
+            elif overran.is_set():
+                stderr += (f"\n[harness] stopped after {float(expected_s):.0f} s, far past how long this command has "
+                           "taken before: it is hung (a server, socket or child it never closed, a port another run "
+                           "holds, a wait with no bound), not slow\n")
+            stopped = stalled.is_set() or overran.is_set() or bool(limit_reason)
+            return CommandResult(argv, (proc.returncode or 0) if not stopped else (proc.returncode or 1),
+                                 stdout, stderr, round(time.monotonic() - started, 3),
+                                 output_truncated=stdout_stream.truncated or stderr_stream.truncated,
+                                 stalled=stalled.is_set(), overran=overran.is_set(),
+                                 limited=limit_reason[0] if limit_reason else "")
+        except KeyboardInterrupt:
+            finished.set()
+            _terminate_process_group(proc)
+            if marker:
+                reap_marked(marker)
+                reap_lineage(proc.pid)
+            if scratch:
+                shutil.rmtree(scratch, ignore_errors=True)
+            stdout, stderr = stdout_stream.join(), stderr_stream.join()
+            return CommandResult(argv, 130, stdout, stderr,
+                                 round(time.monotonic() - started, 3), cancelled=True,
+                                 output_truncated=stdout_stream.truncated or stderr_stream.truncated)
+    finally:
+        if guard:
+            guard.close()
 
 
 def probe(argv: list[str], *, cwd: str, env: dict[str, str]) -> dict[str, str | int | bool]:

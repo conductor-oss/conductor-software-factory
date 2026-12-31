@@ -23,7 +23,7 @@ from datetime import datetime
 from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
@@ -61,7 +61,8 @@ def _team_runs(blackboard_dir: str | None = None) -> list[str]:
     return [r for r in list_runs(blackboard_dir) if not r.startswith("_")]
 
 
-def board_json(run: str, *, ceiling_usd: float | None = None, blackboard_dir: str | None = None) -> dict:
+def board_json(run: str, *, ceiling_usd: float | None = None, blackboard_dir: str | None = None,
+               workflow=None, fetch=None) -> dict:
     """The full console projection for one run: the fold + the open exception queue + a cost-burn."""
     view = board_mod.project_board(run, blackboard_dir=blackboard_dir)
     board = team_board.fold_board(run)
@@ -76,12 +77,20 @@ def board_json(run: str, *, ceiling_usd: float | None = None, blackboard_dir: st
     for it in view.get("items") or []:
         d = latest.get(str(it.get("id")))
         if d:
+            it["round"] = d.get("round")
+            if it.get("waitingFor") not in ("assignment", "budget"):
+                it["attempt"] = d.get("attempt") or it.get("attempt")
             it["rung"], it["rungReason"], it["workKind"] = d.get("rung"), d.get("rungReason") or "", d.get("kind") or ""
     view["exceptions"] = team_board.open_exceptions(board.get("exceptions") or [])
     # Each round as its dependency graph, with how well it used its width (common/round_graph.py).
     try:
         from common import round_graph
-        view["rounds"] = round_graph.for_run(run)
+        facts = bb.read_facts(run)
+        view["rounds"] = round_graph.rounds(facts, board["items"], now=time.time())
+        if (workflow or {}).get("workflowName") == worker_domain.BUILD:
+            board_mod.show_components(view, workflow, fetch)
+        elif view["rounds"] or (workflow or {}).get("workflowName") == "swarm_coder":
+            board_mod.show_workstream_tests(view, facts, workflow or {}, fetch)
     except Exception as e:  # noqa: BLE001 - the board shows without the graph
         view["rounds"], view["roundsError"] = [], str(e)
     if run == retrospective.LEARNINGS_RUN:
@@ -113,7 +122,7 @@ def board_json(run: str, *, ceiling_usd: float | None = None, blackboard_dir: st
 # The console lists, launches and drills into swarm runs. Their lifecycle (status, start/end, input,
 # verdict) lives in Conductor; their working state lives on the boards. Both are read live — the
 # console still keeps no state of its own.
-SWARM_TYPES = ("swarm",)
+SWARM_TYPES = worker_domain.BUILD_TYPES
 # QA runs (docs/QA.md) are their own area of the console: their own list, form and run page. A QA run is
 # never listed with the builds, nor a build with the QA runs.
 QA_TYPES = ("qa",)
@@ -128,9 +137,10 @@ _HARNESS_RESTORING = SWARM_TYPES + QA_TYPES + PRODUCT_TYPES + DEPLOY_TYPES
 # Pull request reviews (docs/REVIEW.md) are the fifth area: the pr_review workflow, always with its review gate on, so
 # the reviewer's draft waits on the run's page and nothing is posted on GitHub until a person decides there.
 REVIEW_TYPES = ("pr_review",)
-LAUNCH_TYPES = ("swarm", "qa", "product", "deploy", "pr_review", "chore")
+LAUNCH_TYPES = (worker_domain.BUILD, "qa", "product", "deploy", "pr_review", "chore")
 # Existing bookmarks can still read retired runs. Never offer them as launch or list filters.
-READ_TYPES = LAUNCH_TYPES + ("architecture",)
+LIST_TYPES = LAUNCH_TYPES + worker_domain.BUILD_TYPES[1:]
+READ_TYPES = LIST_TYPES + ("architecture",)
 # A QA run started on a finished build run carries that run's id, so each page links to the other.
 QA_PREFIX = "qa:"
 DEPLOY_PREFIX = "deploy:"
@@ -553,6 +563,22 @@ def _readonly_title(wid: str, kind: str) -> str:
     return _TITLES.get(wid) or titles.stored(wid) or f"{titles.word(kind).capitalize()} · {wid[:8]}"
 
 
+def _repository_location(inp: dict) -> str:
+    """Group follow-up checkouts with their original path and PRs with their remote."""
+    path = _set(inp.get("repoPath"))
+    if path:
+        return os.path.normpath(path.split("/.cc-worktrees/")[0])
+    from common import links
+    for field in ("link", "repoUrl", "repo"):
+        if remote := _set(inp.get(field)):
+            try:
+                ref = links.parse(remote)
+                return f"{ref.host}/{ref.slug}"
+            except links.LinkError:
+                continue  # Never echo an unparsed URL with possible credentials.
+    return ""
+
+
 def _run_row(w: dict, *, opener=None, server_url: str | None = None, readonly=False) -> dict:
     # The search index returns input/output as a Java Map toString(); /workflow/{id} returns JSON.
     inp, out = _coerce_map(w.get("input")), _coerce_map(w.get("output"))
@@ -568,21 +594,22 @@ def _run_row(w: dict, *, opener=None, server_url: str | None = None, readonly=Fa
     if status in _TERMINAL and isinstance(w.get("output"), str) and not out.get("verdict"):
         out = {**out, **_finished_output(str(w.get("workflowId")), opener=opener, server_url=server_url)}
     spend = out.get("spendUsd")
-    if str(w.get("workflowType") or w.get("workflowName") or "") in REVIEW_TYPES:
-        # A review keeps no board: what it spent is its reviewer's sessions (costUsd), known once it has ended. The board's
-        # $0.00 was shown for a review that had cost $1.31 (R100).
-        spend = out.get("costUsd")
-    # A run that was stopped or failed has no output: what it spent is on its board. The list showed $0 for a QA
-    # run stopped after spending $26.72 (R078).
-    if spend is None and str(w.get("workflowType") or w.get("workflowName") or "") not in REVIEW_TYPES:
+    review_run = str(w.get("workflowType") or w.get("workflowName") or "") in REVIEW_TYPES
+    if review_run or spend is None:
+        # Historical reviews only reported the final agent cost. Current runs also
+        # include all parallel reviewers and follow-up investigations in the ledger.
+        from common import budget_gate
+        spend = out.get("costUsd") if review_run else spend
         try:
-            from common import budget_gate
-            spend = budget_gate.read_spend(str(w.get("workflowId")))["usd"]
-        except Exception:  # noqa: BLE001
-            spend = None
-    repo = str(inp.get("repoPath") or "")
+            ledger = budget_gate.read_spend(str(w.get("workflowId")))
+            if ledger["fact_count"] or spend is None:
+                spend = ledger["usd"]
+        except Exception:
+            pass
+    repo = _set(inp.get("repoPath"))
+    location = _repository_location(inp)
     # A run on a finished run's branch works in a checkout under the repository's .cc-worktrees: name the repository.
-    repo_name = os.path.basename(repo.split("/.cc-worktrees/")[0].rstrip("/")) if repo else ""
+    repo_name = os.path.basename(location)
     kind = str(w.get("workflowType") or w.get("workflowName") or "run")
     verdict = _set(out.get("verdict"))
     if kind == "chore" and status == "COMPLETED":
@@ -620,11 +647,11 @@ def _run_row(w: dict, *, opener=None, server_url: str | None = None, readonly=Fa
                   else f"Deploy of {repo_name or 'a repository'}" if kind in DEPLOY_TYPES
                   else f"Review of {repo_name}" if kind in REVIEW_TYPES else _title(kind, inp))),
         "focus": _title(kind, inp) if kind in QA_TYPES else "", "target": str(inp.get("targetUrl") or "") if kind in QA_TYPES else "",
-        "repo": repo, "repoName": repo_name,
+        "repo": repo, "repoName": repo_name, "repository": location,
         # The worker machine the run is pinned to ("" when it is not: shared mode, or a run from before domains).
         "worker": worker_domain.of_run(w),
         "verdict": verdict, "spendUsd": spend,
-        "ceilingUsd": _raised_ceiling(str(w.get("workflowId") or ""), inp.get("ceilingUsd")),
+        "ceilingUsd": _raised_ceiling(str(w.get("workflowId") or ""), inp.get("maxBudgetUsd" if review_run else "ceilingUsd")),
         # An integration run (Resolve and merge): the branch it merges in.
         "mergeBranch": _set(inp.get("mergeBranch")),
         # A QA run: whether it tested everything it planned ("true"/"false"; absent on runs before 2026-11-21).
@@ -646,11 +673,31 @@ def _run_row(w: dict, *, opener=None, server_url: str | None = None, readonly=Fa
 
 
 def list_swarm_runs(limit: int = 80, *, types: tuple[str, ...] = SWARM_TYPES, opener=None,
-                    server_url: str | None = None) -> dict:
+                    server_url: str | None = None, repositories=False, repository="") -> dict:
     """Runs of one area (``types``: the builds, or the QA runs), newest first, with what a list needs: status,
     title, repo, verdict, spend. Child teams of a program carry their parent so the UI nests them; ``error``
     is set when Conductor is unreachable (the list then falls back to the run ids on the board)."""
     from urllib.parse import quote
+    if repositories or repository:
+        # Index before limiting the display. Only materialize detailed rows for the
+        # requested repo, avoiding per-run board reads for the entire history.
+        history = project_rows(opener=opener, server_url=server_url)
+        if history is None:
+            return {"items": [], "error": "Repository history is unavailable. Retrying automatically."}
+        locations, rows = set(), []
+        for w in history.values():
+            if (w.get("workflowType") or w.get("workflowName")) not in types:
+                continue
+            location = _repository_location(_coerce_map(w.get("input")))
+            if location:
+                locations.add(location)
+            if repository:
+                if location != repository:
+                    continue
+            elif len(rows) >= limit and w.get("status") in _TERMINAL:
+                continue
+            rows.append(_run_row(w, opener=opener, server_url=server_url))
+        return {"items": rows, "repositories": sorted(locations), "error": ""}
     query = "workflowType IN (" + ",".join(types) + ")"
     status, body = _conductor(
         "GET", f"/workflow/search?start=0&size={int(limit)}&sort=startTime:DESC&freeText=*&query={quote(query)}",
@@ -877,9 +924,18 @@ def product_view(run: str, wf: dict, *, blackboard_dir: str | None = None) -> di
                  if t.get("referenceTaskName") == "setup"), "")
     doc = lambda rel: _read_text(os.path.join(work, rel)) if work else ""  # noqa: E731
     plan = plans[-1] if plans else {}
-    return {"plan": {k: plan.get(k) for k in ("domain", "kind", "existing", "summary", "items")},
+    assignments = {a["id"]: dict(a) for a in plan.get("assignments", [])} if plan.get("mode") else {}
+    if assignments:
+        for report in facts("swarm_report"):
+            if report.get("productV2"):
+                key = report["item"]
+                row = assignments.setdefault(key, {"id": key, "title": report.get("title") or key})
+                row.update({field: report.get(field) for field in ("execution", "accepted", "gaps", "round")})
+    return {"plan": {**{k: plan.get(k) for k in ("domain", "kind", "existing", "summary", "items", "mode")},
+                     "assignments": list(assignments.values())},
             "rounds": [{k: r.get(k) for k in ("round", "stop", "why", "spentUsd", "bar", "roadmap", "decisions", "next",
-                                               "summary")} for r in rounds],
+                                               "summary", "gaps", "evidence")} for r in rounds],
+            "backlog": doc("product/TODO.md") if plan.get("mode") and not plan.get("review") else "",
             "brief": doc(product.BRIEF), "bar": doc(product.BAR), "roadmap": doc(product.ROADMAP),
             "decisions": doc(product.DECISIONS), "readme": doc(product.REPORT_MD),
             # A product review (the run's `review` input): its verdict, journeys and findings, and the build request that
@@ -1240,7 +1296,7 @@ def project_rows(*, opener=None, server_url=None):
     """Page through all user-facing workflows, independently of the run history display limit."""
     global _PROJECT_HISTORY
     from urllib.parse import quote
-    query = quote("workflowType IN (" + ",".join(LAUNCH_TYPES) + ")")
+    query = quote("workflowType IN (" + ",".join(LIST_TYPES) + ")")
     # Browsers refresh the same history every few seconds. Share the search across readers;
     # the selected execution and its metered spend are still read fresh on each request.
     source = (server_url or os.environ.get("CONDUCTOR_SERVER_URL"), _conductor)
@@ -1368,6 +1424,94 @@ def skill_review_view(run: str, *, blackboard_dir: str | None = None) -> dict | 
     return skill_review.view([f.get("data") or {} for f in bb.read_facts(run, kind=skill_review.PASS_KIND)])
 
 
+def permission_catalog() -> dict:
+    """Keep the factory policy, repository exceptions and run decisions distinct."""
+    from common import blackboard, permissions as p, stacks, tools, tool_policy
+    from common.allowed_domains import DEFAULT_ALLOWED_DOMAINS
+
+    scope = cache(p.repository_scope)
+    rules = p.factory_rules()
+    defaults, requests, decisions, repositories = {}, {}, {}, {}
+    for f in sorted(blackboard.facts_by_kind(p.REQUEST_KIND, p.DECISION_KIND, p.GRANT_KIND),
+                    key=lambda row: row["ts"]):
+        run, row = f["correlation_id"], f["data"]
+        if not row.get("id"):
+            continue
+        key = run, row["id"]
+        if f["kind"] == p.GRANT_KIND:
+            if run == p.GRANTS_RUN and row.get("repository"):
+                repo = scope(row["repository"])
+                repositories[repo, row["id"]] = dict(row, repository=repo)
+        elif f["kind"] == p.REQUEST_KIND:
+            requests[key] = row
+        else:
+            decisions[key] = row
+    # Older grants live on the machine that approved them. Never infer a
+    # repository path from a sanitized filename or turn it into a factory rule.
+    from common import csf_home
+    for path in (csf_home.home() / "permissions").glob("*.json"):
+        for row in p._legacy_standing(path.stem):
+            if row.get("id"):
+                repositories.setdefault((path.stem, row["id"]), dict(row, repository=path.stem, legacy=True))
+
+    def default(kind, target, decision, source):
+        defaults.setdefault((kind, target), dict(kind=kind, target=target, decision=decision, source=source))
+
+    default("write", "Files inside the checkout", "grant", "Within the task’s write scope")
+    default("write", "Git metadata (.git)", "deny", "Reserved for the harness")
+    default("write", "Outside the checkout", "deny", "Repository boundary")
+    for path in p.AGENT_CONFIG:
+        default("write", path, "ask", "Protected agent settings")
+    default("network", "Other network hosts", "ask", "When a worker reports a blocked host")
+    default("tool", "Other missing tools", "grant" if tools.mode() == "auto" else "ask", "TOOL_INSTALL")
+    default("host", "Toolchain readiness", "ask", "Requires a passing worker probe after setup")
+    default("decision", "Docker daemon unavailable", "ask", "Checks readiness again before continuing")
+    default("decision", "Decisions outside agent authority", "ask", "Lead-owned files stay with the lead")
+    default("budget", "Extra budget", "ask", "Run only")
+    default("rounds", "Extra rounds", "ask", "Run only")
+    default("deploy", "Release to a service", "ask", "Approval can stand for the repository")
+    for host in DEFAULT_ALLOWED_DOMAINS:
+        default("network", host, "grant", "Default development host")
+    for host in os.getenv("CSF_DEVELOPMENT_HOSTS", "").split(","):
+        if host.strip():
+            default("network", host.strip().lower(), "grant", "Configured development host")
+    for host in stacks.hosts(list(stacks.PACKS)):
+        packs = [key for key, pack in stacks.PACKS.items() if host in pack.hosts]
+        default("network", host, "grant", "Stack only · " + ", ".join(packs))
+    for item in [*requests.values(), *decisions.values(), *repositories.values(), *rules.values()]:
+        kind, target = item.get("kind"), item.get("target")
+        if kind == "host" and item.get("formula"):
+            kind = "tool"
+        if target and p.configurable(kind, target):
+            auto = kind == "tool" and tools.mode() == "auto"
+            default(kind, target, "grant" if auto else "ask", "Tool installation" if kind == "tool" else "On request")
+    for tool in tool_policy.DEFAULT_DISALLOWED_TOOLS:
+        default("agent", tool, "deny", "Default agent tool policy")
+    for tool in tool_policy.DEFAULT_ALLOWED_TOOLS:
+        default("agent", tool, "grant", "Default agent tool policy")
+    for key, row in defaults.items():
+        row["editable"] = p.configurable(*key)
+        if key in rules:
+            row.update(rules[key], source="Factory override", override=True)
+
+    history = []
+    for key in requests.keys() | decisions.keys():
+        req, answer = requests.get(key, {}), decisions.get(key, {})
+        item = {**req, **answer}
+        history.append(dict(run=key[0], kind=item.get("kind"), target=item.get("target"),
+                            source=item.get("requirement"),
+                            repository=req.get("repo"), decision=answer.get("decision", "pending"),
+                            by=item.get("by"), ts=item.get("ts"), scope=answer.get("scope", "run")))
+    grants = []
+    for row in repositories.values():
+        rule = rules.get((row.get("kind"), row.get("target")))
+        grants.append(dict(kind=row.get("kind"), target=row.get("target"), repository=row["repository"],
+                           by=row.get("by"), ts=row.get("ts"), decision=rule["decision"] if rule else "grant",
+                           source="Factory override" if rule else "Legacy grant" if row.get("legacy") else "Standing grant"))
+    return dict(factory=list(defaults.values()), repositories=grants,
+                history=sorted(history, key=lambda x: x["ts"] or 0, reverse=True))
+
+
 def permission_view(run: str, *, blackboard_dir: str | None = None) -> dict:
     """The run's permission requests (docs/PERMISSIONS.md): those waiting for an approver, and the
     decisions made, newest first."""
@@ -1385,7 +1529,7 @@ def permissions_waiting(*, opener=None, server_url: str | None = None, blackboar
     """Every running workflow's pending permission requests, for an approver (a person or an agent) that
     watches all runs: ``[{"run", "title", ...request}]``."""
     out = []
-    for r in list_swarm_runs(types=LAUNCH_TYPES, opener=opener, server_url=server_url).get("items") or []:
+    for r in list_swarm_runs(types=LIST_TYPES, opener=opener, server_url=server_url).get("items") or []:
         if str(r.get("status")) != "RUNNING":
             continue
         for req in permission_view(str(r["id"]), blackboard_dir=blackboard_dir)["pending"]:
@@ -1460,7 +1604,7 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
     their default are not sent (the workflow applies its own). Never passes a version (one version)."""
     # The worker it runs on decides where its repository is read: another machine's launch runs on that machine (its
     # checks, a follow-up's checkout, a new project's folder are all there).
-    name = str(payload.get("workflow") or "")
+    name = worker_domain.launch_name(str(payload.get("workflow") or ""))
     if name not in LAUNCH_TYPES:
         return {"ok": False, "error": f"cannot launch {name!r} from the console"}
     if skill_defaults is None:
@@ -1471,7 +1615,7 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
                                           server_url=server_url)
         if no_worker:
             return {"ok": False, "error": no_worker}
-        remote = worker_call("launch", domain, payload={**payload, **({"worker": domain} if domain else {})},
+        remote = worker_call("launch", domain, payload={**payload, "workflow": name, **({"worker": domain} if domain else {})},
                              author=author, skill_defaults=skill_defaults)
         if remote is not NOT_REMOTE:
             return remote
@@ -1481,7 +1625,7 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
     from common import request_images
     if values.get("descriptionImages") and not values.get(_TEXT_FIELD.get(name, "description")):
         values[_TEXT_FIELD.get(name, "description")] = "See attached image."
-    if name == 'swarm' and str(values.get('authentication')).lower() == 'true' and values.get('template'):
+    if name in SWARM_TYPES and str(values.get('authentication')).lower() == 'true' and values.get('template'):
         from common.auth_gateway import supported
         if not supported(values['template']):
             return {'ok': False, 'error': 'This custom template does not declare a managed sign-in integration. Choose a bundled starter.'}
@@ -1495,7 +1639,16 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
         chore_parent = values.pop("choreParent")
-    if name not in QA_TYPES + DEPLOY_TYPES + ("chore",) and prior_id and not str(values.get(field) or "").strip():
+    # Resolve the requested operation before deriving repair mode. Run 7de14f90
+    # replaced the review-fix text with a roadmap but retained the repair flag.
+    whole = payload.get("wholeRoadmap") if isinstance(payload.get("wholeRoadmap"), dict) else None
+    if name in SWARM_TYPES and whole and str(whole.get("product") or "").strip():
+        # Every remaining step of a product's roadmap in ONE build run, instead of one build per step: the person
+        # chose to build the roadmap in one shot.
+        values[field] = product_build_request(str(whole["product"]).strip(), step=max(int(whole.get("step") or 1), 1),
+                                              every=True, opener=opener, server_url=server_url)
+        values.pop("repair", None)
+    elif name not in QA_TYPES + DEPLOY_TYPES + ("chore",) and prior_id and not str(values.get(field) or "").strip():
         prior_wf = _get_run(prior_id, tasks=False, opener=opener, server_url=server_url) or {}
         prior_kind = str(prior_wf.get("workflowName") or prior_wf.get("workflowType") or "")
         if name in PRODUCT_TYPES and str(values.get("review") or "").lower() in ("true", "1"):
@@ -1505,7 +1658,7 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
         elif name in PRODUCT_TYPES:
             # A product run continued with no request: the team decides itself what to take further.
             values[field] = "Take this product further."
-        elif prior_kind in PRODUCT_TYPES and review_fix_request(prior_id):
+        elif prior_kind in PRODUCT_TYPES and not payload.get("allSteps") and review_fix_request(prior_id):
             # A build started on a product review fixes what the review found.
             values["repair"] = True
             values[field] = review_fix_request(prior_id)
@@ -1517,12 +1670,6 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
             values[field] = str(_coerce_map(prior_wf.get("output")).get("fixRequest") or "")
         else:
             values[field] = fix_request(prior_id)["description"]
-    whole = payload.get("wholeRoadmap") if isinstance(payload.get("wholeRoadmap"), dict) else None
-    if name in SWARM_TYPES and whole and str(whole.get("product") or "").strip():
-        # Every remaining step of a product's roadmap in ONE build run, instead of one build per step: the person
-        # chose to build the roadmap in one shot.
-        values[field] = product_build_request(str(whole["product"]).strip(), step=max(int(whole.get("step") or 1), 1),
-                                              every=True, opener=opener, server_url=server_url)
     if name == "chore":
         from common import chores
         try:
@@ -1660,7 +1807,6 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
     # A run started from another without building on its checkout (an integration run starts from the base and merges
     # the branch in) still belongs to that run's chain.
     chain = str(payload.get("chainFrom") or "").strip()
-    from common import worker_domain
     domain, no_worker = launch_domain(payload, author, prior=prior, chain=chain, opener=opener, server_url=server_url)
     if no_worker:
         return {"ok": False, "error": no_worker}
@@ -1678,7 +1824,7 @@ def launch(payload: dict, *, author: str, opener=None, server_url: str | None = 
     if not payload.get("a2aMessageId") or not actors.launch_record(wid):
         _record_start(wid, author, **({"continues": prior} if prior else {}),
                       **({"allSteps": True} if payload.get("allSteps") and name in SWARM_TYPES else {}))
-    return {"ok": True, "run": wid, "workflow": name, "author": author, **({"worker": domain} if domain else {}),
+    return {"ok": True, "run": wid, "workflow": start["name"], "author": author, **({"worker": domain} if domain else {}),
             **({"continues": prior, "repoPath": repo} if prior else {})}
 
 
@@ -1693,7 +1839,10 @@ def _parse_link(link: str):
 
 def _skill_key(author: str, workflow: str) -> str:
     import hashlib
-    if workflow not in ("*", *LAUNCH_TYPES):
+    # Existing build preferences use this storage key on every installation.
+    if workflow in SWARM_TYPES:
+        workflow = "swarm"
+    if workflow not in ("*", *LIST_TYPES):
         raise ValueError("Unknown workflow for skill defaults.")
     return f"skill-defaults/{hashlib.sha256(author.encode()).hexdigest()}/{workflow}.json"
 
@@ -2041,7 +2190,7 @@ def _lines_of(text: str) -> list[str]:
 def _last_measure(run_id: str) -> dict:
     wf = _get_run(run_id, tasks=True) or {}
     for t in reversed(wf.get("tasks") or []):
-        if (str(t.get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline")) and t.get("status") == "COMPLETED"
+        if (str(t.get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline", "repair_result", "edit_result")) and t.get("status") == "COMPLETED"
                 and not (t.get("outputData") or {}).get("skipped")):  # skipped: nothing measured (swarm_measure)
             res = (t.get("outputData") or {}).get("results") or []
             return {"green": sum(1 for r in res if r.get("exitCode") == 0), "total": len(res)}
@@ -2230,14 +2379,14 @@ def integrate_branch(run: str, branch: str, *, author: str, keep: str = "", open
         values = {"repoPath": found["repo"], "base": kept, "mergeBranch": other, "mergeStrategy": "ours",
                   "description": keep_one_request(kept, other, found["base"], b.get("kindWhy") or ""),
                   "specs": "none", "design": "none", "architects": "1", "verifiers": "0"}
-        return launch({"workflow": "swarm", "values": values, **({"chainFrom": b["run"]["id"]} if b.get("run") else {})},
+        return launch({"workflow": worker_domain.BUILD, "values": values, **({"chainFrom": b["run"]["id"]} if b.get("run") else {})},
                       author=author, opener=opener, server_url=server_url)
     values = {"repoPath": found["repo"], "base": found["base"], "mergeBranch": branch,
               "description": integration_request(branch, found["base"], [c for c in b["conflicts"] if c not in
                                                                           git.HARNESS_SETTLED], b.get("run")),
               # It designs nothing and needs no verifiers: both lines' checks decide when the merge is done.
               "specs": "none", "design": "none", "architects": "1", "verifiers": "0"}
-    return launch({"workflow": "swarm", "values": values, **({"chainFrom": b["run"]["id"]} if b.get("run") else {})},
+    return launch({"workflow": worker_domain.BUILD, "values": values, **({"chainFrom": b["run"]["id"]} if b.get("run") else {})},
                   author=author, opener=opener, server_url=server_url)
 
 
@@ -2320,9 +2469,9 @@ def lifecycle_actions(wf: dict) -> dict:
     # so an INCOMPLETE product run (R214, 2026-12-04) could not be continued at all.
     undelivered = status == "COMPLETED" and (out.get("delivered") is False or str(out.get("delivered")).lower() == "false"
                                              or str(out.get("verdict") or "").upper() == "INCOMPLETE")
-    return {"retry": top and status in RETRYABLE, "retryUnfinished": top and undelivered and name in LAUNCH_TYPES,
+    return {"retry": top and status in RETRYABLE, "retryUnfinished": top and undelivered and name in LIST_TYPES,
             "startOver": top and finished and name in SWARM_TYPES + PRODUCT_TYPES,
-            "editAndRun": top and finished and name in LAUNCH_TYPES}
+            "editAndRun": top and finished and name in LIST_TYPES}
 
 
 def retry_run(run: str, *, author: str = "", opener=None, server_url: str | None = None) -> dict:
@@ -2366,7 +2515,7 @@ def _retry_unfinished(run: str, wf: dict, *, author: str, opener=None, server_ur
     if not _handoff(wf).get("branch"):
         return start_over(run, author=author, opener=opener, server_url=server_url)
     import catalog
-    name = str(wf.get("workflowName") or wf.get("workflowType"))
+    name = worker_domain.launch_name(str(wf.get("workflowName") or wf.get("workflowType")))
     inp = wf.get("input") or {}
     values = {}
     for f in catalog.CATALOG[name].fields:
@@ -2396,13 +2545,12 @@ def start_over(run: str, *, author: str = "", opener=None, server_url: str | Non
         return {"ok": False, "error": f"Conductor does not know run {run}."}
     if not lifecycle_actions(wf)["startOver"]:
         return {"ok": False, "error": "Only a finished top-level swarm run can be started over."}
-    name = str(wf.get("workflowName") or wf.get("workflowType"))
+    name = worker_domain.launch_name(str(wf.get("workflowName") or wf.get("workflowType")))
     repo = str((wf.get("input") or {}).get("repoPath") or "")
     if repo and not os.path.isdir(repo):
         return {"ok": False, "error": f"Repo path {repo} is no longer a directory on this machine."}
     # A started-over follow-up run still continues the run it continued.
     cid = str(wf.get("correlationId") or "")
-    from common import worker_domain
     # Started over on the machine the run was on (its repository is there).
     start = worker_domain.start_body({"name": name, "input": dict(wf.get("input") or {}),
                                       **({"correlationId": cid} if cid.startswith(CONTINUE_PREFIX) else {})},
@@ -2422,9 +2570,9 @@ def start_over(run: str, *, author: str = "", opener=None, server_url: str | Non
 # open a pull request (a GitHub remote is configured), or merge it into the branch it started from.
 CONTINUE_PREFIX = "continue:"
 SHIP_PREFIX = "ship:"
-_TEXT_FIELD = {"swarm": "description", "qa": "description", "product": "description", "deploy": "description",
+_TEXT_FIELD = {**dict.fromkeys(SWARM_TYPES, "description"), "qa": "description", "product": "description", "deploy": "description",
                "pr_review": "reviewGuidance"}
-_BRANCHED = ("swarm", "qa", "product", "deploy")
+_BRANCHED = (*SWARM_TYPES, "qa", "product", "deploy")
 
 
 def _handoff(wf: dict) -> dict:
@@ -2596,11 +2744,21 @@ def why_not_delivered(wf: dict) -> dict | None:
         # product run's tab says why it handed over. The build's explanation read "it used all 1 rounds" over a list
         # of QA's own findings.
         return None
+    output = wf.get("output") or {}
+    if output.get("verdict") == "INCOMPLETE" and isinstance(output.get("passes"),dict):
+        latest = output["passes"].get(f"{output['stage']}-{output['rounds']}", {})
+        findings = [dict(id=owner,said=str(row.get("output") or row.get("reason") or row))
+                    for field in ("blocked","defects") for owner,rows in latest.get(field,{}).items() for row in rows]
+        # An execution iteration records one note per item it could not deliver or skipped.
+        findings += [dict(id=row.get("id"), said=f"{row.get('status')}: {row.get('reason')}")
+                     for row in latest.get("items") or [] if isinstance(row, dict) and row.get("status")]
+        return dict(ended=f"{output['stage']} ended incomplete on pass {output['rounds']}",red=findings,
+                    checks=0,green=0,lead=output.get("assessment"),passes=output["passes"])
     tasks = wf.get("tasks") or []
     decide = next((t.get("outputData") or {} for t in reversed(tasks)
                    if str(t.get("referenceTaskName") or "").startswith("decide")), {})
     measured = next(((t.get("outputData") or {}).get("results") or [] for t in reversed(tasks)
-                     if str(t.get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline"))
+                     if str(t.get("referenceTaskName") or "").startswith(("remeasure", "measure", "baseline", "repair_result", "edit_result"))
                      and not (t.get("outputData") or {}).get("skipped")), [])
     rounds = sum(1 for t in tasks if str(t.get("referenceTaskName") or "").startswith("decide"))
     ceiling = decide.get("ceilingUsd") or (wf.get("input") or {}).get("ceilingUsd")
@@ -2646,7 +2804,8 @@ def run_result(wf: dict, *, opener=None, server_url: str | None = None) -> dict 
     # A line that began on an existing pull request has that pull request's branch as its base. Product and QA runs are
     # skipped: their branches hold hand-overs and reports, not the code.
     kind = str(wf.get("workflowName") or wf.get("workflowType") or "")
-    builds = [s for s in lineage if s.get("workflow") == kind and (s.get("branch") or s.get("base"))]
+    builds = [s for s in lineage if worker_domain.launch_name(s.get("workflow")) == worker_domain.launch_name(kind)
+              and (s.get("branch") or s.get("base"))]
     first = builds[-1] if builds else {}
     base = str((first.get("branch") if first.get("pullHead") else first.get("base")) or h.get("originalBranch") or root)
     # The working branch: while an earlier run of the line has an OPEN pull request, the line's work goes onto that
@@ -2726,7 +2885,7 @@ def run_result(wf: dict, *, opener=None, server_url: str | None = None) -> dict 
                                   lineage=lineage, default_branch=str((remote or {}).get("defaultBranch") or "")),
         "prBase": target,
         "actions": {
-            "continue": finished and exists and wf.get("workflowName") in LAUNCH_TYPES,
+            "continue": finished and exists and wf.get("workflowName") in LIST_TYPES,
             "pullRequest": finished and has_work and not merged and bool((remote or {}).get("github"))
                            and str(ship.get("status") or "") not in ("RUNNING",) and not ship.get("url"),
             # The list decides: it holds only branches without this work (a run merged into the branch it started from
@@ -2917,17 +3076,8 @@ def product_build_request(run: str, *, step: int = 1, every: bool = False, opene
     build of an earlier step came before it), to its bar and its mocks; or, ``every``, that step and every one after
     it in this one run. The product team decides what to build; the build team builds it (docs/PRODUCT.md)."""
     steps = _roadmap_steps(run, opener=opener, server_url=server_url)
-    chosen = steps[step - 1] if 0 < step <= len(steps) else ""
-    rest = steps[step - 1:] if every and 0 < step <= len(steps) else []
-    return ("Build what the product team handed over in `product/`. Read `product/README.md` first, then "
-            "`product/brief.md` (who it is for and why), `product/bar.md` (the journeys and thresholds the product must "
-            "meet: they are its acceptance criteria) and `product/ux/` (the mocks: build that experience, with the mocks' "
-            "own tokens and colours, which the harness checks on every measurement as `design-matches-product`; "
-            "`product/ux/data/` is realistic data to load). Keep `product/` as it is: it belongs to the product team."
-            + (f"\n\nBuild steps {step} to {len(steps)} of its roadmap (`product/roadmap.md`), all in this one run, in "
-               "their order: each step's journeys pass before the run is done.\n\n" + "\n\n".join(rest) if len(rest) > 1 else
-               f"\n\nBuild step {step} of its roadmap (`product/roadmap.md`) now:\n\n{chosen}" if chosen else
-               "\n\nBuild the product the brief and the bar describe, as the smallest complete version."))
+    from common import product
+    return product.build_request(steps, step, every)
 
 
 def next_roadmap_step(run: str, chain: dict | None, *, opener=None, server_url: str | None = None) -> dict | None:
@@ -3002,7 +3152,7 @@ def advance_all_steps(*, opener=None, server_url: str | None = None) -> list[dic
     from common import blackboard as bb
     acted = []
     with _ADVANCING:
-        status, found = _conductor("GET", "/workflow/search?query=workflowType%3D%22swarm%22%20AND%20status%3D%22COMPLETED%22"
+        status, found = _conductor("GET", f"/workflow/search?query=workflowType%20IN%20({','.join(SWARM_TYPES)})%20AND%20status%3D%22COMPLETED%22"
                                    "&size=50&sort=endTime:DESC", opener=opener, server_url=server_url)
         rows = found.get("results") or [] if status == 200 and isinstance(found, dict) else []
         for row in rows:
@@ -3024,7 +3174,7 @@ def advance_all_steps(*, opener=None, server_url: str | None = None) -> list[dic
             else:
                 values = {k: v for k, v in _coerce_map(wf.get("input")).items() if k in _CARRIED and v not in (None, "")}
                 values["description"] = nxt["request"]
-                started = launch({"workflow": str(wf.get("workflowName") or "swarm"), "continueFrom": run,
+                started = launch({"workflow": worker_domain.BUILD, "continueFrom": run,
                                   "values": values, "allSteps": True},
                                  author=str(launched.get("by") or "console"), opener=opener, server_url=server_url)
                 if started.get("ok"):
@@ -3279,6 +3429,7 @@ def prepare_continuation(prior_run: str, values: dict, workflow: str, *, on_bran
         if not text:
             raise ValueError("That QA run reported no finding to fix.")
         values["repair"] = True
+        values.setdefault("browserTests", True)  # QA's tests show whether a fix is in, and many run in the browser
         values[field] = text
         # A fix run designs nothing: no spec, no design documents, no design team, unless the person set one.
         # Left to the lead, two fix runs each formed a three-architect team and wrote a TLA+ model first: 30 and
@@ -3305,8 +3456,8 @@ def fix_request(run: str, *, blackboard_dir: str | None = None) -> dict:
     """A QA run's findings as the request of a build run that fixes them (common/qa.fix_request)."""
     from common import qa
     report = qa_view(run, blackboard_dir=blackboard_dir)["report"]
-    return {"description": qa.fix_request(report, run), "defects": len(report.get("defects") or []),
-            "tests": len(report.get("findings") or [])}
+    findings, defects = qa.fixable(report)
+    return {"description": qa.fix_request(report, run), "defects": len(defects), "tests": len(findings)}
 
 
 def _ship_text(wf: dict) -> tuple[str, str]:
@@ -3683,18 +3834,24 @@ OPS = {
 }
 
 
+def _board_workflow(wid, *, opener=None, server_url=None):
+    status, body = _conductor("GET", f"/workflow/{quote(wid, safe='')}?includeTasks=true",
+                              opener=opener, server_url=server_url)
+    return body if status == 200 and isinstance(body, dict) else {}
+
+
 def _run_progress(run, workflow, blackboard_dir, *, opener=None, server_url=None):
     import live as live_mod
     import swarm_state
     from common import permissions
 
     def fetch(wid):
-        status, body = _conductor("GET", f"/workflow/{wid}?includeTasks=true", opener=opener, server_url=server_url)
-        return body if status == 200 and isinstance(body, dict) else None
+        return _board_workflow(wid, opener=opener, server_url=server_url)
 
     board_mod._use_board_dir(blackboard_dir)
-    ceiling = (workflow.get("input") or {}).get("ceilingUsd")
-    board = board_json(run, ceiling_usd=permissions.ceiling(run, ceiling) or ceiling, blackboard_dir=blackboard_dir)
+    ceiling = (workflow.get("input") or {}).get("maxBudgetUsd" if workflow.get("workflowName") in REVIEW_TYPES else "ceilingUsd")
+    board = board_json(run, ceiling_usd=permissions.ceiling(run, ceiling) or ceiling,
+                       blackboard_dir=blackboard_dir, workflow=workflow, fetch=fetch)
     live = live_mod.collect({**workflow, "workflowId": run}, fetch) if workflow else {key: [] for key in ("sessions", "steps", "running", "roles")}
     snapshot = swarm_state.snapshot(run, blackboard_dir=blackboard_dir, wf=workflow, view=board, live=live)
     return board, live, snapshot
@@ -3739,9 +3896,11 @@ def readonly_runs(query: dict, blackboard_dir=None, *, member=False, single_page
         return _json(400, {"error": "Invalid run ID."})
     active = query.get("scope") == ["active"]
     kind_filter = (query.get("workflow") or [""])[0]
-    if kind_filter and kind_filter not in LAUNCH_TYPES:
+    if kind_filter and kind_filter not in LIST_TYPES:
         return _json(400, {"error": "Unknown factory workflow."})
-    search = quote("workflowType IN (" + (kind_filter or ",".join(LAUNCH_TYPES)) + ")" + (" AND status IN (RUNNING,PAUSED)" if active else ""))
+    if kind_filter in SWARM_TYPES:
+        kind_filter = ",".join(SWARM_TYPES)
+    search = quote("workflowType IN (" + (kind_filter or ",".join(LIST_TYPES)) + ")" + (" AND status IN (RUNNING,PAUSED)" if active else ""))
     path = f"/workflow/{run}?includeTasks=true" if run else f"/workflow/search?size=80&sort=startTime:DESC&freeText=*&query={search}"
     offset = (query.get("offset") or ["0"])[0]
     if not re.fullmatch(r"[0-9]{1,9}", offset):
@@ -3765,7 +3924,7 @@ def readonly_runs(query: dict, blackboard_dir=None, *, member=False, single_page
     dashboard = None
     for workflow in workflows:
         kind = workflow.get("workflowType") or workflow.get("workflowName")
-        if kind not in (READ_TYPES if run else LAUNCH_TYPES):
+        if kind not in (READ_TYPES if run else LIST_TYPES):
             continue
         row = {key: workflow.get(key) for key in ("status", "startTime", "endTime")}
         row.update(id=workflow.get("workflowId"), workflow=kind)
@@ -3816,7 +3975,7 @@ def learning_directory(search: str, page: int) -> dict:
 
 def handle_get(path: str, query: dict, blackboard_dir: str | None = None,
                headers: dict | None = None) -> tuple[int, str, bytes]:
-    if (path in ('/api/settings', '/api/usage', '/api/supervisor') or
+    if (path in ('/api/settings', '/api/usage', '/api/supervisor', '/api/permissions/catalog') or
             (query.get('run') or [''])[0] == '_supervisor') and (_actor(headers) or {}).get('role') != 'ADMIN':
         return _json(403, {'error': 'Administrator access required.'})
     if path == '/api/usage':
@@ -3827,7 +3986,7 @@ def handle_get(path: str, query: dict, blackboard_dir: str | None = None,
             return _json(400, {'error': str(exc)})
         return _json(200, {'rows': rows})
     if path == "/" or path == "/index.html":
-        return 200, "text/html; charset=utf-8", PAGE.encode("utf-8")
+        return 200, "text/html; charset=utf-8", (_HERE / "console.html").read_bytes()
     if path == "/api/workers":
         # Worker domains (docs/workers.md): whether runs are pinned, which workers are polling, and the signed-in
         # person's own worker (the launch form's default).
@@ -3865,10 +4024,12 @@ def handle_get(path: str, query: dict, blackboard_dir: str | None = None,
         qa_area = area in ("chore", "qa", "product", "deploy", "review")
         if not qa_area and area not in ("", "build"):
             return _json(404, {"error": "Unknown run area."})
-        listed = list_swarm_runs(types=("chore",) if area == "chore" else QA_TYPES if area == "qa" else PRODUCT_TYPES if area == "product"
+        repository = (query.get("repository") or [""])[0]
+        listed = list_swarm_runs(repository=repository, repositories=query.get("repositories") == ["1"],
+                                 types=("chore",) if area == "chore" else QA_TYPES if area == "qa" else PRODUCT_TYPES if area == "product"
                                  else DEPLOY_TYPES if area == "deploy" else REVIEW_TYPES if area == "review"
                                  else SWARM_TYPES)
-        if not listed["items"] and not qa_area:  # Conductor unreachable or empty: the board's run ids still show
+        if not listed["items"] and not qa_area and not repository:  # Never mix other repositories into a filtered list.
             listed["items"] = [{"id": r, "title": r, "status": "unknown", "workflow": ""}
                                for r in _team_runs(blackboard_dir)]
         return _json(200, listed)
@@ -3948,8 +4109,12 @@ def handle_get(path: str, query: dict, blackboard_dir: str | None = None,
         if not run:
             return 400, "application/json", b'{"error":"run required"}'
         ceiling = query.get("ceiling", [None])[0]
-        view = board_json(run, ceiling_usd=float(ceiling) if ceiling else None, blackboard_dir=blackboard_dir)
+        view = board_json(run, ceiling_usd=float(ceiling) if ceiling else None, blackboard_dir=blackboard_dir,
+                          workflow=_board_workflow(run), fetch=_board_workflow)
         return 200, "application/json", json.dumps(view, default=str).encode("utf-8")
+    if path == "/api/permissions/catalog":
+        board_mod._use_board_dir(blackboard_dir)
+        return _json(200, permission_catalog())
     if path == "/api/permissions":
         # Pending permission requests: one run's (?run=) with its decisions, or every running swarm's.
         run = (query.get("run") or [""])[0]
@@ -4075,7 +4240,7 @@ def _item_files(run: str, item: str) -> dict:
 def handle_post(path: str, body: bytes, blackboard_dir: str | None = None,
                 headers: dict | None = None) -> tuple[int, str, bytes]:
     if path not in ("/api/steer", "/api/ask", "/api/launch", "/api/retry", "/api/start-over", "/api/ship", "/api/qa/finish", "/api/ci/continue", "/api/budget/add",
-                    "/api/models", "/api/prompts", "/api/permissions/decide", "/api/open", "/api/deploy/open", "/api/deploy/rollback",
+                    "/api/models", "/api/prompts", "/api/permissions/decide", "/api/permissions/rule", "/api/open", "/api/deploy/open", "/api/deploy/rollback",
                     "/api/deploy/teardown", "/api/deploy/access", "/api/branches/merge", "/api/branches/integrate", "/api/me/worker", "/api/me/skills",
                     "/api/supervisor", "/api/supervisor/run", "/api/supervisor/test", "/api/me/notifications", "/api/me/notifications/test",
                     "/api/branches/merge-all", "/api/review/decide"):
@@ -4093,7 +4258,7 @@ def handle_post(path: str, body: bytes, blackboard_dir: str | None = None,
         return _json(400, {'error': 'Expected a JSON object.'})
     board_mod._use_board_dir(blackboard_dir)
     if actor['role'] != 'ADMIN':
-        if path.startswith('/api/supervisor') or path in ('/api/models','/api/prompts','/api/branches/merge-all'):
+        if path.startswith('/api/supervisor') or path in ('/api/models','/api/prompts','/api/branches/merge-all','/api/permissions/rule'):
             return _json(403, {'error': 'Administrator access required.'})
         if path == '/api/launch':
             sources = _launch_sources(payload)
@@ -4118,6 +4283,14 @@ def handle_post(path: str, body: bytes, blackboard_dir: str | None = None,
         except ValueError as exc:
             return _json(400, {'error': str(exc)})
         return _json(200, {'ok': True})
+    if path == "/api/permissions/rule":
+        from common import permissions
+        try:
+            rule = permissions.set_rule(payload.get("kind"), payload.get("target"), payload.get("decision"),
+                                        by=actor["author"])
+        except ValueError as exc:
+            return _json(400, {"error": str(exc)})
+        return _json(200, {"rule": rule})
     if path == "/api/permissions/decide":
         # The approver is whoever holds the token: a person (human:<email>) or an agent (agent:<name>).
         result = decide_permission(payload, author=actor["author"], blackboard_dir=blackboard_dir)
@@ -4275,7 +4448,6 @@ def make_handler(blackboard_dir: str | None = None, identity=None, extensions=No
     if identity is None:
         identity = LocalOperator()
     local = isinstance(identity, LocalOperator)
-    page = extensions.page(PAGE) if extensions else PAGE
     class ConsoleHandler(BaseHTTPRequestHandler):
         def _send(self, status: int, ctype: str, body: bytes, extra=()) -> None:
             self.send_response(status)
@@ -4335,6 +4507,9 @@ def make_handler(blackboard_dir: str | None = None, identity=None, extensions=No
                 if response is not None:
                     return self._send(*response)
             if method == "GET" and path in ("/", "/index.html"):
+                page = (_HERE / "console.html").read_text(encoding="utf-8")
+                if extensions:
+                    page = extensions.page(page)
                 return self._send(200, "text/html; charset=utf-8", page.encode())
             subject, headers["session_actor"] = identity.session(self.headers)
             actor = _actor(headers)
@@ -4445,7 +4620,7 @@ def _main(argv=None) -> None:  # pragma: no cover - CLI entry
 
 
 # The page is its own file (HTML, CSS and JS in one, no build step, no framework): a view over the
-# JSON endpoints above. Read at import so a running console serves what it was started with.
+# JSON endpoints above. This snapshot is available to gallery exporters. HTTP serves the current file.
 PAGE = (_HERE / "console.html").read_text(encoding="utf-8")
 
 

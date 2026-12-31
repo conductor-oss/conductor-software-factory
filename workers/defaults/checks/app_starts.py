@@ -4,8 +4,8 @@ SQLite, renders in its theme, and stops (the harness's launch contract, docs/APP
 
 Run from a freshly generated project when verifying its scaffold:
 1. Chooses a free port for every `<PART>_PORT` variable in .env.example and a fresh, empty DATA_DIR.
-2. Runs ./stop.sh (anything left from before), then ./start.sh with those. start.sh must start every part in the
-   background, wait until each answers, print `READY <part> <url>` for each (a pipeline: `DONE <part> <path>`), and exit 0.
+2. Runs ./start.sh in an isolated RUN_DIR. start.sh must start every part in the
+   background or foreground and announce each endpoint with `READY <part> <url>` (a pipeline: `DONE <part> <path>`).
 3. Each URL must answer, on the port it was given (proof the ports can be overridden).
 4. When .env.example has DATABASE_URL, a SQLite database must now be in DATA_DIR (proof the default needs no setup).
 5. A part named web, ui, frontend, site, app or console, or whose URL answers HTML, must render in the app's theme
@@ -18,6 +18,7 @@ import http.cookiejar
 import os
 import re
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -28,7 +29,7 @@ import urllib.error
 import urllib.request
 
 ROOT = os.getcwd()
-ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*PORT)\s*=", re.M)
+ENV_LINE = re.compile(r"^\s*(?:export\s+)?((?:[A-Z][A-Z0-9_]*)?PORT)\s*=", re.M)
 READY = re.compile(r"^\s*(READY|DONE)\s+(\S+)\s+(\S+)", re.M)
 WEB_NAMES = {"web", "ui", "frontend", "site", "app", "console", "client", "www"}
 ATTEMPTS = 40          # x 0.5 s for a URL start.sh already said is ready, and for a port to be let go
@@ -47,9 +48,15 @@ def fail(why: str) -> None:
 
 
 def free_port() -> int:
+    import secrets
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        for port in secrets.SystemRandom().sample(range(49152, 65536), 128):
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    raise OSError("no available dynamic port")
 
 
 def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
@@ -58,7 +65,7 @@ def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
         if local_gateway:
             opener.add_handler(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        with opener.open(url) as r:
+        with opener.open(url, timeout=2) as r:
             return r.status, r.headers.get("content-type", "")
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("content-type", "") if e.headers else ""
@@ -68,7 +75,59 @@ def answers(url: str, cafile=None, local_gateway=False) -> tuple[int, str]:
 
 def listening(port: int) -> bool:
     with socket.socket() as s:
+        s.settimeout(2)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def start(env, given, launchers):
+    """Read announcements while the launcher runs. The URL and artifact checks below decide readiness."""
+    with tempfile.TemporaryFile() as output:
+        p = subprocess.Popen(["./start.sh"], cwd=ROOT, env=env, stdout=output, stderr=output, start_new_session=True)
+        launchers.append(p)
+        started = time.monotonic()
+        progress = started + 10
+        while True:
+            exited = p.poll() is not None
+            size = os.fstat(output.fileno()).st_size
+            text = os.pread(output.fileno(), size, 0).decode(errors="replace")
+            announced = {int(port) for port in re.findall(r"^READY\s+\S+\s+https?://[^/:]+:(\d+)\b", text, re.M)}
+            now = time.monotonic()
+            if re.search("EADDRINUSE|already in use|port is already allocated", text, re.I):
+                return text, "port collision"
+            if exited and p.returncode:
+                return text, "launcher failed before readiness"
+            # A completed wrapper closes the list (some templates also declare
+            # unused Compose ports). A live server need never close its output.
+            if given <= announced or exited:
+                return text, ""
+            if now - started >= 120:
+                return text, "startup deadline"
+            if now >= progress:
+                print(f"./start.sh PID {p.pid}, {int(now-started)}s, {size} bytes, announced {announced}", flush=True)
+                progress += 10
+            time.sleep(.25)
+
+
+def stop(env, launchers):
+    try:
+        stopper = subprocess.Popen(["./stop.sh"], cwd=ROOT, env=env, start_new_session=True)
+        try:
+            return stopper.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(stopper.pid, signal.SIGKILL)
+            return stopper.wait()
+    finally:
+        for p in launchers:
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                    p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+                except ProcessLookupError:
+                    pass
+        launchers.clear()
 
 
 def run(cmd: list[str], env: dict) -> tuple[int, str]:
@@ -103,10 +162,17 @@ def main() -> None:
     env_example = open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read() \
         if os.path.isfile(os.path.join(ROOT, ".env.example")) else ""
     start_text = open(os.path.join(ROOT, "start.sh"), encoding="utf-8", errors="replace").read()
-    names = sorted(set(ENV_LINE.findall(env_example)) | set(re.findall(r"\$\{([A-Z][A-Z0-9_]*PORT):[-=]\d", start_text)))
+    names = sorted(set(ENV_LINE.findall(env_example)) | set(re.findall(r"\$\{((?:[A-Z][A-Z0-9_]*)?PORT):[-=]\d", start_text)))
+    # Templates can list ports used only by optional Compose profiles.
+    expected = [n for n in names if re.search(r"\b" + n + r"\b", start_text)] or names
     if not names:
         fail("no `<PART>_PORT` variable in .env.example or start.sh: every port is a variable start.sh reads")
-    ports = {n: free_port() for n in names}
+    ports = {}
+    for name in names:
+        value = free_port()
+        while value in ports.values():
+            value = free_port()
+        ports[name] = value
     data = tempfile.mkdtemp(prefix="app-starts-data-")
     env = {**os.environ, **{n: str(p) for n, p in ports.items()}, "DATA_DIR": data}
     # The defaults, not this host's: no database URL, and no Conductor server or key of the machine running the check
@@ -114,11 +180,27 @@ def main() -> None:
     for name in [k for k in env if k == "DATABASE_URL" or k.startswith(("CONDUCTOR_", "SPRING_DATASOURCE"))]:
         env.pop(name, None)
     print("ports given: " + ", ".join(f"{n}={p}" for n, p in ports.items()) + f"; DATA_DIR={data}", flush=True)
-    run(["./stop.sh"], env)
+    env["RUN_DIR"] = os.path.join(data, "run")
+    if "PORT" not in ports:
+        env.pop("PORT", None)
+    launchers = []
     try:
-        code, out = run(["./start.sh"], env)
-        if code != 0:
-            fail(f"./start.sh exited {code}")
+        for attempt in range(1, 4):
+            out, problem = start(env, {ports[n] for n in expected}, launchers)
+            print(out, flush=True)
+            if problem not in ("port collision", "startup deadline"):
+                break
+            if attempt < 3:
+                stop(env, launchers)
+                for name in names:
+                    value = free_port()
+                    while value in ports.values():
+                        value = free_port()
+                    ports[name] = value
+                    env[name] = str(value)
+                print(f"startup retry {attempt+1} with fresh ports {ports}", flush=True)
+        if problem:
+            fail(f"./start.sh: {problem}")
         parts = READY.findall(out)
         if not parts:
             fail("./start.sh printed no `READY <part> <url>` line (a pipeline: `DONE <part> <path>`)")
@@ -167,7 +249,7 @@ def main() -> None:
                     if code != 0:
                         fail(f"{url} does not render in the app's theme (above)")
     finally:
-        code, _ = run(["./stop.sh"], env)
+        code = stop(env, launchers)
     if code != 0:
         fail(f"./stop.sh exited {code}")
     for _ in range(ATTEMPTS):
